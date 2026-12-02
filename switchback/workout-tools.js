@@ -94,13 +94,13 @@
     return {workout:selected,previous,workouts:result.workouts,blocked,evidence,changedElsewhere,day:result.days[date]};
   }
 
-  function open({getState,today,canEdit,apply,workoutId}) {
+  function open({getState,today,canEdit,apply,workoutId,date=today}) {
     const initial = getState().workouts.find(w=>w.id===workoutId);
     const dialog = document.createElement('dialog');
     dialog.className = 'workout-picker';
     dialog.setAttribute('aria-labelledby','workout-picker-title');
     // All interpolated options and UI markup are application-owned constants.
-    dialog.innerHTML = `<div class="dialog-head"><h2 id="workout-picker-title">${workoutId?'Find an alternate':'Find a workout'}</h2><button class="icon-button" data-close aria-label="Close">×</button></div>
+    dialog.innerHTML = `<div class="dialog-head"><h2 id="workout-picker-title">${workoutId?'Find an alternate':'Create workout'}</h2><button class="icon-button" data-close aria-label="Close">×</button></div>
       <div class="field-grid"><label class="field">Workout date<input data-date type="date"></label>
       <label class="field">Available minutes<input data-minutes type="number" min="20" max="360" step="1"></label>
       <label class="field">Focus<select data-focus><option value="auto">Use plan and recent rides</option>${Object.entries(zones).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>
@@ -109,7 +109,7 @@
       <p data-week class="workout-context"></p><p data-impact class="workout-context"></p><p data-message role="status"></p>
       <div class="dialog-actions"><button class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div>`;
     const el = key=>dialog.querySelector(`[data-${key}]`);
-    el('date').min=today; el('date').value=initial?.date || today; el('date').disabled=!!workoutId;
+    el('date').min=today; el('date').value=initial?.date || date; el('date').disabled=!!workoutId;
     el('minutes').value=Math.max(20,Math.min(360,Math.round(initial?.minutes || 60)));
     el('dose').value='1';
     let shown = null;
@@ -150,7 +150,7 @@
           display(); if (!latest.blocked) el('message').textContent='The plan changed. Review the updated workout before scheduling it.';
           return;
         }
-        if (apply(latest.workouts)!==false) dialog.close();
+        if (apply(latest.workouts,latest.workout.date)!==false) dialog.close();
         else el('message').textContent='The workout could not be saved. Check editor access and retry.';
       } catch (error) {el('message').textContent=error.message;}
     };

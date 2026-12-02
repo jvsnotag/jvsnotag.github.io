@@ -2,11 +2,11 @@
   "use strict";
 
   const themes = {
-    system: "System",
-    light: "Light",
-    dark: "Dark",
+    system: "Michigan (system)",
     "michigan-light": "Michigan Light",
     "michigan-dark": "Michigan Dark",
+    "michigan-state-light": "Michigan State Light",
+    "michigan-state-dark": "Michigan State Dark",
     "windows-xp-light": "Windows XP Light",
     "windows-xp-dark": "Windows XP Dark",
   };
@@ -15,6 +15,8 @@
   const root = document.documentElement;
   const pickers = [];
   function normalize(value) {
+    if (value === "light") return "michigan-state-light";
+    if (value === "dark") return "michigan-state-dark";
     if (value === "windows-xp") return "windows-xp-light";
     if (value === "michigan") return "michigan-dark";
     return Object.hasOwn(themes, value) ? value : "system";
@@ -28,9 +30,11 @@
   }
 
   function applyTheme() {
-    const palette = selected === "system" ? (media.matches ? "dark" : "light") : selected;
+    const palette = selected === "system" ? (media.matches ? "michigan-dark" : "michigan-light") : selected;
     root.dataset.theme = palette;
-    root.dataset.colorMode = (palette === "dark" || palette.endsWith("-dark")) ? "dark" : "light";
+    root.dataset.colorMode = palette.endsWith("-dark") ? "dark" : "light";
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content",
+      palette.startsWith("michigan-state") ? "#18453b" : palette.startsWith("windows-xp") ? "#174596" : "#00274c");
     for (const picker of pickers) {
       picker.summary.setAttribute("aria-label", "Theme: " + themes[selected] + ". Choose a theme");
       picker.preview.dataset.swatch = palette;

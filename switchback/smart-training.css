@@ -1,6 +1,4 @@
-#smart-training .rail-heading .icon-button { width: 2rem; height: 2rem; }
 #smart-summary, #smart-review p, #smart-access-note { color: var(--muted); font-size: .9rem; line-height: 1.45; margin: .6rem 0; }
-.smart-tools { display: flex; gap: .5rem; flex-wrap: wrap; }
 #smart-load-signal { border-inline-start: 3px solid #ab7e20; padding-inline-start: .65rem; margin: .75rem 0; font-size: .9rem; line-height: 1.45; }
 #smart-training .button { margin: .25rem 0; }
 #smart-review { border-block: 1px solid var(--line); padding-block: .4rem; margin-block: .7rem; }

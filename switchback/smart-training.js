@@ -34,7 +34,7 @@
     byId("smart-fields").disabled = !editable;
     form.elements.workoutSwap.disabled = !settings.fatigueDetection;
     byId("smart-save").hidden = !editable;
-    byId("smart-access-note").textContent = editable ? "" : "Sign in as editor to change preferences.";
+    byId("smart-access-note").textContent = editable ? "" : "This calendar is read-only.";
     dialog.showModal();
   }
 
@@ -78,8 +78,9 @@
     const since = window.RidePlanner.addDays(today, -6);
     const week = state.activities.filter(a => a.date >= since && a.date <= today);
     const load = week.reduce((sum, a) => sum + window.RideAdaptive.activityLoad(a, state.settings.ftp), 0);
-    byId("smart-summary").textContent = settings.approach + " approach · " + Math.round(load) +
-      " estimated load over the last 7 days (" + week.length + (week.length === 1 ? " activity)." : " activities).");
+    const mode=settings.fatigueDetection && settings.workoutSwap ? "Automatic swaps on" : "Automatic swaps off";
+    byId("smart-summary").textContent = mode + " · " + settings.approach + " approach" +
+      (week.length ? " · " + Math.round(load) + " TSS over 7 days" : "");
     const signal = byId("smart-load-signal");
     signal.hidden = true;
     if (selected >= today && settings.fatigueDetection) {
