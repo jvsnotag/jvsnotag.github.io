@@ -9,10 +9,12 @@
     const base = endpoint?.protocol === "https:" ? endpoint.href.replace(/\/$/, "") : null;
     let token = "";
     let username = "";
+    let readOnlyOwner = false;
     try { token = root.sessionStorage.getItem(storageKey) || ""; } catch {}
 
     function clearSession() {
       token = username = "";
+      readOnlyOwner = false;
       try { root.sessionStorage.removeItem(storageKey); } catch {}
       onSessionEnd();
     }
@@ -42,12 +44,17 @@
       try { return await res.json(); }
       catch { throw new Error("The account service returned an unreadable response. Try again."); }
     }
+    function validAccount(result) {
+      if (typeof result?.username !== "string") return false;
+      return result.username === "notag" ? result.role === "owner-viewer" : result.role === "member";
+    }
     async function restore() {
       if (!token) return;
       const result = await request("me");
-      if (typeof result.username !== "string" || result.username.toLowerCase() === "notag" || result.role !== "member")
+      if (!validAccount(result))
         throw new Error("The service did not identify a rider account. Sign out and try again.");
       username = result.username;
+      readOnlyOwner = result.role === "owner-viewer";
     }
     async function logout() {
       const revoke=request("logout",{method:"POST"});
@@ -76,8 +83,8 @@
         <form id="rider-login">
           <label class="field">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
           <label class="field"><span data-password-label>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
-          <div data-owner-fields hidden><label class="field">GitHub token<input name="githubToken" type="password" autocomplete="off" spellcheck="false"></label>
-            <p class="muted">Use a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">fine-grained token</a> for jvsnotag/switchback with Contents read and write access.</p></div>
+          <div data-owner-fields hidden><label class="field">GitHub token (editing only)<input name="githubToken" type="password" autocomplete="off" spellcheck="false"></label>
+            <p class="muted">Leave the token blank to use your read-only password. To edit, enter your editor code in the password field and use a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">fine-grained token</a> with Contents read and write access to jvsnotag/switchback.</p></div>
           <div class="dialog-actions"><button type="submit" class="button primary">Sign in</button></div>
         </form>`);
       const form = section.querySelector("form");
@@ -85,9 +92,7 @@
       function update() {
         const isOwner = owner();
         form.querySelector("[data-owner-fields]").hidden = !isOwner;
-        form.querySelector("[data-password-label]").textContent = isOwner ? "Editor password" : "Password";
         form.elements.githubToken.disabled = !isOwner;
-        form.elements.githubToken.required = isOwner;
         if (!isOwner) form.elements.githubToken.value = "";
       }
       form.elements.username.addEventListener("input",update);
@@ -101,7 +106,7 @@
         button.disabled = true;
         message("Signing in…");
         try {
-          if (owner()) {
+          if (owner() && form.elements.githubToken.value.trim()) {
             const value = form.elements.githubToken.value;
             const code = form.elements.password.value;
             form.elements.githubToken.value = form.elements.password.value = "";
@@ -113,7 +118,7 @@
               body:{username:form.elements.username.value.trim(),password:form.elements.password.value}});
             form.elements.password.value = "";
             if (signal.aborted) return;
-            if (!result?.token || result.role !== "member" || result.username?.toLowerCase() === "notag")
+            if (!result?.token || !validAccount(result))
               throw new Error("The account service returned an invalid session.");
             try { root.sessionStorage.setItem(storageKey,result.token); }
             catch { throw new Error("Allow session storage in this tab to sign in."); }
@@ -133,13 +138,15 @@
           <label class="field">API key<input name="${id}" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label>
           <label data-remove hidden><input type="checkbox"> Disconnect ${label}</label>
         </fieldset>`).join("");
-      const {section,message,signal} = panel(username ? "Account connections" : "Rider account",
-        (username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
+      const {section,message,signal} = panel(username && !readOnlyOwner ? "Account connections" : "Rider account",
+        (readOnlyOwner ? '<p>You’re signed in with read-only access. Sign out and use editor sign-in to make changes.</p>' :
+          username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
         '<div class="dialog-actions"><button class="button" data-account-logout>Sign out</button></div>',username || "Switchback");
       section.querySelector("[data-account-logout]").onclick = async event => {
         event.currentTarget.disabled = true;
         await logout().catch(() => {});
       };
+      if (readOnlyOwner) return;
       if (!username) return message("Your session could not be loaded. Retry the dashboard, or sign out.");
       const form = section.querySelector("form");
       const submit = form.querySelector("button");
@@ -186,7 +193,7 @@
       };
     }
     return {restore, logout, openLogin, openMember, hasSession:()=>Boolean(token), username:()=>username,
-      readBoard:()=>request("board")};
+      readOnlyOwner:()=>readOnlyOwner, readBoard:()=>request("board")};
   }
   root.SwitchbackAccounts = {create};
 })(window);

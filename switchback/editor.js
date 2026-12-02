@@ -99,6 +99,8 @@
       if (account?.login?.toLowerCase() !== owner || account.id !== 13560273)
         invalid(c,"Only the jvsnotag GitHub account can edit this dashboard.");
       const response = await request(c,repository);
+      if (response.status === 404)
+        invalid(c,"This token cannot access the private switchback repository. Select it when creating your token.");
       check(response);
       const project = await response.json();
       current(c);

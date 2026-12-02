@@ -629,7 +629,8 @@
         const next = result.board === null ? {workouts:[],activities:[],wellness:[],settings:{ftp:null},nutrition:{days:{}}}
           : window.RidePublicBoard.toState(result.board);
         Object.assign(state,next);
-        visibleActivities = state.activities;
+        visibleActivities = accounts.readOnlyOwner() && result.history?.version === 1 && Array.isArray(result.history.activities)
+          ? mergeHistoricalActivities(state.activities, result.history.activities) : state.activities;
         boardLoaded = true;
         render();
         showBoardStatus({state:"ready",message:result.board === null ?
