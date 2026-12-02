@@ -42,6 +42,7 @@
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.2 1.1-1.2 2.3m0 3h.01"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5.5 9v11h5v-6h3v6h5V9"/></symbol>
     <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="4"/><circle cx="18.5" cy="16.5" r="4"/><path d="m5.5 16.5 4.6-8 3.9 8H5.5l5-8h5.2m2.8 8-3.2-12h-3M8.2 8.4h4"/></symbol>
@@ -95,39 +96,36 @@
   <div id="app-shell" hidden>
   <a href="#workspace" class="skip-link">Skip to content</a>
   <header class="masthead">
-    <div class="masthead-inner">
-      <div class="wordmark" aria-label="Switchback">
+    <div class="sidebar-brand">
+      <a href="#calendar" data-nav="calendar" class="wordmark" aria-label="Switchback calendar">
         <svg viewBox="0 0 43 31" width="42" height="31" aria-hidden="true"><path fill="currentColor" d="M0 27 16.8 3h8.1L8.1 27zm14.1 0L26.9 8.7 40 27h-8.2L27 20.3 22.3 27z"/></svg>
         <span>Switchback</span>
-      </div>
-      <nav class="main-nav" aria-label="Workspace">
-        <a href="#calendar" data-nav="calendar" class="active" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>Calendar</a>
-        <a href="#overview" data-nav="home" data-workspace="data"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Training Data</a>
-        <a href="#help" data-nav="help"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg>Help</a>
-      </nav>
-      <div class="masthead-tools">
-        <div class="theme-picker" data-theme-picker></div>
-        <button type="button" id="editor-access" class="masthead-account" hidden aria-label="Account">Account</button>
-      </div>
+      </a>
+      <button type="button" class="menu-toggle" id="workspace-menu" aria-expanded="false" aria-controls="workspace-nav">Menu</button>
     </div>
+    <nav class="main-nav" id="workspace-nav" aria-label="Workspace">
+      <a href="#calendar" data-nav="calendar" class="active" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>Calendar</a>
+      <a href="#workouts" data-nav="workouts"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>Workouts</a>
+      <a href="#training-plans" data-nav="plans"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>Training Plans</a>
+      <a href="#overview" data-nav="home" data-workspace="data"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Training Data</a>
+      <a href="#account" data-nav="account"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
+      <div class="sidebar-utilities">
+        <a href="#settings" data-nav="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
+        <a href="#help" data-nav="help"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg>Help</a>
+      </div>
+    </nav>
   </header>
 
   <main id="workspace" class="workspace" tabindex="-1">
     <div class="page-header">
       <div>
-        <h1 id="page-title">Training calendar</h1>
+        <h1 id="page-title" tabindex="-1">Training calendar</h1>
         <p id="page-subtitle" hidden></p>
       </div>
-      <details class="calendar-settings" id="calendar-settings" hidden>
-        <summary class="button"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Sync &amp; settings</summary>
-        <div class="calendar-settings-menu">
-          <button type="button" id="refresh-garmin" data-manual="garmin" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh from Garmin</button>
-          <button type="button" id="push-zwift" data-manual="zwift" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Push workouts to Zwift</button>
-          <button type="button" id="working-ftp" class="button" data-action="ftp" hidden><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>Working FTP</button>
-          <button type="button" id="devices" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Zwift &amp; devices</button>
-          <button type="button" id="connect" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Garmin Connect</button>
-        </div>
-      </details>
+      <div class="page-actions" id="calendar-actions" hidden>
+        <button type="button" id="refresh-garmin" data-manual="garmin" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh from Garmin</button>
+        <button type="button" id="planned-ride-open" class="button primary" hidden><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Add planned ride</button>
+      </div>
     </div>
     <p id="manual-status" class="manual-status" aria-live="polite" hidden></p>
     <div id="public-board-bar" class="public-board-bar" hidden>
@@ -139,24 +137,6 @@
       </div>
     </div>
 
-    <section class="calendar-actions" id="calendar-actions" aria-label="Plan your training" hidden>
-      <button type="button" class="calendar-action" id="workout-tools-open">
-        <svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>
-        <span><strong>Create workout</strong><small>Generate a structured ride</small></span>
-      </button>
-      <button type="button" class="calendar-action" id="plan-builder-open" hidden>
-        <svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>
-        <span><strong>Build a plan</strong><small>Train toward an event</small></span>
-      </button>
-      <button type="button" class="calendar-action" id="planned-ride-open" hidden>
-        <svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>
-        <span><strong>Add planned ride</strong><small>Schedule a timed ride</small></span>
-      </button>
-      <button type="button" class="calendar-action" id="smart-open">
-        <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
-        <span><strong>Adaptive rides</strong><small>Manage workout adjustments</small></span>
-      </button>
-    </section>
     <div id="calendar-view" class="calendar-layout">
       <section class="calendar-card" aria-labelledby="calendar-title">
         <header class="calendar-toolbar">
@@ -197,6 +177,62 @@
         </section>
       </aside>
     </div>
+    <section class="workouts-view" id="workouts-view" aria-label="Workout tools" hidden>
+      <section class="sl-box workspace-card" aria-labelledby="suggestions-heading">
+        <header class="section-heading">
+          <div><h2 id="suggestions-heading">Workout suggestions</h2>
+          <p>Pick an endurance ride, sustained effort, or VO₂ max session to preview on your calendar.</p></div>
+        </header>
+        <div class="workout-controls">
+          <label class="field">Date<input id="suggestion-date" type="date"></label>
+          <label class="field">Duration (minutes)<input id="suggestion-duration" type="number" required value="60" min="20" max="360" step="1"></label>
+          <button type="button" class="button primary" id="workout-tools-open">Create workout</button>
+        </div>
+        <p id="suggestion-message" role="status" hidden>Choose a duration between 20 and 360 minutes.</p>
+        <div class="workout-suggestions" id="workout-suggestions"></div>
+      </section>
+      <section class="sl-box workspace-card settings-row" id="workout-sync" hidden>
+        <div><h2>Zwift delivery</h2><p>Send your saved, upcoming workouts through Intervals.icu.</p></div>
+        <button type="button" id="push-zwift" data-manual="zwift" class="button"><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Push workouts to Zwift</button>
+      </section>
+    </section>
+
+    <section class="sl-box workspace-card" id="plans-view" aria-labelledby="plan-heading" hidden>
+      <div id="plan-summary"></div>
+      <div class="page-actions"><button type="button" id="plan-builder-open" class="button primary" hidden>Build a plan</button></div>
+    </section>
+
+    <section class="sl-box workspace-card" id="account-view" aria-label="Account administration" hidden>
+      <div id="account-content"></div>
+      <div id="local-account" hidden>
+        <h2>Local workspace</h2>
+        <p>Your calendar is stored in this browser.</p>
+        <button type="button" id="connect" class="button">Garmin Connect &amp; backups</button>
+      </div>
+    </section>
+
+    <div class="settings-view" id="settings-view" hidden>
+      <section class="sl-box workspace-card" aria-labelledby="appearance-heading">
+        <h2 id="appearance-heading">Appearance</h2>
+        <div class="theme-picker" data-theme-picker data-theme-options></div>
+      </section>
+      <section class="sl-box workspace-card" aria-labelledby="preferences-heading">
+        <h2 id="preferences-heading">Training preferences</h2>
+        <div class="settings-row">
+          <div><h3>Adaptive rides</h3><p>Choose how Switchback adjusts rides for recent training and recovery.</p></div>
+          <button id="smart-open" type="button" class="button">Adaptive ride settings</button>
+        </div>
+        <div class="settings-row">
+          <div><h3>Working FTP</h3><p id="working-ftp-value"></p></div>
+          <button type="button" id="working-ftp" class="button" data-action="ftp" hidden>Edit working FTP</button>
+        </div>
+        <div class="settings-row" id="local-devices" hidden>
+          <div><h3>Zwift &amp; devices</h3><p>Manage local workout downloads.</p></div>
+          <button type="button" id="devices" class="button">Zwift &amp; devices</button>
+        </div>
+      </section>
+    </div>
+
     <nav class="data-nav" id="data-nav" aria-label="Training Data" hidden>
       <a href="#overview" data-nav="home">Overview</a>
       <a href="#activities" data-nav="activities">Activity Log</a>
@@ -222,9 +258,9 @@
         <section class="sl-box help-card" aria-labelledby="help-start">
           <h2 id="help-start">Get started</h2>
           <ol>
-            <li>In <strong>Calendar</strong>, choose <strong>Build a plan</strong> for an event or <strong>Create workout</strong> for one ride.</li>
+            <li>Open <strong>Training Plans</strong> to build toward an event, or <strong>Workouts</strong> to create one ride.</li>
             <li>Enter your available days and weekly hours for a plan, then preview the workouts before saving.</li>
-            <li>If you know your FTP (functional threshold power), open <strong>Sync &amp; settings → Working FTP</strong> to see power targets in watts. You can add it later.</li>
+            <li>If you know your FTP (functional threshold power), open <strong>Settings → Working FTP</strong> to see power targets in watts. You can add it later.</li>
           </ol>
           <p>You can build a plan with an empty activity log and no connections. Try <strong>test / test</strong> for a demo with sample data and a 150 W FTP. Demo changes clear at sign-out.</p>
         </section>
@@ -232,9 +268,9 @@
           <h2 id="help-sync">Connect your accounts</h2>
           <dl>
             <dt>Garmin Connect brings your data in</dt>
-            <dd>In <strong>Account → Garmin Connect</strong>, save your Personal API key. Rides and health readings sync periodically. In Calendar, open <strong>Sync &amp; settings → Refresh from Garmin</strong> to check now. <a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/">Get a Garmin Personal API key</a></dd>
+            <dd>In <strong>Account → Garmin Connect</strong>, save your Personal API key. Rides and health readings sync periodically. In Calendar, choose <strong>Refresh from Garmin</strong> to check now. <a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/">Get a Garmin Personal API key</a></dd>
             <dt>Intervals.icu delivers workouts to Zwift</dt>
-            <dd>Save your Intervals.icu API key in <strong>Account → Intervals.icu</strong>. In Intervals.icu, connect Zwift and enable <strong>Upload planned workouts</strong> for Virtual Ride. In Calendar, open <strong>Sync &amp; settings → Push workouts to Zwift</strong> to send upcoming sessions to Intervals.icu now. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>. <a href="https://intervals.icu/settings">Open Intervals.icu settings</a></dd>
+            <dd>Save your Intervals.icu API key in <strong>Account → Intervals.icu</strong>. In Intervals.icu, connect Zwift and enable <strong>Upload planned workouts</strong> for Virtual Ride. In Workouts, choose <strong>Push workouts to Zwift</strong> to send upcoming sessions to Intervals.icu now. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>. <a href="https://intervals.icu/settings">Open Intervals.icu settings</a></dd>
           </dl>
           <p>Both connections are optional. You can also download a structured session as a <strong>.zwo</strong> file. Your synced data is saved in your private account. Manage your password and recovery code under <strong>Account → Password &amp; recovery</strong>.</p>
         </section>
@@ -246,7 +282,7 @@
         <div class="help-grid">
           <details class="help-topic">
             <summary>A Zwift ride replaced my recovery workout</summary>
-            <p>Select the day in Calendar. In <strong>Adaptive rides</strong>, choose <strong>It replaced the workout</strong>, or open the planned workout and choose <strong>Replace with recorded ride</strong>. This also works on past dates. The recording counts once toward the week’s progress. If you did an extra ride and still plan to do today’s workout, choose <strong>Still riding this workout</strong>.</p>
+            <p>Select the day in Calendar. In the calendar’s <strong>Adaptive rides</strong> panel, choose <strong>It replaced the workout</strong>, or open the planned workout and choose <strong>Replace with recorded ride</strong>. This also works on past dates. The recording counts once toward the week’s progress. If you did an extra ride and still plan to do today’s workout, choose <strong>Still riding this workout</strong>.</p>
           </details>
           <details class="help-topic">
             <summary>I have a group ride or need to move a workout</summary>
@@ -257,7 +293,9 @@
       <section class="sl-box help-card" aria-labelledby="help-tabs">
         <h2 id="help-tabs">Where to find things</h2>
         <dl class="help-tabs">
-          <dt>Calendar</dt><dd>Build or change the plan. Week shows individual sessions. Open <strong>Week details</strong> for totals, training load, and available power-zone time.</dd>
+          <dt>Calendar</dt><dd>Schedule, move, and review rides. Week shows individual sessions. Open <strong>Week details</strong> for totals, training load, and available power-zone time.</dd>
+          <dt>Workouts</dt><dd>Preview a suggested session, create your own, or send upcoming workouts to Zwift.</dd>
+          <dt>Training Plans</dt><dd>Set your event, available days, and weekly training hours.</dd>
           <dt>Training Data</dt><dd>Overview brings together today’s sessions, recent rides, and key metrics. Use the other sections to explore your data.</dd>
           <dt>Activity Log</dt><dd>Find completed activities and open their recorded metrics.</dd>
           <dt>Power Rankings</dt><dd>Compare your best efforts across durations and see the rider type suggested by your power curve.</dd>

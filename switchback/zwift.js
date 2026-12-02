@@ -104,6 +104,14 @@
     throw new Error("The session notes do not match a supported cycling prescription.");
   }
 
+  function powerProfile(workout) {
+    return prescription(workout, Math.round(workout.minutes * 60)).blocks.map(({seconds, attrs}) => ({
+      seconds,
+      start: attrs.PowerLow ?? attrs.Power,
+      end: attrs.PowerHigh ?? attrs.Power
+    }));
+  }
+
   function renderBlock({tag, seconds, attrs, cue}) {
     const attributes = Object.entries(attrs).map(([key, value]) => ' ' + key + '="' + value + '"').join("");
     const start = '    <' + tag + ' Duration="' + seconds + '"' + attributes;
@@ -164,5 +172,5 @@
     return {version: 1, files: files.map(({id, date, filename, xml}) => ({id, date, filename, xml}))};
   }
 
-  return {buildWorkout, upcoming, packagePlan};
+  return {buildWorkout, upcoming, packagePlan, powerProfile};
 });

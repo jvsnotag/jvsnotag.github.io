@@ -36,8 +36,8 @@
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content",
       palette.startsWith("michigan-state") ? "#18453b" : palette.startsWith("windows-xp") ? "#174596" : "#00274c");
     for (const picker of pickers) {
-      picker.summary.setAttribute("aria-label", "Theme: " + themes[selected] + ". Choose a theme");
-      picker.preview.dataset.swatch = palette;
+      picker.summary?.setAttribute("aria-label", "Theme: " + themes[selected] + ". Choose a theme");
+      if (picker.summary) picker.preview.dataset.swatch = palette;
       for (const radio of picker.radios) radio.checked = radio.value === selected;
     }
   }
@@ -54,6 +54,7 @@
   });
 
   function mountPicker(host, index) {
+    const inline = host.hasAttribute("data-theme-options");
     const details = document.createElement("details");
     details.className = "appearance";
     const summary = document.createElement("summary");
@@ -62,7 +63,7 @@
     preview.setAttribute("aria-hidden", "true");
     summary.append(preview, "Theme");
     const panel = document.createElement("fieldset");
-    panel.className = "theme-options";
+    panel.className = inline ? "theme-options theme-options-inline" : "theme-options";
     const legend = document.createElement("legend");
     legend.textContent = "Choose a theme";
     panel.append(legend);
@@ -90,6 +91,11 @@
       label.append(swatch, name, radio);
       panel.append(label);
     }
+    if (inline) {
+      host.append(panel);
+      pickers.push({radios});
+      return;
+    }
     details.append(summary, panel);
     host.append(details);
     pickers.push({ details, summary, preview, radios });
@@ -110,7 +116,7 @@
     applyTheme();
     document.addEventListener("pointerdown", (event) => {
       for (const { details } of pickers) {
-        if (details.open && !details.contains(event.target)) details.open = false;
+        if (details?.open && !details.contains(event.target)) details.open = false;
       }
     });
   }

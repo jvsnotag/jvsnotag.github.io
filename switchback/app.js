@@ -28,13 +28,16 @@
     ["readiness-status","readiness"], ["activity-list","activities"]
   ]);
   const dataViews = new Set(["home","activities","power","readiness","health"]);
-  const pagePaths = {calendar:"calendar",home:"overview",activities:"activities",power:"power",readiness:"readiness",health:"health",help:"help"};
+  const pagePaths = {calendar:"calendar",workouts:"workouts",plans:"training-plans",account:"account",settings:"settings",
+    home:"overview",activities:"activities",power:"power",readiness:"readiness",health:"health",help:"help"};
+  const pageTitles = {calendar:"Training calendar",workouts:"Workouts",plans:"Training Plans",account:"Account",settings:"Settings",help:"Help"};
   const pages = new Map(Object.entries(pagePaths).map(([page,path])=>[path,page]));
   const addressSection = () => (location.hash || "").slice(1);
   let pendingSection=sectionTabs.has(addressSection()) ? addressSection() : "";
   let view = sectionTabs.get(addressSection()) || pages.get(addressSection()) || "calendar";
-  let manualAction="", manualMessage="";
+  let manualAction="", manualMessage="", manualSource="";
   let sessionGeneration=0;
+  let accountPageController;
   let period = "month";
   let selected = today;
   let undoMove = null;
@@ -441,34 +444,62 @@
       '</div><p class="day-agenda-date">'+escape(weekday(selected))+'</p>'+
       (sessions ? '<ul class="day-agenda">'+sessions+'</ul>' : '<p class="day-agenda-empty">No rides scheduled or recorded.</p>');
   }
+  function renderSuggestions() {
+    const input=$("#suggestion-duration");
+    const minutes=Number(input.value);
+    $("#suggestion-message").hidden=input.validity.valid && input.value!=="";
+    const cards=$("#workout-suggestions");
+    if ($("#suggestion-message").hidden) window.RideWorkoutTools.renderSuggestions(cards,minutes,api);
+    else cards.textContent="";
+  }
+  function renderPlanSummary() {
+    const plan=state.settings.plan;
+    const event=goalEvent();
+    const details=[];
+    if (event) details.push(["Goal event",event.title+" · "+weekday(event.date)]);
+    if (plan) {
+      const weekdays=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+      details.push(["Weekly training time",number(plan.weeklyHours,2)+" hours"],
+        ["Riding days",plan.weekdays.map(day=>weekdays[day]).join(", ")]);
+    }
+    $("#plan-summary").innerHTML=details.length
+      ? '<h2 id="plan-heading">Your training plan</h2>'+metricRows(details)
+      : '<h2 id="plan-heading">Build toward an event</h2><p>Choose your goal, riding days, and weekly hours. Preview each week before adding the plan to your calendar.</p>';
+    $("#plan-builder-open").textContent=plan ? "Revise plan" : "Build a plan";
+  }
+  function clearAccountPage() {
+    if (!accountPageController) return;
+    accountPageController.abort();
+    accountPageController=undefined;
+    $("#account-content").textContent="";
+  }
   function render() {
     $("#landing").hidden = signedIn();
     $("#app-shell").hidden = !signedIn();
     if (!signedIn()) return;
-    $("#editor-access").hidden = !hosted || !officialSite;
-    $("#editor-access").setAttribute("aria-label",memberSession() ? "Account for "+accounts.username() : "Sign in");
-    $("#connect").hidden = hosted;
-    $("#connect").disabled = hosted && !boardLoaded;
-    $("#devices").hidden = hosted;
     const waiting = hosted && !boardLoaded;
     const calendar = view==="calendar";
+    const workouts = view==="workouts";
     const data = dataViews.has(view);
-    const syncVisible=memberSession() && calendar;
+    const editing = canEdit();
+    const syncVisible=memberSession() && ((calendar && manualSource==="garmin") || (workouts && manualSource==="zwift"));
     const demo=accounts?.username()==="test";
     for (const [id,action] of [["#refresh-garmin","garmin"],["#push-zwift","zwift"]]) {
       const button=$(id);
-      button.hidden=!syncVisible;
-      button.disabled=!boardLoaded || demo || Boolean(manualAction);
+      button.hidden=!memberSession() || demo;
+      button.disabled=waiting || Boolean(manualAction);
       button.setAttribute("aria-busy",String(manualAction===action));
     }
     $("#manual-status").textContent=manualMessage;
     $("#manual-status").hidden=!syncVisible || !manualMessage;
-    $("#calendar-settings").hidden=!calendar || waiting;
-    if (!calendar) $("#calendar-settings").open=false;
-    $("#working-ftp").hidden=!canEdit();
+    $("#workout-sync").hidden=!memberSession() || demo;
+    $("#local-account").hidden=hosted;
+    $("#local-devices").hidden=hosted;
+    $("#working-ftp").hidden=!editing;
+    $("#working-ftp-value").textContent=state.settings.ftp>0 ? number(state.settings.ftp)+" W" : "Set your FTP to see workout targets in watts.";
     $("#calendar-actions").hidden=!calendar || waiting;
-    $("#planned-ride-open").hidden=!canEdit();
-    $("#plan-builder-open").hidden=!canEdit();
+    $("#planned-ride-open").hidden=!editing;
+    $("#plan-builder-open").hidden=!editing;
     $("#calendar-instructions").textContent=canEdit()
       ? "Select a ride for details. Drag it or use its date picker to move it."
       : "Select a ride to see its details.";
@@ -478,16 +509,31 @@
       if (active) control.setAttribute("aria-current","page");
       else control.removeAttribute("aria-current");
     });
-    $("#page-title").textContent=calendar ? "Training calendar" : data ? "Training Data" : "Help";
+    $("#page-title").textContent=data ? "Training Data" : pageTitles[view];
     const event=calendar ? goalEvent() : null;
     const subtitle=$("#page-subtitle");
     subtitle.textContent=event ? event.title+" · "+fmt(event.date,{month:"short",day:"numeric",year:"numeric"}) : "";
     subtitle.hidden=!event;
     $("#calendar-view").hidden=waiting || !calendar;
+    $("#workouts-view").hidden=waiting || !workouts;
+    $("#plans-view").hidden=waiting || view!=="plans";
+    $("#account-view").hidden=view!=="account";
+    $("#settings-view").hidden=waiting || view!=="settings";
     $("#data-nav").hidden=waiting || !data;
     $("#secondary-view").hidden=waiting || !data;
     $("#help-view").hidden=view!=="help";
-    if (waiting || view==="help") return;
+    if (view==="account" && memberSession() && !accountPageController) {
+      accountPageController=new AbortController();
+      accounts.openMember($("#account-content"),accountPageController.signal);
+    } else if (view!=="account") clearAccountPage();
+    if (waiting) return;
+    if (workouts) {
+      const date=$("#suggestion-date");
+      date.min=today;
+      if (!date.value || date.value<today) date.value=selected<today ? today : selected;
+      renderSuggestions();
+    }
+    if (view==="plans") renderPlanSummary();
     if(calendar){
       const matches=plannedMatches(), recordedStarts=new Map();
       for (const plan of state.workouts) {
@@ -500,7 +546,7 @@
     }
     else if (view === "activities") window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
     else if (view === "health") window.RideLogs.render(view,$("#secondary-view"),state,api);
-    else window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
+    else if (data) window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
     if (pendingSection) {
       const target=document.getElementById(pendingSection);
       if (target) {target.focus();pendingSection="";}
@@ -773,12 +819,17 @@
   }
   const api={goalEvent,reportWellness:()=>D.merge({wellness:riderReports.wellness || []},{wellness:state.wellness}).wellness,save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
   window.RideTrainingHost={...api,get today(){return today;},getState:()=>state,applySettings,setFollowUp,canReviewReplacement,replacementRides};
-  function openWorkoutTools(workoutId) {
+  function openWorkoutTools(workoutId, focus) {
     close();
-    window.RideWorkoutTools.open({getState:()=>state,today,canEdit,workoutId,
-      date:selected<today ? today : selected, apply:(workouts,date)=>{
+    const workspaceDate=view==="workouts" && $("#suggestion-date").value;
+    const calendarDate=selected<today ? today : selected;
+    const durationField=$("#suggestion-duration");
+    const minutes=view==="workouts" && durationField.validity.valid && durationField.value ? Number(durationField.value) : 60;
+    window.RideWorkoutTools.open({getState:()=>state,today,canEdit,workoutId,focus,minutes,
+      date:workspaceDate>=today ? workspaceDate : calendarDate, apply:(workouts,date)=>{
         if (!applyPlan({workouts})) return false;
         selected=date;
+        if (view==="workouts") notify("Workout scheduled for "+weekday(date)+".");
         render();
         return true;
       }});
@@ -790,6 +841,7 @@
     if(now===today) return;
     if(selected===today) selected=now;
     today=now;undoMove=null;close();
+    $(".workout-picker[open]")?.close();
     if (!hosted) applyPlan({workouts:replan(state.workouts).workouts});
     else board?.refresh();
     render();
@@ -798,6 +850,7 @@
   window.setInterval(checkTrainingDate,60000);
   async function syncProvider(action) {
     if (manualAction || !boardLoaded || !memberSession() || accounts.username()==="test") return;
+    manualSource=action;
     if (board?.status?.().dirty) {
       manualMessage="Your calendar has unsaved changes. Wait for it to finish saving, then try again.";
       render();
@@ -835,12 +888,20 @@
     view=sectionTabs.get(section) || pages.get(section) || "calendar";
     render();
   });
+  const menu=$("#workspace-menu");
+  const setMenu=open=>menu.setAttribute("aria-expanded",String(open));
+  $("#suggestion-duration").addEventListener("input",renderSuggestions);
+  document.addEventListener("keydown",event=>{
+    if (event.key==="Escape" && menu.getAttribute("aria-expanded")==="true") {
+      setMenu(false);
+      menu.focus();
+    }
+  });
   document.addEventListener("click",e=>{
     const b=e.target.closest("button,[data-nav]");
-    if(!b) {
-      if (!e.target.closest("#calendar-settings")) $("#calendar-settings").open=false;
-      return;
-    }
+    if (b===menu) {setMenu(menu.getAttribute("aria-expanded")!=="true");return;}
+    if (!e.target.closest(".masthead")) setMenu(false);
+    if(!b)return;
     if(b.hasAttribute("data-close")){close();return;}
     if (b.id==="landing-signin") {
       if (memberSession()) board?.refresh();
@@ -851,16 +912,18 @@
     if (b.id==="landing-signout") {accounts?.logout().catch(()=>{});return;}
     if (!signedIn()) return;
     if (b.hasAttribute("data-home-today")) selected=today;
-    if (b.closest(".calendar-settings-menu") || !b.closest("#calendar-settings")) $("#calendar-settings").open=false;
     if(b.dataset.manual){syncProvider(b.dataset.manual);return;}
     if(b.dataset.nav){
       if (b.tagName==="A" && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
       e.preventDefault();
-      pendingSection=b.dataset.section || "";
+      setMenu(false);
+      const section=b.dataset.section || "";
+      const hash="#"+(section || pagePaths[b.dataset.nav]);
+      pendingSection=section;
       view=b.dataset.nav;
-      const hash="#"+(pendingSection || pagePaths[view]);
       if (hash!==location.hash) window.history.pushState(null,"",hash);
       render();
+      if (!section) $("#page-title").focus();
       return;
     }
     if (b.dataset.openWeek) {
@@ -883,7 +946,7 @@
     if(b.dataset.action==="ftp" && canEdit()){ftpDetails();return;}
     if (b.id==="planned-ride-open" && canEdit()) {plannedRideEditor(null);return;}
     if (b.id==="plan-builder-open" && canEdit()) {window.RidePlanBuilder.open(state,api);return;}
-    if (b.id==="workout-tools-open") {openWorkoutTools();return;}
+    if (b.id==="workout-tools-open" || b.dataset.suggestedFocus) {openWorkoutTools(undefined,b.dataset.suggestedFocus);return;}
     if (b.dataset.alternate && canEdit()) {openWorkoutTools(b.dataset.alternate);return;}
     if (b.dataset.unpin && canEdit()) {
       const w=state.workouts.find(row=>row.id===b.dataset.unpin);
@@ -904,10 +967,6 @@
     if(b.id==="prev")advance(-1);
     if(b.id==="next")advance(1);
     if(b.id==="today"){selected=today;render();}
-    if(b.id==="editor-access" && officialSite) {
-      if (memberSession()) accounts.openMember();
-      else accounts?.openLogin();
-    }
     if(b.id==="public-retry" && hosted){if(board)board.refresh();else location.reload();}
     if(b.id==="public-use-cloud" && canEdit())board.resolve("cloud");
     if(b.id==="public-use-local" && canEdit())board.resolve("local");
@@ -917,13 +976,6 @@
   document.addEventListener("submit",e=>{
     if(e.target.id==="move-session"){e.preventDefault();if(canEdit())previewMove(e.target.dataset.id,e.target.elements.target.value);}
     if(e.target.id==="ftp-form"){e.preventDefault();if(!canEdit())return;const old=state.settings;state.settings={...old,ftp:e.target.elements.ftp.value===""?null:Number(e.target.elements.ftp.value)};if(applyPlan({workouts:replan(state.workouts).workouts})) close();else state.settings=old;}
-  });
-  const settingsMenu=$("#calendar-settings");
-  settingsMenu.addEventListener("keydown",event=>{
-    if (settingsMenu.open && event.key==="Escape") {
-      settingsMenu.open=false;
-      settingsMenu.querySelector("summary").focus();
-    }
   });
   const grid=$("#calendar-grid");
   grid.addEventListener("dragstart",e=>{
@@ -980,11 +1032,14 @@
 
 
   function lockWorkspace() {
-    sessionGeneration++; manualAction="";manualMessage=""; $("#manual-status").textContent="";
+    sessionGeneration++; manualAction="";manualMessage="";manualSource=""; $("#manual-status").textContent="";
     locked=true;
     $("#app-shell").hidden=true;
     $("#landing").hidden=false;
     close();
+    $(".workout-picker[open]")?.close();
+    clearAccountPage();
+    setMenu(false);
     if ($("#smart-dialog").open) $("#smart-dialog").close();
     $("#toast").hidden=true;
     historicalActivities=[]; riderReports={}; reportsRevision=null;
@@ -994,7 +1049,7 @@
     savedWorkouts=state.workouts; savedActivities=state.activities; savedWellness=state.wellness;
     undoMove=null; boardLoaded=false; boardWritable=false; dragId="";
     for (const selector of ["#calendar-grid","#today-panel","#secondary-view","#dialog-content",
-      "#smart-summary","#smart-review","#page-subtitle","#public-board-status"]) {
+      "#smart-summary","#smart-review","#smart-load-signal","#page-subtitle","#public-board-status","#plan-summary","#workout-suggestions","#working-ftp-value"]) {
       $(selector).textContent="";
     }
   }

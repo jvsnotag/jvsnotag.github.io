@@ -67,7 +67,7 @@
   --pine: #ffcb05; --on-primary: #00274c; --secondary: #9cccf1;
   --pine-deep: #00274c; --on-nav: #ffffff; --lime: #ffcb05;
 }
-:root:is([data-theme="michigan-light"], [data-theme="michigan-dark"]) .masthead { box-shadow: inset 0 -2px #ffcb05; }
+:root:is([data-theme="michigan-light"], [data-theme="michigan-dark"]) .masthead { border-inline-end: 2px solid #ffcb05; }
 :root[data-color-mode="dark"] {
   color-scheme: dark;
   --error: #ffb4ad;
@@ -80,18 +80,12 @@ body { accent-color: var(--pine); }
   outline-offset: 3px;
 }
 .skip-link { background: var(--surface); }
-.masthead { color: var(--on-nav); }
-.masthead-inner { gap: clamp(12px, 3vw, 52px); }
-.masthead .wordmark, .masthead .main-nav a { color: var(--on-nav); }
-.masthead .theme-picker { margin-left: auto; color: var(--on-nav); }
-.masthead .athlete { margin-left: 0; }
-.masthead .main-nav a:hover,
-.masthead .main-nav button.active, .masthead .main-nav [aria-current="page"] {
-  color: var(--on-nav); background: var(--nav-container); border-color: transparent;
-}
-.masthead .main-nav .active .icon, .masthead .main-nav [aria-current="page"] .icon { color: var(--lime); }
 .masthead :is(summary,button,a):focus-visible { outline-color: var(--lime); }
-.avatar { background: var(--lime); color: var(--pine-deep); border-color: transparent; }
+@media (max-width: 850px) {
+  :root:is([data-theme="michigan-light"], [data-theme="michigan-dark"]) .masthead {
+    border-inline-end: 0; border-bottom: 2px solid #ffcb05;
+  }
+}
 .page-header h1, .dialog-body, .device-description, .device-details p { color: var(--ink); }
 .button, .icon-button {
   color: var(--ink); border-color: var(--line); background: var(--surface); border-radius: 10px;
@@ -227,8 +221,6 @@ input::placeholder, .sl-page input::placeholder, textarea::placeholder { color: 
 }
 .appearance[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 .appearance > summary:hover, .appearance[open] > summary { background: var(--soft); }
-.masthead .appearance > summary { border-color: color-mix(in srgb, var(--pine-deep) 45%, var(--on-nav)); }
-.masthead .appearance > summary:hover, .masthead .appearance[open] > summary { background: var(--nav-container); }
 .theme-options {
   position: absolute; inset-inline-end: 0; top: calc(100% + 8px); width: min(15rem, 85vw);
   display: grid; gap: 2px; min-width: 0; margin: 0; padding: 38px 8px 8px;
@@ -268,15 +260,17 @@ input::placeholder, .sl-page input::placeholder, textarea::placeholder { color: 
   .landing-title { font-size: clamp(3rem, 12vw, 4.7rem); }
   .landing-intro { margin: 18px 0 22px; }
   .landing-art { min-height: 0; aspect-ratio: 1.4; background-position: center 32%; }
-  .masthead-inner { flex-wrap: wrap; gap: 0 12px; padding-top: 8px; }
-  .masthead .main-nav { width: 100%; order: 3; padding-block: 5px 8px; margin-top: 0; }
-  .masthead .main-nav a { flex: 1 0 auto; justify-content: center; white-space: nowrap; }
-  .masthead .appearance > summary { padding: 0 12px; }
 }
 @media (forced-colors: active) {
   .theme-swatch { border-color: CanvasText; }
   .theme-options label:has(:focus-visible) { outline-color: Highlight; }
 }
-@media (max-width: 540px) {
-  .masthead .appearance > summary { padding-inline: .5rem; gap: .35rem; }
+
+
+.theme-options-inline {
+  position: relative; inset: auto; width: 100%; margin-block: .5rem 0; padding: 0; border: 0;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 13rem),1fr)); gap: .4rem;
+  background: transparent; box-shadow: none;
 }
+.theme-options-inline legend { position: static; padding: .15rem 0 .5rem; }
+.theme-options-inline label { border: 1px solid var(--line); }

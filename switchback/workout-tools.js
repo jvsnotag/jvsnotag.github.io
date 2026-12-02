@@ -5,7 +5,7 @@
 })(typeof window === "undefined" ? undefined : window, function () {
   "use strict";
 
-  const zones = {recovery:"Recovery", endurance:"Endurance", tempo:"Tempo", threshold:"Threshold", vo2:"VO2 max"};
+  const zones = {recovery:"Recovery", endurance:"Endurance", tempo:"Tempo", threshold:"Threshold", vo2:"VO₂ max"};
   const difficultyNames = ["Easier", "Standard", "Harder"];
   const steadyNotes = {
     recovery:"Keep the pedals turning easily and skip the surges. Full rest is an option.",
@@ -94,7 +94,36 @@
     return {workout:selected,previous,workouts:result.workouts,blocked,evidence,changedElsewhere,day:result.days[date]};
   }
 
-  function open({getState,today,canEdit,apply,workoutId,date=today}) {
+  function profile(workout) {
+    const total = workout.minutes * 60;
+    let elapsed = 0;
+    const points = window.RideZwift.powerProfile(workout).flatMap(block => {
+      const start = elapsed / total;
+      elapsed += block.seconds;
+      return [[100 * start, 100 - 80 * block.start], [100 * elapsed / total, 100 - 80 * block.end]];
+    });
+    const polygon = [[0,100], ...points, [100,100]].map(([x,y]) => `${x.toFixed(2)}% ${y.toFixed(2)}%`).join(",");
+    return '<div class="suggestion-profile" aria-hidden="true"><div style="clip-path:polygon('+polygon+')"></div></div>';
+  }
+
+  function renderSuggestions(root, minutes, api) {
+    const choices = [
+      ["endurance","Aerobic endurance","Steady, conversational effort."],
+      ["threshold","Sustained power","Longer intervals near FTP."],
+      ["vo2","VO₂ max","Short efforts above FTP."]
+    ];
+    root.innerHTML=choices.map(([type,label,description])=>{
+      const workout=prescription(type,minutes,1);
+      const stress=Math.round(window.RidePlanner.stress(workout));
+      return '<article class="suggestion-card" data-type="'+type+'"><div class="suggestion-heading"><h3>'+label+'</h3><p>'+description+
+        '</p></div>'+profile(workout)+'<div class="suggestion-body"><strong>'+api.escape(workout.title)+'</strong><dl class="suggestion-metrics">'+
+        '<div><dt>Duration</dt><dd>'+api.duration(minutes)+'</dd></div><div><dt>Est. TSS</dt><dd>'+stress+
+        '</dd></div><div><dt>IF</dt><dd>'+workout.ifactor.toFixed(2)+'</dd></div></dl>'+
+        '<button type="button" class="button" data-suggested-focus="'+type+'" aria-label="Preview '+label+' ride">Preview ride</button></div></article>';
+    }).join("");
+  }
+
+  function open({getState,today,canEdit,apply,workoutId,date=today,minutes=60,focus='auto'}) {
     const initial = getState().workouts.find(w=>w.id===workoutId);
     const dialog = document.createElement('dialog');
     dialog.className = 'workout-picker';
@@ -110,7 +139,8 @@
       <div class="dialog-actions"><button class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div>`;
     const el = key=>dialog.querySelector(`[data-${key}]`);
     el('date').min=today; el('date').value=initial?.date || date; el('date').disabled=!!workoutId;
-    el('minutes').value=Math.max(20,Math.min(360,Math.round(initial?.minutes || 60)));
+    el('minutes').value=Math.max(20,Math.min(360,Math.round(initial?.minutes || minutes)));
+    el('focus').value=focus;
     el('dose').value='1';
     let shown = null;
     const read = ()=>preview(getState(),{date:el('date').value,minutes:el('minutes').value,
@@ -165,5 +195,5 @@
     };
     document.body.append(dialog);display();dialog.showModal();
   }
-  return {open,preview,prescription};
+  return {open,preview,prescription,renderSuggestions};
 });

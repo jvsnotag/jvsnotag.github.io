@@ -4,7 +4,7 @@
   const storageKey = "switchback.rider.session.v1";
   const demoKey = "switchback.demo.board.v1";
 
-  function create({modal, modalHead, refreshBoard, demoToday, onSessionEnd = () => {}}) {
+  function create({modal, modalHead, close, refreshBoard, demoToday, onSessionEnd = () => {}}) {
     const configured = root.SwitchbackAccountConfig?.api;
     const endpoint = configured && new URL(configured);
     const base = endpoint?.protocol === "https:" ? endpoint.href.replace(/\/$/, "") : null;
@@ -152,7 +152,7 @@
         if (!signal.aborted) openLogin("Password reset. Sign in with your new password.");
       },message,signal);
     }
-    function openPasswordSettings() {
+    function openPasswordSettings(back = () => openMember()) {
       const {section,message,signal} = panel("Password and recovery", `
         <form id="change-password">${currentField}${passwordField}
           <div class="dialog-actions"><button class="button primary" type="submit">Change password</button></div></form>
@@ -162,7 +162,7 @@
           <div class="dialog-actions"><button class="button" type="submit">Generate recovery code</button></div></form>
         <label class="field" data-recovery-output hidden>Recovery code<input type="text" readonly autocomplete="off"></label>
         <div class="dialog-actions"><button type="button" class="button" data-back>Back to account</button></div>`);
-      section.querySelector("[data-back]").onclick = openMember;
+      section.querySelector("[data-back]").onclick = back;
       async function send(path,body) {
         try { return await request(path,{method:"POST",body,signal}); }
         catch (err) { throw new Error(err.message === "Sign-in or access was denied." ? "Check your current password." : err.message); }
@@ -187,7 +187,14 @@
       garmin:'<a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/" target="_blank" rel="noopener noreferrer">Create a Garmin Personal API key</a> to import activities and wellness automatically.',
       intervals:'Optional. Get your key in <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu Developer Settings</a>. Connect Zwift there and enable planned workout uploads.'
     };
-    function openMember() {
+    function accountPage(section, html, signal) {
+      section.innerHTML='<h2></h2>'+html+'<p class="notice" role="status" data-account-message hidden></p>';
+      section.querySelector("h2").textContent=username;
+      const output=section.querySelector("[data-account-message]");
+      return {section,signal,message:text=>{output.textContent=text;output.hidden=!text;}};
+    }
+
+    function openMember(target, pageSignal) {
       const cards = Object.entries(providers).map(([id,label]) => `
         <fieldset class="account-provider" data-provider="${id}" disabled>
           <legend>${label}</legend><p>${providerHelp[id]}</p><p data-status>Checking connection…</p>
@@ -196,17 +203,18 @@
         </fieldset>`).join("");
       const owner = username === "notag";
       const demo = username === "test";
-      const {section,message,signal} = panel(username && !owner && !demo ? "Account connections" : "Rider account",
-        (owner ? '<p>Manage owner connections in the private repository under <strong>Settings → Secrets and variables → Actions</strong>. Garmin imports and optional Zwift delivery use separate secrets.</p>' :
+      const content = (owner ? '<p>Manage owner connections in the private repository under <strong>Settings → Secrets and variables → Actions</strong>. Garmin imports and optional Zwift delivery use separate secrets.</p>' :
           demo ? '<p>This sample calendar uses synthetic rides and no provider keys. Changes stay in this browser tab until you sign out.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
         '<div class="dialog-actions">'+(username && !demo ? '<button class="button" data-password-settings>Password &amp; recovery</button>' : '')+
-        '<button class="button" data-account-logout>Sign out</button></div>',username || "Switchback");
+        '<button class="button" data-account-logout>Sign out</button></div>';
+      const {section,message,signal} = target ? accountPage(target,content,pageSignal) :
+        panel(username && !owner && !demo ? "Account connections" : "Rider account",content,username || "Switchback");
       section.querySelector("[data-account-logout]").onclick = async event => {
         event.currentTarget.disabled = true;
         await logout().catch(() => {});
       };
-      if (username && !demo) section.querySelector("[data-password-settings]").onclick = openPasswordSettings;
+      if (username && !demo) section.querySelector("[data-password-settings]").onclick = () => openPasswordSettings(target ? close : undefined);
       if (owner || demo) return;
       if (!username) return message("Your session could not be loaded. Retry the dashboard, or sign out.");
       const form = section.querySelector("form");

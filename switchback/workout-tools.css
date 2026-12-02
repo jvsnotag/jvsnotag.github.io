@@ -8,3 +8,37 @@
 .workout-choice [data-metrics] { color: var(--pine); font-weight: 650; }
 .workout-context,.workout-picker [data-message] { font-size: .9rem; margin: .75rem 0 0; }
 .workout-picker p:empty { display: none; }
+
+.section-heading p { margin: 0; }
+.workout-controls {
+  display: flex; flex-wrap: wrap; gap: .6rem .75rem; align-items: flex-end; margin: 1.25rem 0;
+}
+.workout-controls .field { margin: 0; min-width: 0; }
+.workout-controls .button, .workout-controls input { min-height: 42px; }
+.workout-controls input[type="number"] { width: 9rem; }
+.workout-suggestions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .9rem; }
+.suggestion-card {
+  display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+  border: 1px solid var(--line); background: var(--paper); border-radius: 12px;
+}
+.suggestion-heading, .suggestion-body { padding: .85rem; }
+.suggestion-heading h3 { margin: 0 0 .2rem; font-size: 1rem; color: var(--ink); }
+.suggestion-heading p { margin: 0; font-size: .875rem; }
+.suggestion-profile {
+  min-height: 90px; margin: 0 .85rem; overflow: hidden; border-radius: 5px;
+  background: linear-gradient(to top, transparent 79%, var(--line) 79% 80%, transparent 80%), var(--soft);
+}
+.suggestion-profile > div { height: 90px; background: var(--tone); }
+.suggestion-body { display: flex; flex-direction: column; flex: 1; }
+.suggestion-body > strong { display: block; }
+.suggestion-metrics {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem;
+  margin: .65rem 0 .8rem; font-variant-numeric: tabular-nums;
+}
+.suggestion-metrics dt { color: var(--muted); font-size: .8125rem; }
+.suggestion-metrics dd { margin: 0; font-weight: 650; }
+.suggestion-body > .button { margin-top: auto; align-self: flex-start; }
+
+@media (max-width: 570px) {
+  .workout-suggestions { grid-template-columns: minmax(0,1fr); }
+}
