@@ -2,6 +2,7 @@
 (function (root) {
   "use strict";
   const storageKey = "switchback.rider.session.v1";
+  const demoKey = "switchback.demo.board.v1";
 
   function create({modal, modalHead, refreshBoard, onSessionEnd = () => {}}) {
     const configured = root.SwitchbackAccountConfig?.api;
@@ -13,7 +14,7 @@
 
     function clearSession() {
       token = username = "";
-      try { root.sessionStorage.removeItem(storageKey); } catch {}
+      try { root.sessionStorage.removeItem(storageKey); root.sessionStorage.removeItem(demoKey); } catch {}
       onSessionEnd();
     }
     async function request(path, {method = "GET", body, authenticated = true, signal} = {}) {
@@ -45,6 +46,7 @@
     }
     function validAccount(result) {
       if (typeof result?.username !== "string") return false;
+      if (result.username === "test") return result.role === "demo";
       return result.username === "notag" ? result.role === "owner-viewer" : result.role === "member";
     }
     async function restore() {
@@ -76,14 +78,17 @@
       };
       return {section, message, signal:controller.signal};
     }
-    function openLogin() {
+    function openLogin(notice = "") {
       const {section,message,signal} = panel("Sign in to Switchback", `
         <form id="rider-login">
           <label class="field">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
           <label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label>
-          <div class="dialog-actions"><button type="submit" class="button primary">Sign in</button></div>
+          <div class="dialog-actions"><button type="submit" class="button primary">Sign in</button>
+            <button type="button" class="button" data-forgot-password>Forgot password?</button></div>
         </form>`);
       const form = section.querySelector("form");
+      section.querySelector("[data-forgot-password]").onclick = openPasswordReset;
+      message(notice);
       form.onsubmit = async event => {
         event.preventDefault();
         if (!form.reportValidity()) return;
@@ -98,7 +103,7 @@
           if (signal.aborted) return;
           if (!result?.token || !validAccount(result))
             throw new Error("The account service returned an invalid session.");
-          try { root.sessionStorage.setItem(storageKey,result.token); }
+          try { root.sessionStorage.setItem(storageKey,result.token); root.sessionStorage.removeItem(demoKey); }
           catch { throw new Error("Allow session storage in this tab to sign in."); }
           root.location.reload();
         } catch (failure) {
@@ -106,6 +111,69 @@
           if (!signal.aborted) message(failure.message);
         } finally { button.disabled = false; }
       };
+    }
+
+    const passwordField = '<label class="field">New password<input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>';
+    const currentField = '<label class="field">Current password<input name="currentPassword" type="password" autocomplete="current-password" required></label>';
+    function submitPassword(form, action, message, signal) {
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const button = form.querySelector('button[type="submit"]');
+        if (button.disabled || !form.reportValidity()) return;
+        button.disabled = true;
+        try {
+          const body = Object.fromEntries(new FormData(form));
+          form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ""; });
+          await action(body);
+        } catch (err) {
+          if (!signal.aborted) message(err.message);
+        } finally { button.disabled = false; }
+      };
+    }
+    function openPasswordReset() {
+      const {section,message,signal} = panel("Reset password", `
+        <p>Enter the recovery code you saved from your account settings.</p>
+        <form><label class="field">Username<input name="username" autocomplete="username" required></label>
+          <label class="field">Recovery code<input name="code" type="password" autocomplete="off" required></label>
+          ${passwordField}
+          <div class="dialog-actions"><button class="button primary" type="submit">Reset password</button>
+            <button class="button" type="button" data-back>Back to sign in</button></div></form>`);
+      section.querySelector("[data-back]").onclick = () => openLogin();
+      submitPassword(section.querySelector("form"), async body => {
+        try { await request("password/reset",{method:"POST",body,authenticated:false,signal}); }
+        catch (err) { throw new Error(err.message === "Sign-in or access was denied." ? "Check your username and recovery code." : err.message); }
+        if (!signal.aborted) openLogin("Password reset. Sign in with your new password.");
+      },message,signal);
+    }
+    function openPasswordSettings() {
+      const {section,message,signal} = panel("Password and recovery", `
+        <form id="change-password">${currentField}${passwordField}
+          <div class="dialog-actions"><button class="button primary" type="submit">Change password</button></div></form>
+        <hr>
+        <p>Save a one-time recovery code in your password manager. Each new code replaces the previous one and expires after 90 days.</p>
+        <form id="generate-recovery">${currentField}
+          <div class="dialog-actions"><button class="button" type="submit">Generate recovery code</button></div></form>
+        <label class="field" data-recovery-output hidden>Recovery code<input type="text" readonly autocomplete="off"></label>
+        <div class="dialog-actions"><button type="button" class="button" data-back>Back to account</button></div>`);
+      section.querySelector("[data-back]").onclick = openMember;
+      async function send(path,body) {
+        try { return await request(path,{method:"POST",body,signal}); }
+        catch (err) { throw new Error(err.message === "Sign-in or access was denied." ? "Check your current password." : err.message); }
+      }
+      submitPassword(section.querySelector("#change-password"),async body => {
+        await send("password",body);
+        clearSession();
+        root.location.reload();
+      },message,signal);
+      submitPassword(section.querySelector("#generate-recovery"),async body => {
+        const result = await send("password/recovery",body);
+        if (signal.aborted) return;
+        const output = section.querySelector("[data-recovery-output]");
+        output.hidden = false;
+        output.querySelector("input").value = result.code;
+        output.querySelector("input").select();
+        message("Save this code somewhere private. It appears only here.");
+      },message,signal);
     }
     const providers = {garmin:"Garmin Connect",intervals:"Intervals.icu"};
     function openMember() {
@@ -116,15 +184,19 @@
           <label data-remove hidden><input type="checkbox"> Disconnect ${label}</label>
         </fieldset>`).join("");
       const owner = username === "notag";
-      const {section,message,signal} = panel(username && !owner ? "Account connections" : "Rider account",
+      const demo = username === "test";
+      const {section,message,signal} = panel(username && !owner && !demo ? "Account connections" : "Rider account",
         (owner ? '<p>Garmin and Zwift sync run automatically for your account.</p>' :
+          demo ? '<p>This demo calendar is saved in this browser tab until you sign out.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
-        '<div class="dialog-actions"><button class="button" data-account-logout>Sign out</button></div>',username || "Switchback");
+        '<div class="dialog-actions">'+(username && !demo ? '<button class="button" data-password-settings>Password &amp; recovery</button>' : '')+
+        '<button class="button" data-account-logout>Sign out</button></div>',username || "Switchback");
       section.querySelector("[data-account-logout]").onclick = async event => {
         event.currentTarget.disabled = true;
         await logout().catch(() => {});
       };
-      if (owner) return;
+      if (username && !demo) section.querySelector("[data-password-settings]").onclick = openPasswordSettings;
+      if (owner || demo) return;
       if (!username) return message("Your session could not be loaded. Retry the dashboard, or sign out.");
       const form = section.querySelector("form");
       const submit = form.querySelector("button");
@@ -170,9 +242,21 @@
         } finally { submit.disabled = false; }
       };
     }
+    function readDemo() {
+      return JSON.parse(root.sessionStorage.getItem(demoKey) || "null") || {board:null,revision:0};
+    }
     return {restore, logout, openLogin, openMember, hasSession:()=>Boolean(token), username:()=>username,
-      readEditableBoard:()=>request("editable-board"),
-      writeBoard:(revision,board)=>request("editable-board",{method:"PUT",body:{revision,board}})};
+      async readEditableBoard() {
+        const result = await request("editable-board");
+        return username === "test" ? readDemo() : result;
+      },
+      async writeBoard(revision,board) {
+        if (username !== "test") return request("editable-board",{method:"PUT",body:{revision,board}});
+        const current = readDemo();
+        if (!token || revision !== current.revision) throw Object.assign(new Error("The demo calendar changed."),{status:409});
+        root.sessionStorage.setItem(demoKey,JSON.stringify({board,revision:revision+1}));
+        return {revision:revision+1};
+      }};
   }
   root.SwitchbackAccounts = {create};
 })(window);
