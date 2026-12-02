@@ -1,4 +1,5 @@
-/* Shared surface, foreground and accent roles apply across all tabs. */
+/* Material 3 surface, container, foreground and accent roles apply across the app.
+   The Serika and Nord selections draw on the palettes in Monkeytype's theme picker. */
 :root {
   color-scheme: light;
   --paper: #f6f8f3;
@@ -31,25 +32,24 @@
   --pine: #a1d5ac; --on-primary: #13391e; --secondary: #cfcc9c;
   --pine-deep: #19261d; --on-nav: #e4ede1; --lime: #c7e5a0;
 }
-:root[data-theme="windows-xp"] {
-  --paper: #edf3fb; --surface: #fffef8; --soft: #e6ebf3;
-  --ink: #172c46; --muted: #405770; --line: #bfcee0; --outline: #667b96;
-  --pine: #1552ad; --on-primary: #ffffff; --secondary: #377421;
-  --pine-deep: #174596; --on-nav: #ffffff; --lime: #d9f7a5;
+:root[data-theme="camp"] {
+  --paper: #f2eada; --surface: #fcf7eb; --soft: #e9ddc8;
+  --ink: #342c23; --muted: #675746; --line: #d8c8b1; --outline: #857461;
+  --pine: #34543b; --on-primary: #fffaf0; --secondary: #885134;
+  --pine-deep: #423124; --on-nav: #fcf4e2; --lime: #edd29a;
 }
-:root[data-theme="windows-xp"] .masthead {
-  background: linear-gradient(#316bc4, #1d54ac 12%, #194fa7 85%, #123c86);
+:root[data-theme="serika"] {
+  --paper: #292b2d; --surface: #323437; --soft: #3e4043;
+  --ink: #eeeadd; --muted: #c2bfb1; --line: #505153; --outline: #92928b;
+  --pine: #e2b714; --on-primary: #282309; --secondary: #dfab83;
+  --pine-deep: #28292b; --on-nav: #eeeadd; --lime: #e2b714;
 }
-:root[data-theme="windows-xp"] .landing-action {
-  background: #377421; border-color: #377421;
+:root[data-theme="nord"] {
+  --paper: #272e3a; --surface: #2e3440; --soft: #3b4252;
+  --ink: #eceff4; --muted: #bcc8d9; --line: #465164; --outline: #8895aa;
+  --pine: #88c0d0; --on-primary: #142f39; --secondary: #c4afd5;
+  --pine-deep: #252c37; --on-nav: #eceff4; --lime: #99cdcb;
 }
-:root[data-theme="michigan"] {
-  --paper: #0d2034; --surface: #152c44; --soft: #223d55;
-  --ink: #f5f8fc; --muted: #b8cbdd; --line: #3c536b; --outline: #879fb6;
-  --pine: #ffcb05; --on-primary: #00274c; --secondary: #9cccf1;
-  --pine-deep: #00274c; --on-nav: #ffffff; --lime: #ffcb05;
-}
-:root[data-theme="michigan"] .masthead { box-shadow: inset 0 -2px #ffcb05; }
 :root[data-color-mode="dark"] {
   color-scheme: dark;
   --error: #ffb4ad;
@@ -234,8 +234,9 @@ input::placeholder, .sl-page input::placeholder, textarea::placeholder { color: 
 [data-swatch="system"] { --swatch-base: #f6f8f3; --swatch-accent: #819583; --swatch-ink: #19281e; }
 [data-swatch="light"] { --swatch-base: #f6f8f3; --swatch-accent: #2c6347; --swatch-ink: #18261d; }
 [data-swatch="dark"] { --swatch-base: #1a221c; --swatch-accent: #a1d5ac; --swatch-ink: #e2ebdf; }
-[data-swatch="windows-xp"] { --swatch-base: #edf3fb; --swatch-accent: #1552ad; --swatch-ink: #377421; }
-[data-swatch="michigan"] { --swatch-base: #00274c; --swatch-accent: #ffcb05; --swatch-ink: #ffffff; }
+[data-swatch="camp"] { --swatch-base: #f2eada; --swatch-accent: #34543b; --swatch-ink: #885134; }
+[data-swatch="serika"] { --swatch-base: #323437; --swatch-accent: #e2b714; --swatch-ink: #d1d0c5; }
+[data-swatch="nord"] { --swatch-base: #2e3440; --swatch-accent: #88c0d0; --swatch-ink: #d8dee9; }
 @media (max-width: 760px) {
   .landing-header { min-height: 76px; }
   .landing-main { gap: 22px; }

@@ -8,7 +8,7 @@
   const dateText = d => new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(P.stamp(d));
   const fmt = (v,d=0) => v.toLocaleString("en-US",{maximumFractionDigits:d});
   const esc = value => String(value ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-  const panel = (title,body,id) => '<section class="sl-box rp-card"'+(id?' id="'+id+'" tabindex="-1"':'')+'><h2>'+esc(title)+'</h2>'+body+'</section>';
+  const panel = (title,body) => '<section class="sl-box rp-card"><h2>'+esc(title)+'</h2>'+body+'</section>';
   const empty = message => '<p class="rp-empty">'+esc(message)+'</p>';
   const options = (items,value) => items.map(([id,label])=>'<option value="'+esc(id)+'"'+(id===value?' selected':'')+'>'+esc(label)+'</option>').join("");
   function rangePicker(key) {
@@ -54,9 +54,7 @@
       root.innerHTML='<div class="rp-section-head"><h2>Recovery trends</h2>'+rangePicker("health")+'</div><div class="rp-health-grid">'+
         [["Sleep duration","sleepMinutes","hours",60,1],["Resting heart rate","restingHR","bpm",1,0],["Overnight HRV","hrv","ms",1,0]].map(([title,key,unit,scale,d])=>{
           const readings=rows.filter(r=>P.positive(r[key]));
-          const last=latestReading(wellness,key,api.today);
-          const note=last ? 'Latest '+fmt(last[key]/scale,d)+' '+unit+' · '+dateText(last.date)+' · ' : '';
-          return panel(title,trend(readings,api.today,days,r=>r[key]/scale,title,unit,d)+'<p class="rp-caption">'+note+readings.length+' recorded days in this period</p>',"health-"+key);
+          return panel(title,trend(readings,api.today,days,r=>r[key]/scale,title,unit,d)+'<p class="rp-caption">'+readings.length+' recorded days</p>');
         }).join("")+'</div>';
       bindRange(root,"health",draw);
     };
@@ -82,14 +80,8 @@
       Object.entries(P.profiles).map(([name,p])=>'<article><h3>'+api.icon(p.icon)+esc(name)+'</h3><p>'+esc(p.description)+'</p><small>'+esc(p.pros.join(" · "))+'</small></article>').join("")+
       '</div><p><a href="'+guide+'" target="_blank" rel="noopener noreferrer">TrainerRoad rider type guide</a></p></details>';
   }
-  function power(root,rides,wellness,reports,ftp,api) {
+  function power(root,rides,wellness,reports,api) {
     const all=P.periodRows(rides,api.today,0);
-    const vo2=latestReading([...wellness,...all],"vo2",api.today);
-    const weight=latestReading(P.periodRows(wellness,api.today,30),"weightKg",api.today);
-    const thresholds='<div class="rp-two">'+panel("Cycling FTP",'<strong class="rp-measure">'+(ftp?fmt(ftp)+' W':'—')+'</strong><p class="rp-caption">'+
-      (ftp && weight?fmt(ftp/weight.weightKg,2)+' W/kg using weight from '+dateText(weight.date)+'. ':'')+'The planner uses your working threshold to set workout targets.</p>',"power-ftp")+
-      panel("Cycling VO₂ max",'<strong class="rp-measure">'+(vo2?fmt(vo2.vo2,1)+' <small>ml/kg/min</small>':'—')+'</strong><p class="rp-caption">'+
-        (vo2?'Latest cycling estimate · '+dateText(vo2.date):'No cycling estimate has been imported.')+'</p>',"power-vo2")+'</div>';
     const allW=P.powerCurve(all,wellness), allKg=P.powerCurve(all,wellness,"W/kg");
     const draw=()=>{
       const days=preferences.power, unit=preferences.unit, decimals=unit==="W"?0:2;
@@ -111,7 +103,7 @@
         (type?'<dl class="rp-facts"><dt>Suited terrain</dt><dd>'+esc(type.terrain)+'</dd><dt>Pro rider parallels</dt><dd>'+esc(type.pros.join(" · "))+'</dd></dl>':'')+
         '<small>'+rowsWithPeaks.length+' rides with timed power in this period</small></article>'+
         panel("Power strengths",strengths?strengths+'<p class="rp-caption">Index 100 marks the middle of your own duration-adjusted efforts.</p>':empty("Strength indices appear once your curve covers sprint through sustained power."))+'</div>'+
-        thresholds+panel("Power curve",curve+'<p class="rp-caption">Best recorded average at each duration. The time axis uses a logarithmic scale.'+(unit==="W/kg"?' Each effort uses a weigh-in from the preceding 30 days, including the ride date.':'')+'</p>')+
+        panel("Power curve",curve+'<p class="rp-caption">Best recorded average at each duration. The time axis uses a logarithmic scale.'+(unit==="W/kg"?' Each effort uses a weigh-in from the preceding 30 days, including the ride date.':'')+'</p>')+
         panel("All-time power records",'<div class="sl-scroll"><table class="sl-table"><thead><tr><th>Duration</th><th>Watts</th><th>W/kg at watt PR</th><th>Source ride</th></tr></thead><tbody>'+recordTable+'</tbody></table></div>')+
         '<details class="sl-box rp-card"><summary>How Switchback estimates your profile</summary><p>Only timed cycling peaks enter the curve. Switchback divides 5 sec, 1 min, 5 min, 20 min, 1 hr and 2 hr watts by 3.5, 1.7, 1.18, 1, 0.91 and 0.80 respectively, then indexes them to your median. These are Switchback reference ratios. The indices measure the shape of your own curve.</p><p>Sprint, surge, sustained and two-hour indices suggest specialties. The climbing estimate also uses measured 5 min and 20 min W/kg against model anchors of 4.8 and 4.0. A leading score below 110 or a lead under three points gives All-Rounder. Pro parallels describe racing style. TrainerRoad athlete percentiles are unavailable here.</p>'+
         '<p>'+esc(reports.demo?'You are viewing synthetic demo rides.':reports.complete?'Garmin history scan complete.':'Garmin records appear as account sync scans available history.')+'</p></details>'+typeGuide(api)+'</div>';
@@ -133,39 +125,6 @@
     if (intensity>=.82 || stress>=95) return "Hard";
     return intensity>=.68 || stress>=55 ? "Moderate" : "Easy";
   }
-  function latestReading(rows,key,today) {
-    return rows.reduce((best,r)=>r.date<=today && P.positive(r[key]) && (!best || r.date>best.date)?r:best,null);
-  }
-  function trainingStatus(activities,wellness,today,ftp) {
-    // Compare four complete weeks so a partial day cannot make today's load look low.
-    const end=P.offset(today,-1), weeks=[0,0,0,0], activeDays=new Set();
-    for (const row of P.periodRows(activities,end,28)) {
-      const load=window.RideAdaptive.activityLoad(row,ftp);
-      if (!P.positive(load)) continue;
-      const age=(P.stamp(end)-P.stamp(row.date))/P.dayMs;
-      weeks[Math.floor(age/7)]+=load;
-      activeDays.add(row.date);
-    }
-    if (activeDays.size<6 || weeks.some(load=>load===0)) {
-      return {label:"Insufficient history",reason:"The estimate needs six recorded training days across the last four complete weeks, with activity in each week."};
-    }
-    const baseline=(weeks[1]+weeks[2]+weeks[3])/3, ratio=weeks[0]/baseline;
-    const vo2Rows=[...wellness,...activities.filter(P.isCycling)];
-    const newest=latestReading(P.periodRows(vo2Rows,today,7),"vo2",today);
-    const priorEnd=P.offset(today,-14);
-    const prior=latestReading(P.periodRows(vo2Rows,priorEnd,21),"vo2",priorEnd);
-    const delta=newest && prior ? newest.vo2-prior.vo2 : null;
-    const flags=window.RideAdaptive.wellnessSignals(wellness,today).filter(s=>s.flag).length;
-    const loadNote="Your last seven complete days totaled "+fmt(weeks[0])+" load points. Your previous three weeks averaged "+fmt(baseline)+".";
-    if (ratio>=1.5 && flags>=2) return {label:"Overreaching",reason:loadNote+" At least two recovery readings are outside your usual range."};
-    if (ratio<.75) return delta!==null && delta<=-1 ?
-      {label:"Detraining",reason:loadNote+" Cycling VO₂ max also fell by "+fmt(-delta,1)+" ml/kg/min."} :
-      {label:"Recovery",reason:loadNote+" Recent training volume or intensity is lower."};
-    if (ratio>=1.5) return {label:"High load",reason:loadNote};
-    if (delta!==null && delta>=1) return {label:"Productive",reason:loadNote+" Cycling VO₂ max rose by "+fmt(delta,1)+" ml/kg/min."};
-    if (delta!==null && delta<=-1) return {label:"Unproductive",reason:loadNote+" Cycling VO₂ max fell by "+fmt(-delta,1)+" ml/kg/min."};
-    return {label:"Maintaining",reason:loadNote};
-  }
   function readinessSummary(state,api) {
     const today=api.today;
     const forecast=api.replan(state.workouts);
@@ -182,7 +141,7 @@
       "A recent activity or two recovery readings with personal baselines are needed to assess today.":signal.reason;
     return {today,forecast,signal,signals,enabled,usable,hasLoad,assessment,explanation};
   }
-  function readiness(root,state,status,api) {
+  function readiness(root,state,api) {
     const {today,forecast,signal,signals,enabled,usable,hasLoad,assessment,explanation}=readinessSummary(state,api);
     const formatSignal=(s,v)=>v==null?"—":s.key==="sleepMinutes"?api.duration(v):fmt(v,1)+(s.key==="hrv"?" ms":" bpm");
     const factors=signals.map(s=>'<article class="rp-factor"><h3>'+esc({hrv:"Overnight HRV",sleepMinutes:"Sleep duration",restingHR:"Resting heart rate"}[s.key])+'</h3><strong>'+esc(formatSignal(s,s.value))+'</strong><p>'+
@@ -200,16 +159,15 @@
         (w.adaptive?'<small>Adapted from '+esc(w.adaptive.base.title)+' · '+esc(api.duration(w.adaptive.base.minutes))+'</small>':'')+(note?'<p>'+esc(note)+'</p>':'')+'</div>'+
         '<div><strong>'+esc(difficulty(w))+'</strong><small>'+esc(api.duration(w.minutes))+'</small></div></li>';
     }).join("");
-    root.innerHTML='<div class="sl-page"><div class="rp-two"><article class="sl-box rp-card rp-hero" id="readiness-status" tabindex="-1"><span class="rp-kicker">Training status · Switchback estimate</span><h2>'+esc(status.label)+'</h2><p>'+esc(status.reason)+'</p>'+
-      '<h3>Today’s workout</h3><p><strong>'+esc(assessment)+'</strong> · '+esc(explanation)+'</p>' +
+    root.innerHTML='<div class="sl-page"><div class="rp-two"><article class="sl-box rp-card rp-hero"><span class="rp-kicker">Switchback readiness · '+dateText(today)+'</span><h2>'+esc(assessment)+'</h2><p>'+esc(explanation)+'</p>'+
       '<div class="rp-readiness-scale">'+Object.entries({rest:"Rest",easy:"Easy",reduce:"Reduce",normal:"As planned"}).map(([key,text])=>'<span'+(enabled && usable && key===signal.level?' class="rp-current"':'')+'>'+text+'</span>').join("")+'</div></article>'+
-      panel("Training load",'<div class="rp-stats rp-pair">'+badge("Recent · 7 days",hasLoad?fmt(signal.acute,1):"—")+badge("Long term · 42 days",hasLoad?fmt(signal.chronic,1):"—")+'</div><p class="rp-caption">Weighted load points per day entering today. Recorded cross-training contributes to both averages.</p>',"readiness-load")+'</div>'+
+      panel("Training load",'<div class="rp-stats rp-pair">'+badge("Recent · 7 days",hasLoad?fmt(signal.acute,1):"—")+badge("Long term · 42 days",hasLoad?fmt(signal.chronic,1):"—")+'</div><p class="rp-caption">Weighted load points per day entering today. Recorded cross-training contributes to both averages.</p>')+'</div>'+
       panel("Today’s recovery factors",'<div class="rp-factors">'+factors+'</div><p class="rp-caption">The calendar compares today with your previous 28 days. At least seven readings establish each personal baseline.</p>')+
       panel("Next seven days",forecastList?'<ul class="rp-forecast">'+forecastList+'</ul><p class="rp-caption">Difficulty estimates use planned intensity and duration. Adapted sessions show the original prescription.</p>':empty("No upcoming sessions in the next seven days."))+
       panel("Recorded exercise load",trend(loadSeries,today,28,r=>r.value,"Recorded daily exercise load","load points",0)+'<p class="rp-caption">Recorded stress is used when available. Other sessions use the calendar’s load estimate.</p>')+'</div>';
   }
-  function home(root,state,activities,wellness,status,api) {
-    const {today,signal,hasLoad} = readinessSummary(state,api);
+  function home(root,state,activities,wellness,api) {
+    const {today,signal,hasLoad,assessment,explanation} = readinessSummary(state,api);
     const yesterday=P.offset(today,-1);
     const activityDate = row => window.RideAdaptive.recordedRideStart(row)?.date || row.date;
     const recorded=activities.map(row=>({...row,date:activityDate(row)})).filter(row=>row.date<=today)
@@ -221,7 +179,6 @@
       .sort((a,b)=>(a.plannedRide?.startTime || "").localeCompare(b.plannedRide?.startTime || ""));
     const dateLabel=date=>date===today?"Today":date===yesterday?"Yesterday":dateText(date);
     const link=(tab,label,attrs="")=>'<button class="home-link" data-nav="'+tab+'" '+attrs+'>'+esc(label)+' '+api.icon("chevron-right")+'</button>';
-    const sectionLink=(tab,section,label)=>'<a class="home-link" href="#'+section+'" data-nav="'+tab+'" data-section="'+section+'">'+esc(label)+' '+api.icon("chevron-right")+'</a>';
     const detail=(kind,id,title,meta)=>'<button class="home-detail" data-'+kind+'="'+esc(id)+'"><span><strong>'+esc(title)+
       '</strong><small>'+esc(meta)+'</small></span>'+api.icon("chevron-right")+'</button>';
     const activityMeta=a=>[api.duration(a.minutes),Number.isFinite(a.km)?fmt(a.km*.621371,1)+" mi":null,
@@ -231,8 +188,8 @@
       .concat(recent.filter(a=>a.date===today).map(a=>detail("activity",a.id,a.title,"Recorded · "+activityMeta(a))));
     const todayCard='<article class="sl-box home-card home-today"><h3>Today’s sessions</h3>'+
       (todayList.length?todayList.join(""):'<p>No sessions on the calendar today.</p>')+link("calendar","Open today in Calendar","data-home-today")+'</article>';
-    const statusCard='<article class="sl-box home-card"><h3>Training status</h3><strong class="home-feature">'+esc(status.label)+'</strong><small>Switchback estimate</small><p>'+
-      esc(status.reason)+'</p>'+sectionLink("readiness","readiness-status","View training readiness")+'</article>';
+    const statusCard='<article class="sl-box home-card"><h3>Training readiness</h3><strong class="home-feature">'+esc(assessment)+'</strong><p>'+
+      esc(explanation)+'</p>'+link("readiness","View readiness")+'</article>';
 
     const kmRows=cycling.filter(r=>Number.isFinite(r.km));
     const miles=kmRows.reduce((sum,r)=>sum+r.km*.621371,0);
@@ -250,31 +207,33 @@
     }).join("");
     const bikeCard='<article class="sl-box home-card"><h3>Cycling · last 7 days</h3><strong class="home-feature">'+distance+' <small>mi</small></strong>'+
       '<p>'+cycling.length+(cycling.length===1?' ride':' rides')+' · '+esc(api.duration(minutes))+(kmRows.length<cycling.length?' · partial distance':'')+'</p>'+
-      '<ul class="home-bars" aria-label="Daily cycling time">'+bars+'</ul>'+sectionLink("activities","activity-list","View activity log")+'</article>';
+      '<ul class="home-bars" aria-label="Daily cycling time">'+bars+'</ul></article>';
 
     const readings=wellness.filter(r=>r.date<=today);
-    function tile(label,value,note,tab,section) {
-      return '<a class="sl-box home-tile" href="#'+section+'" data-nav="'+tab+'" data-section="'+section+'"><h3>'+esc(label)+' '+api.icon("chevron-right")+
-        '</h3><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></a>';
+    function latest(rows,key) {
+      return rows.reduce((best,r)=>P.positive(r[key]) && (!best || r.date>best.date)?r:best,null);
+    }
+    function tile(label,value,note) {
+      return '<div class="sl-box home-tile"><h3>'+esc(label)+'</h3><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></div>';
     }
     function measure(label,key,format,unit) {
-      const last=latestReading(readings,key,today);
-      if (!last) return tile(label,"—","No readings yet","health","health-"+key);
+      const last=latest(readings,key);
+      if (!last) return tile(label,"—","No readings yet");
       const sample=P.periodRows(readings,today,7).filter(r=>P.positive(r[key]));
       const mean=sample.length?sample.reduce((sum,r)=>sum+r[key],0)/sample.length:null;
       const note=[dateLabel(last.date),mean===null?null:"7d avg "+format(mean)+unit].filter(Boolean).join(" · ");
-      return tile(label,format(last[key])+unit,note,"health","health-"+key);
+      return tile(label,format(last[key])+unit,note);
     }
-    const vo2=latestReading([...readings,...activities.filter(P.isCycling)],"vo2",today);
-    const weight=latestReading(P.periodRows(readings,today,30),"weightKg",today);
+    const vo2=latest([...readings,...recorded.filter(P.isCycling)],"vo2");
+    const weight=latest(P.periodRows(readings,today,30),"weightKg");
     const ftp=state.settings.ftp;
     const glance=[
       measure("Resting heart rate","restingHR",n=>fmt(n)," bpm"),
       measure("Overnight HRV","hrv",n=>fmt(n)," ms"),
       measure("Sleep duration","sleepMinutes",api.duration,""),
-      tile("Cycling FTP",ftp?fmt(ftp)+" W":"—",ftp && weight?fmt(ftp/weight.weightKg,2)+" W/kg · weight "+dateLabel(weight.date):"Working threshold power","power","power-ftp"),
-      tile("Cycling VO₂ max",vo2?fmt(vo2.vo2,1):"—",vo2?"ml/kg/min · "+dateLabel(vo2.date):"No readings yet","power","power-vo2"),
-      tile("Training load",hasLoad?fmt(signal.acute)+" / "+fmt(signal.chronic):"—","7d / 42d weighted TSS per day entering today","readiness","readiness-load")
+      tile("Cycling FTP",ftp?fmt(ftp)+" W":"—",ftp && weight?fmt(ftp/weight.weightKg,2)+" W/kg · weight "+dateLabel(weight.date):"Working threshold power"),
+      tile("Cycling VO₂ max",vo2?fmt(vo2.vo2,1):"—",vo2?"ml/kg/min · "+dateLabel(vo2.date):"No readings yet"),
+      tile("Training load",hasLoad?fmt(signal.acute)+" / "+fmt(signal.chronic):"—","7d / 42d weighted TSS per day entering today")
     ].join("");
     const recentList=recorded.slice(0,4).map(a=>detail("activity",a.id,a.title,dateLabel(a.date)+" · "+activityMeta(a))).join("");
     const next=api.goalEvent(true);
@@ -282,22 +241,23 @@
     const eventCard='<article class="sl-box home-card"><h2>Goal event</h2>'+
       (next?detail("workout",next.id,next.title,[dateText(next.date),countdown===1?"Tomorrow":countdown?"In "+countdown+" days":"Today",next.venue].filter(Boolean).join(" · ")):
         '<p>No upcoming goal event.</p>')+link("calendar","View calendar")+'</article>';
-    root.innerHTML='<div class="sl-page home-page"><section><h2>Training overview</h2><div class="home-focus">'+todayCard+statusCard+bikeCard+
-      '</div></section><section><h2>Rider metrics</h2><div class="home-glance">'+glance+'</div></section>'+
+    root.innerHTML='<div class="sl-page home-page"><section><h2>In focus</h2><div class="home-focus">'+todayCard+statusCard+bikeCard+
+      '</div></section><section><h2>At a glance</h2><div class="home-glance">'+glance+'</div></section>'+
       '<div class="home-bottom"><section class="sl-box home-card"><h2>Recent activities</h2>'+
       (recentList || '<p>Your recorded activities will appear here.</p>')+link("activities","Open activity log")+'</section>'+eventCard+'</div></div>';
   }
 
   function render(view,root,state,activities,reports,api) {
+    if (view==="readiness") {readiness(root,state,api);return;}
     const wellness=api.reportWellness();
-    const all=window.RideData.merge({activities},{activities:reports.rides || []}).activities;
-    if (view==="power") {
-      power(root,all.filter(P.isCycling),wellness,reports,state.settings.ftp,api);
+    if (view === "home") {
+      const all = window.RideData.merge({activities},{activities:reports.rides || []}).activities;
+      home(root,state,all,wellness,api);
       return;
     }
-    const status=trainingStatus(all,wellness,api.today,state.settings.ftp);
-    if (view==="readiness") readiness(root,state,status,api);
-    if (view==="home") home(root,state,all,wellness,status,api);
+    const rides=window.RideData.merge({activities:activities.filter(P.isCycling)},{activities:reports.rides || []}).activities;
+    if(view==="power") power(root,rides,wellness,reports,api);
+
   }
   window.RideReports={render,healthTrends};
 })();

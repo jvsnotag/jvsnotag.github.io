@@ -5,8 +5,9 @@
     system: "System",
     light: "Light",
     dark: "Dark",
-    "windows-xp": "Windows XP",
-    michigan: "University of Michigan",
+    camp: "Camp",
+    serika: "Serika",
+    nord: "Nord",
   };
   const storageKey = "switchback.theme";
   const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -24,7 +25,7 @@
   function applyTheme() {
     const palette = selected === "system" ? (media.matches ? "dark" : "light") : selected;
     root.dataset.theme = palette;
-    root.dataset.colorMode = ["dark", "michigan"].includes(palette) ? "dark" : "light";
+    root.dataset.colorMode = ["dark", "serika", "nord"].includes(palette) ? "dark" : "light";
     for (const picker of pickers) {
       picker.summary.setAttribute("aria-label", "Theme: " + themes[selected] + ". Choose a theme");
       picker.preview.dataset.swatch = palette;

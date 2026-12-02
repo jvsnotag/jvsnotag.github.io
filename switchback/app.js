@@ -22,16 +22,7 @@
     version: 1, workouts: hosted ? [] : P.generatePlan(), ...D.initial(), settings: { ftp: null },
     nutrition: { days: {} }, seeded: false
   };
-  const sectionTabs = new Map([
-    ["health-restingHR","health"], ["health-hrv","health"], ["health-sleepMinutes","health"],
-    ["power-ftp","power"], ["power-vo2","power"], ["readiness-load","readiness"],
-    ["readiness-status","readiness"], ["activity-list","activities"]
-  ]);
-  const addressSection = () => (location.hash || "").slice(1);
-  let pendingSection=sectionTabs.has(addressSection()) ? addressSection() : "";
-  let view = sectionTabs.get(pendingSection) || "home";
-  let manualAction="", manualMessage="";
-  let sessionGeneration=0;
+  let view = "home";
   let period = "week";
   let selected = today;
   let undoMove = null;
@@ -417,16 +408,6 @@
     $("#connect").hidden = memberSession();
     $("#connect").disabled = hosted && !boardLoaded;
     $("#devices").hidden = hosted;
-    const syncVisible=memberSession() && (view==="home" || view==="calendar");
-    const demo=accounts?.username()==="test";
-    for (const [id,action] of [["#refresh-garmin","garmin"],["#push-zwift","zwift"]]) {
-      const button=$(id);
-      button.hidden=!syncVisible;
-      button.disabled=!boardLoaded || demo || Boolean(manualAction);
-      button.setAttribute("aria-busy",String(manualAction===action));
-    }
-    $("#manual-status").textContent=demo?"The test account uses sample rides. Provider sync is available on connected rider accounts.":manualMessage;
-    $("#manual-status").hidden=!syncVisible || (!demo && !manualMessage);
     $("#planned-ride-open").hidden = !canEdit() || view!=="calendar";
     $("#plan-builder-open").hidden = !canEdit() || view!=="calendar";
     $("#workout-tools-open").hidden = view!=="calendar" || (hosted && !boardLoaded);
@@ -454,10 +435,6 @@
     else if (view === "activities") window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
     else if (view === "health") window.RideLogs.render(view,$("#secondary-view"),state,api);
     else window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
-    if (pendingSection) {
-      const target=document.getElementById(pendingSection);
-      if (target) {target.focus();pendingSection="";}
-    }
   }
   function activityDetails(id) {
     const a=recordsForView().find(x=>String(x.id)===id) || riderReports.rides?.find(x=>String(x.id)===id);if(!a)return;
@@ -727,45 +704,11 @@
   }
   document.addEventListener("visibilitychange",checkTrainingDate);
   window.setInterval(checkTrainingDate,60000);
-  async function syncProvider(action) {
-    if (manualAction || !boardLoaded || !memberSession() || accounts.username()==="test") return;
-    if (board?.status?.().dirty) {
-      manualMessage="Your calendar has unsaved changes. Wait for it to finish saving, then try again.";
-      render();
-      return;
-    }
-    const generation=sessionGeneration;
-    manualAction=action;
-    manualMessage=action==="garmin"?"Checking Garmin for rides and measurements…":"Sending saved workouts to Intervals.icu…";
-    render();
-    try {
-      const result=await accounts.manual(action);
-      if (generation!==sessionGeneration) return;
-      if (action==="garmin") {
-        manualMessage=result.message+(result.adapted?" Updated "+result.adapted+" workout prescriptions.":"");
-        await board.refresh();
-      } else {
-        const n=result.scheduled;
-        manualMessage=n+" upcoming "+(n===1?"workout":"workouts")+" confirmed in Intervals.icu. "+(result.upserts||result.removals?result.upserts+" added or updated, "+result.removals+" removed.":"The calendar was already up to date.")+" Zwift receives workouts through your Intervals.icu connection.";
-      }
-    } catch(error) {
-      if (generation===sessionGeneration) manualMessage=error.message;
-    } finally {
-      if (generation===sessionGeneration) {manualAction="";render();}
-    }
-  }
   function advance(amount) {
     if(period==="week") selected=P.addDays(selected,7*amount);
     else{const d=asDate(selected), max=new Date(d.getFullYear(),d.getMonth()+amount+1,0).getDate();selected=localKey(new Date(d.getFullYear(),d.getMonth()+amount,Math.min(max,d.getDate())));}
     render();
   }
-  window.addEventListener("hashchange",()=>{
-    const section=addressSection();
-    if (section && !sectionTabs.has(section)) return;
-    pendingSection=section;
-    view=sectionTabs.get(section) || window.history.state?.switchbackView || "home";
-    render();
-  });
   document.addEventListener("click",e=>{
     const b=e.target.closest("button,[data-nav]"); if(!b)return;
     if(b.hasAttribute("data-close")){close();return;}
@@ -778,21 +721,7 @@
     if (b.id==="landing-signout") {accounts?.logout().catch(()=>{});return;}
     if (!signedIn()) return;
     if (b.hasAttribute("data-home-today")) {selected=today; period="week";}
-    if(b.dataset.manual){syncProvider(b.dataset.manual);return;}
-    if(b.dataset.nav){
-      if (b.dataset.section && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
-      if (b.dataset.section) e.preventDefault();
-      pendingSection=b.dataset.section || "";
-      view=b.dataset.nav;
-      const hash=pendingSection?"#"+pendingSection:"";
-      if (hash!==location.hash) {
-        window.history.pushState({switchbackView:view},"",location.pathname+location.search+hash);
-      } else {
-        window.history.replaceState({switchbackView:view},"");
-      }
-      render();
-      return;
-    }
+    if(b.dataset.nav){view=b.dataset.nav;render();return;}
     if (b.dataset.openWeek) {
       if (monday(selected) !== b.dataset.openWeek) selected = b.dataset.openWeek;
       period="week";
@@ -897,7 +826,6 @@
 
 
   function lockWorkspace() {
-    sessionGeneration++; manualAction="";manualMessage=""; $("#manual-status").textContent="";
     locked=true;
     $("#app-shell").hidden=true;
     $("#landing").hidden=false;

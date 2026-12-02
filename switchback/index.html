@@ -120,8 +120,6 @@
         <p id="page-subtitle"></p>
       </div>
       <div class="page-tools">
-      <button type="button" id="refresh-garmin" data-manual="garmin" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh from Garmin</button>
-      <button type="button" id="push-zwift" data-manual="zwift" class="button primary" hidden><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Push workouts to Zwift</button>
       <button type="button" id="planned-ride-open" class="button primary" hidden>Add planned ride</button>
       <button type="button" id="editor-access" class="button connect-button" hidden>Sign in</button>
       <button type="button" id="devices" class="button connect-button">
@@ -134,7 +132,6 @@
       </button>
       </div>
     </div>
-    <p id="manual-status" class="manual-status" aria-live="polite" hidden></p>
     <div id="public-board-bar" class="public-board-bar" hidden>
       <p id="public-board-status" role="status" aria-live="polite"></p>
       <div class="public-board-actions">
@@ -253,10 +250,9 @@
         </div>
       </section>
       <section class="sl-box help-card" aria-labelledby="help-tabs">
-        <p><strong>Refresh from Garmin</strong> on Home or Calendar checks recent rides and health readings, including cycling VO₂ max. <strong>Push workouts to Zwift</strong> sends the saved upcoming workouts to Intervals.icu immediately. Link Zwift in Intervals.icu to receive them in game. Garmin and Zwift can each take time to update their own data.</p>
         <h2 id="help-tabs">What each tab does</h2>
         <dl class="help-tabs">
-          <dt>Home</dt><dd>Start with today’s sessions, readiness and your last seven days on the bike. Select a card under Rider metrics to open the underlying measurement. Training overview shows Switchback’s estimated training status and today’s guidance. Open a workout, recent activity or goal event for details.</dd>
+          <dt>Home</dt><dd>Start with today’s sessions, readiness and your last seven days on the bike. At a glance shows your latest measurements and when they were recorded. Open a workout, recent activity or goal event for details.</dd>
           <dt>Calendar</dt><dd>Each week ends with a Training Stress Score (TSS) summary. <strong>TSS so far</strong> totals recorded activities, including unplanned rides. Switchback estimates missing stress scores. <strong>TSS goal</strong> adds the week’s scheduled prescriptions, including workouts you later matched or replaced. Moving or adapting a workout updates the goal. Select a week’s date range in Month to open Week. Open a session for details, move it to preview changes, or use Smart training to adjust how the plan responds to load and recovery.</dd>
           <dt>Activity log</dt><dd>Filter completed activities by sport and period. Open a ride to review its available duration, distance, power, calories, and training stress.</dd>
           <dt>Power Rankings</dt><dd>Compare your best timed efforts across durations, switch between watts and W/kg, and see the rider type suggested by your own power curve. W/kg uses a recent recorded weight.</dd>
