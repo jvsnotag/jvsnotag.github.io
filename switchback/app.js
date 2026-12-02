@@ -175,6 +175,8 @@
     return map;
   }
   let historicalActivities = [];
+  let riderReports = {};
+  let reportsRevision = null;
   let visibleActivities = state.activities;
 
   function activitySport(sport = "") {
@@ -342,9 +344,9 @@
     $("#workout-tools-open").hidden = view!=="calendar" || (hosted && !boardLoaded);
     $("#calendar-instructions").textContent = canEdit() ? "Drag a session to preview the move and its effect on future workouts." : "Select a session to see the workout details.";
     document.querySelectorAll("[data-nav]").forEach(b=>{const on=b.dataset.nav===view;b.classList.toggle("active",on);if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
-    $("#page-title").textContent={calendar:"Training calendar",activities:"Activity log",health:"Health & nutrition"}[view];
+    $("#page-title").textContent={calendar:"Training calendar",activities:"Activity log",power:"Power Rankings",reports:"Cycling Reports",readiness:"Training Readiness",health:"Health & nutrition"}[view];
     const event=goalEvent();
-    $("#page-subtitle").textContent={calendar:event?event.title+" · "+event.date.slice(0,4)+" race plan":"Your scheduled workouts.",activities:"Recorded sessions from your training history.",health:"Weight, recovery, and daily fueling."}[view];
+    $("#page-subtitle").textContent={calendar:event?event.title+" · "+event.date.slice(0,4)+" race plan":"Your scheduled workouts.",activities:"Recorded sessions from your training history.",power:"Your power-duration curve, rider type and personal records.",reports:"Explore recorded cycling performance over time.",readiness:"Today’s recovery signals and the week ahead.",health:"Weight, recovery, and daily fueling."}[view];
     const waiting = hosted && !boardLoaded;
     $("#stats").hidden=waiting || view!=="calendar"; $("#calendar-view").hidden=waiting || view!=="calendar"; $("#secondary-view").hidden=waiting || view==="calendar";
     if (waiting) return;
@@ -360,7 +362,9 @@
       rail(week,matches,recordedStarts);
       window.RideSmartTraining?.render(today,selected,matches);
     }
-    else window.RideLogs.render(view,$("#secondary-view"),view==="activities" ? {...state, activities:recordsForView()} : state,api);
+    else if (view === "activities") window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
+    else if (view === "health") window.RideLogs.render(view,$("#secondary-view"),state,api);
+    else window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
   }
   function activityDetails(id) {
     const a=recordsForView().find(x=>String(x.id)===id);if(!a)return;
@@ -602,7 +606,7 @@
     if (memberSession()) accounts.openMember();
     else window.RideConnect.open();
   }
-  const api={save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
+  const api={reportWellness:()=>D.merge({wellness:riderReports.wellness || []},{wellness:state.wellness}).wellness,save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
   window.RideTrainingHost={...api,get today(){return today;},getState:()=>state,applySettings,setFollowUp,canReviewReplacement,replacementRides};
   function openWorkoutTools(workoutId) {
     close();
@@ -741,7 +745,7 @@
     close();
     if ($("#smart-dialog").open) $("#smart-dialog").close();
     $("#toast").hidden=true;
-    historicalActivities=[];
+    historicalActivities=[]; riderReports={}; reportsRevision=null;
     for (const field of Object.keys(state)) delete state[field];
     Object.assign(state,{version:1,workouts:[],...D.initial(),settings:{ftp:null},nutrition:{days:{}}});
     visibleActivities=state.activities;
@@ -779,12 +783,17 @@
         const transport = {
           canEdit:()=>signedIn(),
           async read() {
-            const {board:document,revision,history,writable} = await accounts.readEditableBoard();
+            const {board:document,revision,history,writable,reports} = await accounts.readEditableBoard();
             if (!Number.isSafeInteger(revision) || revision < 0 || !signedIn()) throw new Error("Invalid calendar revision.");
             boardWritable = writable !== false;
             if (accounts.username() === "notag" && history?.version === 1 && Array.isArray(history.activities)) {
               historicalActivities = history.activities;
               visibleActivities = mergeHistoricalActivities(state.activities, historicalActivities);
+            }
+            if (reportsRevision !== revision) {
+              reportsRevision = revision;
+              riderReports = reports || {};
+              if (boardLoaded && ["power","reports","readiness","health"].includes(view)) render();
             }
             return {value:document ?? window.RidePublicBoard.fromState({
               workouts:[],activities:[],wellness:[],settings:{ftp:null},nutrition:{days:{}}

@@ -5,6 +5,33 @@
 })(typeof globalThis === 'undefined' ? this : globalThis, function () {
   'use strict';
 
+  const powerDurations = [1,2,5,10,20,30,60,120,300,600,1200,1800,3600,7200,18000];
+  // A time gap, missing watt reading, or track boundary starts a fresh rolling window.
+  function trackPeaks(tracks) {
+    const peaks = {};
+    for (const track of tracks) {
+      let prefix = [0], previous;
+      for (const point of children(track,'Trackpoint')) {
+        const time = Date.parse(childText(point,'Time'));
+        const text = point.getElementsByTagNameNS('*','Watts')[0]?.textContent?.trim();
+        const watts = text ? Number(text) : NaN;
+        if (time - previous !== 1000) prefix = [0];
+        previous = time;
+        if (!Number.isFinite(time) || !Number.isFinite(watts) || watts < 0 || watts >= 65535) {
+          prefix = [0];
+          continue;
+        }
+        const n = prefix.length;
+        prefix.push(prefix[n-1] + watts);
+        for (const sec of powerDurations) {
+          if (sec > n) break;
+          const avg = (prefix[n] - prefix[n-sec]) / sec;
+          if (avg > (peaks[sec] || 0)) peaks[sec] = round(avg);
+        }
+      }
+    }
+    return peaks;
+  }
   const lbToKg = 0.45359237;
   const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
   const result = () => ({ activities: [], wellness: [], warnings: [], errors: [] });
@@ -167,6 +194,16 @@
           const declaredUnit = /km|kilometer|mi(?:les?)?/i.exec(headers[col.km] || '')?.[0];
           const unit = /\b(km|mi|miles?)\b/i.exec(distance)?.[1] || declaredUnit || options.distanceUnit;
           addNumber(activity, 'km', distance, /^mi/i.test(unit) ? 1.609344 : 1, true);
+          if (activity.sport === 'cycling') {
+            const peaks = {};
+            headers.forEach((header,i) => {
+              const key = slug(header);
+              const sec = Number(/^maxavgpower(\d+)$/.exec(key)?.[1]) ||
+                (/^max(?:imum)?20min(?:ute)?avgpower(?:w)?$/.test(key) ? 1200 : 0);
+              if (powerDurations.includes(sec) && sec <= minutes*60+1) addNumber(peaks,sec,row[i]);
+            });
+            if (Object.keys(peaks).length) activity.powerPeaks = peaks;
+          }
           addNumber(activity, 'np', field('np'));
           addNumber(activity, 'avgPower', field('avgPower'));
           addNumber(activity, 'tss', field('tss')); // Missing power-based scores sometimes export as zero.
@@ -237,6 +274,10 @@
       const basename = filename.replace(/^.*[/\\]/, '').replace(/\.tcx$/i, '');
       const title = childText(entry, 'Name') || (entries.length === 1 && !/^(?:activity[_-]?)?\d+$/i.test(basename) ? basename : 'Garmin ' + sport);
       const activity = { id: 'tcx:' + sport + ':' + start.toISOString(), date, startTime: start.toISOString(), title, sport, minutes: round(seconds / 60), source: 'TCX' };
+      if (sport === 'cycling') {
+        const peaks = trackPeaks(laps.flatMap(lap => children(lap,'Track')));
+        if (Object.keys(peaks).length) activity.powerPeaks = peaks;
+      }
       const meters = sum('DistanceMeters'), calories = sum('Calories');
       if (meters !== undefined) activity.km = round(meters / 1000);
       if (calories > 0) activity.kcal = calories;
@@ -312,6 +353,7 @@
         const primary = keepPrior ? prior : activity;
         const secondary = keepPrior ? activity : prior;
         const combined = { ...secondary, ...primary };
+        if (primary.powerPeaks || secondary.powerPeaks) combined.powerPeaks = {...secondary.powerPeaks,...primary.powerPeaks};
         // A new score can replace an earlier reconstruction. Keep the provenance of the chosen value.
         const scored = primary.tss != null ? primary : secondary;
         if (scored.tss != null) combined.tssSource = scored.tssSource || (isGarmin(scored) ? 'Garmin Connect' : scored.source || 'Recorded');

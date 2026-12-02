@@ -54,25 +54,26 @@
     return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
   }
 
-  function wellnessFlags(rows, date) {
+  function wellnessSignals(rows, date) {
     const current = rows.find(w => w.date === date);
-    if (!current) return [];
+
     const end = dayNumber(date);
     const history = rows.filter(w => {
       const age = end - dayNumber(w.date);
       return age >= 1 && age <= 28;
     });
-    const flags = [];
+    const signals = [];
     for (const [key, label, low, high] of [
       ["hrv", "HRV", 0.78, Infinity], ["sleepMinutes", "sleep", 0.72, Infinity],
       ["restingHR", "resting HR", 0, 1.12]
     ]) {
       const past = history.map(w => w[key]).filter(positive);
-      if (past.length < 7 || !positive(current[key])) continue;
-      const ratio = current[key] / median(past);
-      if (ratio < low || ratio > high) flags.push(label);
+      const baseline = past.length >= 7 ? median(past) : null;
+      const value = positive(current?.[key]) ? current[key] : null;
+      const ratio = value && baseline ? value / baseline : null;
+      signals.push({key,label,value,baseline,days:past.length,flag:ratio !== null && (ratio < low || ratio > high)});
     }
-    return flags;
+    return signals;
   }
 
   function estimateDay(rows, ftp) {
@@ -309,7 +310,7 @@
     workouts.forEach((w, i) => {
       if (dayNumber(w.date) >= start - 112) on(w.date).planned.push(i);
     });
-    const flags = options.fatigueDetection === false ? [] : wellnessFlags(wellness, today);
+    const flags = options.fatigueDetection === false ? [] : wellnessSignals(wellness, today).filter(s => s.flag).map(s => s.label);
     const rideDays = [...new Set(recentRides.map(r => r.day))].sort((a, b) => a - b);
     const lastRide = rideDays.at(-1);
     // If a ride has just ended a break, continue easing in for up to two days.
@@ -420,5 +421,5 @@
     }
     return {workouts:output, changes, days};
   }
-  return {replan, matchPlannedRides, unlinkedActivities, recordedRideStart, isRecordedRide, activityLoad, defaults};
+  return {replan, matchPlannedRides, unlinkedActivities, recordedRideStart, isRecordedRide, activityLoad, wellnessSignals, defaults};
 });

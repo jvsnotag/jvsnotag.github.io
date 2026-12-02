@@ -280,7 +280,7 @@
   }
 
   function renderHealth(root,state,api) {
-    const wellness = (state.wellness || []).filter(row => Number.isFinite(dateValue(row.date)) &&
+    const wellness = (api.reportWellness?.() || state.wellness || []).filter(row => Number.isFinite(dateValue(row.date)) &&
       (available(row.sleepMinutes) || [row.weightKg,row.restingHR,row.hrv].some(value => available(value) && value > 0)))
       .sort((a,b) => b.date.localeCompare(a.date));
     const weights = weightReadings(wellness);
@@ -293,8 +293,10 @@
       <div class="sl-chart"></div>${available(goal) && goal > 0 ? '<p class="sl-chart-goal">' + api.icon('target') + ' Goal ' + number.format(goal) + ' lb</p>' : ''}</section>
       <section class="sl-box"><div class="sl-box-head"><div><h2>Daily nutrition</h2><p>Food intake and personal targets</p></div></div>
       <div class="sl-food" id="sl-food"></div>${api.canEdit() ? nutritionSettings(state) : publicTargets(state)}</section></div>
+      <div data-health-trends></div>
       <section class="sl-box"><div class="sl-box-head"><div><h2>Measurement history</h2><p>${wellness.length} recorded ${wellness.length === 1 ? 'day' : 'days'}${wellness.length ? ' · ' + esc(recordedSpan(wellness.at(-1).date,wellness[0].date)) : ''}</p></div></div>
       ${historyRows(wellness, api)}</section></div>`;
+    window.RideReports.healthTrends(root.querySelector('[data-health-trends]'),wellness,api);
     const picker = root.querySelector('#sl-weight-period');
     function drawWeight() {
       const shown = dateLimits(weights, weights.at(-1)?.date, weightPeriod);
