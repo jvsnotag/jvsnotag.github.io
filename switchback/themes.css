@@ -87,7 +87,7 @@ body { accent-color: var(--pine); }
 }
 .button.danger, .danger, .builder-error { color: var(--error); }
 .public-board-bar, .sl-metric, .sl-box { border-radius: var(--radius); }
-.metric .metric-icon, .sl-mini-icon, .sl-type-icon, .device-symbol {
+.metric .metric-icon, .metric:nth-child(2) .metric-icon, .sl-mini-icon, .sl-type-icon, .device-symbol {
   background: var(--primary-container); color: var(--on-primary-container);
 }
 .metric:nth-child(3) .metric-icon, .metric:nth-child(4) .metric-icon {
@@ -134,7 +134,13 @@ th, .weekday, .sl-table th { background: var(--soft); color: var(--muted); }
 dialog { border-radius: 24px; border-color: var(--line); }
 dialog::backdrop { background: rgb(12 18 15 / 55%); backdrop-filter: blur(4px); }
 input, textarea, select { border-color: var(--outline); background-color: var(--surface); color: var(--ink); }
-select { appearance: auto; background-image: none; }
+select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 49%, var(--muted) 50% 65%, transparent 66%),
+                    linear-gradient(135deg, transparent 34%, var(--muted) 35% 50%, transparent 51%);
+  background-position: right 15px center, right 9px center;
+  background-size: 6px 7px, 6px 7px;
+}
 input::placeholder, .sl-page input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .notice, .sl-food-budget, .builder-days label:has(:checked),
 .device-state:is([data-kind="ready"], [data-kind="synced"], [data-kind="current"]) {
@@ -179,11 +185,7 @@ input::placeholder, .sl-page input::placeholder, textarea::placeholder { color: 
   letter-spacing: -.075em; font-weight: 640; text-wrap: balance;
 }
 .landing-intro { max-width: 32ch; margin: clamp(20px, 2.5vw, 32px) 0; font-size: clamp(1.05rem, 1.5vw, 1.35rem); line-height: 1.55; color: var(--muted); }
-.landing-action.button { min-height: 52px; padding: 0 24px; gap: 18px; border-radius: 100px; font-size: 1rem; }
-.landing-action::after {
-  content: ""; width: 15px; height: 15px; background: currentColor;
-  clip-path: polygon(0 45%,73% 45%,43% 15%,53% 5%,100% 50%,53% 95%,43% 85%,73% 55%,0 55%);
-}
+.landing-action.button { min-height: 52px; min-width: 124px; padding: 0 28px; border-radius: 100px; font-size: 1rem; }
 .landing-art {
   min-height: clamp(380px, 72vh, 770px); border-radius: clamp(24px, 3vw, 48px);
   background: var(--soft) url("./terrain.webp") center 51% / cover no-repeat;
