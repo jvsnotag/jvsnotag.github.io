@@ -106,7 +106,7 @@
       .sort((a, b) => sportLabel(a).localeCompare(sportLabel(b)));
     if (!sports.includes(filters.sport)) filters.sport = '';
     root.innerHTML = `<div class="sl-page"><div class="sl-kpis" id="sl-log-kpis"></div>
-      <section class="sl-box"><div class="sl-box-head"><div><h2>Activity history</h2><p id="sl-count" aria-live="polite"></p></div></div>
+      <section class="sl-box" id="activity-list" tabindex="-1"><div class="sl-box-head"><div><h2>Activity history</h2><p id="sl-count" aria-live="polite"></p></div></div>
       <div class="sl-toolbar"><label class="sl-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="5.3"/><path d="m12 12 4 4"/></svg>
       <input type="search" placeholder="Find an activity" aria-label="Find an activity" value="${esc(filters.query)}"></label>
       <label><span class="sl-sr">Activity type</span><select id="sl-sport"><option value="">All activities</option>${sports.map(s =>

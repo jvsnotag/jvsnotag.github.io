@@ -103,3 +103,16 @@ details.rp-card > summary { margin:0; }
   .home-focus,.home-bottom { grid-template-columns:1fr; }
   .home-glance { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+.home-tile { display:block; color:var(--ink); text-decoration:none; }
+.home-tile h3 { display:flex; align-items:center; justify-content:space-between; gap:.3rem; }
+.home-tile .icon { flex:none; width:.92rem; height:.92rem; color:var(--pine); }
+.home-tile:hover { border-color:var(--pine); }
+.home-tile:hover h3,.home-tile:focus-visible h3 { text-decoration:underline; text-underline-offset:.2em; }
+.home-link { text-decoration:none; }
+.home-card .home-feature + small { margin-top:.35rem; }
+.rp-measure { font-size:1.55rem; font-variant-numeric:tabular-nums; }
+.rp-hero h3 { margin-top:1.4rem; }
+.sl-page [tabindex="-1"] { scroll-margin-top:1rem; }
+
+.manual-status {margin: 0 0 1rem; color: var(--muted); font-size: .9rem; line-height: 1.5;}

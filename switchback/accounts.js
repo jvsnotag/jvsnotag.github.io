@@ -24,11 +24,13 @@
       const headers = {Accept:"application/json"};
       if (authenticated) headers.Authorization = "Bearer " + token;
       if (body) headers["Content-Type"] = "application/json";
+      const manual = path.startsWith("manual/");
+      const timeout = AbortSignal.timeout(manual ? 210000 : 20000);
       let res;
       try {
         res = await root.fetch(base + "/v1/" + path, {method, headers, credentials:"omit", redirect:"error",
           referrerPolicy:"no-referrer", cache:"no-store", body:body && JSON.stringify(body),
-          signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000)});
+          signal:signal ? AbortSignal.any([signal,timeout]) : timeout});
       } catch {
         throw new Error("The rider account service is unreachable. Try again.");
       }
@@ -36,6 +38,10 @@
         clearSession();
         root.location.reload();
         throw new Error("Your session expired. Sign in again.");
+      }
+      if (manual && !res.ok) {
+        const failure=await res.json().catch(()=>({}));
+        throw new Error(typeof failure.error==="string"?failure.error:"Sync could not finish. Try again.");
       }
       if (res.status === 401 || res.status === 403) throw new Error("Sign-in or access was denied.");
       if (res.status === 429) throw new Error("Too many attempts. Try again later.");
@@ -262,7 +268,7 @@
       root.sessionStorage.setItem(demoKey,JSON.stringify(initial));
       return initial;
     }
-    return {restore, logout, openLogin, openMember, hasSession:()=>Boolean(token), username:()=>username,
+    return {restore, logout, openLogin, openMember, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username,
       async readEditableBoard() {
         const result = await request("editable-board");
         if (username !== "test") return result;
