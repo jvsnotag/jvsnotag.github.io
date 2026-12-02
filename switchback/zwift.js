@@ -118,6 +118,7 @@
 
   function makeFile(workout, usedNames) {
     if (!workout || !validDate(workout.date)) throw new Error("The session needs a valid scheduled date.");
+    if (workout.plannedRide) throw new Error("This scheduled ride has no structured Zwift workout.");
     if (workout.done) throw new Error("This session is already complete.");
     if (workout.followUp?.choice === "replace") throw new Error("A recorded activity replaced this session.");
     if (!cyclingTypes.has(workout.type)) throw new Error("Only planned cycling workouts can be exported.");
@@ -147,7 +148,7 @@
       throw new Error("Choose a valid export date range.");
     }
     const files = [], skipped = [], usedNames = new Set();
-    const scheduled = workouts.filter(w => w && !w.done && w.followUp?.choice !== "replace" && typeof w.date === "string" &&
+    const scheduled = workouts.filter(w => w && !w.plannedRide && !w.done && w.followUp?.choice !== "replace" && typeof w.date === "string" &&
       w.date >= fromDate && (throughDate == null || w.date <= throughDate)).sort((a, b) =>
       a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
     for (const workout of scheduled) {

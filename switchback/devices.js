@@ -8,7 +8,9 @@
   const panel = () => document.querySelector("#dialog[open] #ride-devices");
 
   function exportsBetween(start, end) {
-    const ridden = new Set(state.activities.filter(a => a.sport === "cycling").map(a => a.date));
+    const matches = window.RideAdaptive.matchPlannedRides(state.workouts, state.activities);
+    const remaining = window.RideAdaptive.unlinkedActivities(state.activities, matches);
+    const ridden = new Set(remaining.filter(a => a.sport === "cycling").map(a => a.date));
     const planned = state.workouts.filter(w => w && !w.done && (!ridden.has(w.date) || w.followUp?.choice === "keep"));
     return window.RideZwift.upcoming(planned, start, end);
   }

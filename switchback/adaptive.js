@@ -176,6 +176,97 @@
     return actuals.every(a => ids.has(a.id));
   }
 
+  const easternClock = new Intl.DateTimeFormat("en-CA", {
+    timeZone:"America/New_York", year:"numeric", month:"2-digit", day:"2-digit",
+    hour:"2-digit", minute:"2-digit", hourCycle:"h23"
+  });
+  function localMinute(date, time) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return NaN;
+    const midnight = dayNumber(date);
+    if (!Number.isInteger(midnight) || new Date(midnight * DAY).toISOString().slice(0,10) !== date) return NaN;
+    return midnight * 1440 + Number(time.slice(0,2)) * 60 + Number(time.slice(3));
+  }
+  function activityMinute(row) {
+    // Absolute stamps take precedence over the recorder's local date (including after travel).
+    for (const stamp of [row.startTime, row.startLocal]) {
+      if (typeof stamp !== "string" || !/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(stamp) ||
+          !/(?:Z|[+-]\d\d:?\d\d)$/i.test(stamp)) continue;
+      const instant = Date.parse(stamp);
+      if (!Number.isFinite(instant)) continue;
+      const parts = Object.fromEntries(easternClock.formatToParts(instant).map(({type,value}) => [type,value]));
+      const minute = localMinute(parts.year + "-" + parts.month + "-" + parts.day, parts.hour + ":" + parts.minute);
+      return minute + (instant % 60000) / 60000;
+    }
+    const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::([0-5]\d(?:\.\d+)?))?$/.exec(row.startLocal || "");
+    return local ? localMinute(local[1], local[2]) + Number(local[3] || 0) / 60 : NaN;
+  }
+
+  function recordedRideStart(activity) {
+    const minute = activityMinute(activity);
+    if (!Number.isFinite(minute)) return null;
+    const wallClock = new Date(minute * 60000).toISOString();
+    return {date:wallClock.slice(0,10), time:wallClock.slice(11,16)};
+  }
+
+  function isRecordedRide(row) {
+    const subtype = String(row.activityType || "").toLowerCase();
+    if (/running|walking|swimming|motorcycl|motorbik|strength|yoga/.test(subtype)) return false;
+    const sport = String(row.sport || "").trim();
+    const label = /^(?:other|unknown|fitness|activity)?$/i.test(sport) ? row.activityType : sport;
+    const type = String(label || "").toLowerCase().replace(/[^a-z]/g, "");
+    return /^(?:(?:virtual|indoor|outdoor|road|gravel|mountain|track|ebike|electric|stationary|recumbent)?(?:ride|cycling|bike|biking)|bicycling|bicycle|mtb|bmx|cyclocross|velodrome|bikecommut(?:e|ing))$/.test(type);
+  }
+
+  function rideEnvironment(label) {
+    const words = String(label || "").replace(/[_-]/g, " ");
+    if (/zwift|indoor|virtual|rouvy|mywhoosh/i.test(words)) return "indoor";
+    if (/outdoor|commut|\be ?bik|\be ?mtb|mountain ?bik|gravel (?:ride|cycl|bik)/i.test(words)) return "outdoor";
+    return "";
+  }
+
+  // Match only unambiguous one-to-one pairs. Missing clocks and multiple plausible
+  // candidates never consume a scheduled ride, regardless of array or sync order.
+  function matchPlannedRides(workouts, activities) {
+    const plansByDay = new Map();
+    for (const w of workouts) {
+      if (!w.plannedRide || !positive(w.minutes)) continue;
+      const start = localMinute(w.date, w.plannedRide.startTime);
+      if (!Number.isFinite(start)) continue;
+      const day = Math.floor(start / 1440);
+      if (!plansByDay.has(day)) plansByDay.set(day, []);
+      plansByDay.get(day).push({w, start, environment:rideEnvironment(w.title)});
+    }
+    const candidates = new Map(), plansForActivity = new Map(), seen = new Set();
+    if (plansByDay.size) for (const a of activities) {
+      if (!a.id || seen.has(a.id) || !positive(a.minutes) || !isRecordedRide(a)) continue;
+      const start = activityMinute(a);
+      if (!Number.isFinite(start)) continue;
+      seen.add(a.id);
+      const environment = rideEnvironment([a.activityType, a.sport, a.title].filter(Boolean).join(" "));
+      const day = Math.floor(start / 1440);
+      for (const nearby of [day - 1, day, day + 1]) {
+        for (const plan of plansByDay.get(nearby) || []) {
+          if ((environment && plan.environment && environment !== plan.environment) ||
+              Math.abs(plan.start - start) > 20 ||
+              Math.abs(plan.w.minutes - a.minutes) > cap(plan.w.minutes * 0.25, 10, 30)) continue;
+          if (!candidates.has(plan.w.id)) candidates.set(plan.w.id, []);
+          candidates.get(plan.w.id).push(a);
+          plansForActivity.set(a.id, (plansForActivity.get(a.id) || 0) + 1);
+        }
+      }
+    }
+    const matches = new Map();
+    for (const [id, eligible] of candidates) {
+      if (eligible.length === 1 && plansForActivity.get(eligible[0].id) === 1) matches.set(id, eligible[0]);
+    }
+    return matches;
+  }
+
+  function unlinkedActivities(rows, matches) {
+    const linkedIds = new Set(Array.from(matches.values(), a => a.id));
+    return rows.filter(a => !linkedIds.has(a.id));
+  }
+
   function replan(workouts, options = {}) {
     options = {...defaults, ...options};
     const {today, ftp, activities = [], wellness = [], pinnedIds = []} = options;
@@ -189,17 +280,26 @@
     const history = {acute:0, chronic:0, lastHard:-Infinity, hardStreak:0, priorLoad:0, twoDaysAgo:0, activeDays:0, lastDay:start - 112};
     const dates = new Map();
     function on(date) {
-      if (!dates.has(date)) dates.set(date, {planned:[], actuals:[]});
+      if (!dates.has(date)) dates.set(date, {planned:[], actuals:[], unlinked:[]});
       return dates.get(date);
     }
     on(today);
+    const matches = matchPlannedRides(workouts, activities);
+    // Count a matched recording on its Eastern start date even if an import stored
+    // its UTC calendar date. Other historical activities retain their original dates.
+    const matchedDates = new Map(Array.from(matches.values(), a => [
+      a.id, recordedRideStart(a).date
+    ]));
     const recentRides = [];
     const seen = new Set();
     for (const a of activities) {
-      const day = dayNumber(a.date);
+      const date = matchedDates.get(a.id) || a.date;
+      const day = dayNumber(date);
       if (day < start - 112 || day > start || !Number.isInteger(day) || (a.id && seen.has(a.id))) continue;
       if (a.id) seen.add(a.id);
-      on(a.date).actuals.push(a);
+      const bucket = on(date);
+      bucket.actuals.push(a);
+      if (!matchedDates.has(a.id)) bucket.unlinked.push(a);
       if (/cycl|bik/i.test(a.sport) && positive(a.minutes)) {
         const measured = Number.isFinite(a.tss) || (positive(ftp) && (positive(a.np) || positive(a.avgPower)));
         recentRides.push({day, minutes:a.minutes, effort:measured ? Math.sqrt(activityLoad(a, ftp) / (a.minutes / 60 * 100)) : 0});
@@ -216,18 +316,23 @@
     const previousRide = rideDays.at(-2);
     const returnFromBreak = rideDays.length >= 3 && (
       start - lastRide >= 7 || (start - lastRide <= 2 && lastRide - previousRide >= 7));
-    const isPinned = w => w.pinned || w.fixed || w.done || pinned.has(w.id) || w.type === "race";
+    function includePrescription(w, day, unlinked) {
+      if (day < start && !w.done) return false;
+      if (w.plannedRide) return !seen.has(matches.get(w.id)?.id);
+      return !unlinked.length || (day >= start && !w.done && matchesFollowUp(w, unlinked));
+    }
+    const isPinned = w => !!w.plannedRide || w.pinned || w.fixed || w.done || pinned.has(w.id) || w.type === "race";
     // Reserve the rest of the week's planned minutes before considering an
     // extension. Completed dates use their real durations, including other sports.
     const weekOf = day => day - ((day + 3) % 7 + 7) % 7;
     const weekMinutes = new Map();
     const hasBudget = positive(options.weeklyHours);
-    if (hasBudget) for (const [date, {actuals, planned}] of dates) {
+    if (hasBudget) for (const [date, {actuals, planned, unlinked}] of dates) {
       const day = dayNumber(date), week = weekOf(day);
       let minutes = actuals.reduce((sum, a) => sum + (a.minutes || 0), 0);
       for (const i of planned) {
         const w = workouts[i];
-        if ((day < start && !w.done) || (actuals.length && !(day >= start && !w.done && matchesFollowUp(w, actuals)))) continue;
+        if (!includePrescription(w, day, unlinked)) continue;
         minutes += (isPinned(w) || day < start ? w : w.adaptive?.base || w).minutes;
       }
       weekMinutes.set(week, (weekMinutes.get(week) || 0) + minutes);
@@ -237,7 +342,7 @@
       const gap = Math.max(0, day - history.lastDay - 1);
       history.acute *= (6 / 7) ** gap;
       history.chronic *= (41 / 42) ** gap;
-      const {actuals, planned} = dates.get(date);
+      const {actuals, planned, unlinked} = dates.get(date);
       const currentFlags = date === today ? flags : [];
       const returning = day >= start && day <= start + 2 && returnFromBreak;
       const signals = options.fatigueDetection === false ? {level:"normal", reason:"Fatigue detection is turned off."} :
@@ -250,10 +355,7 @@
         String(workouts[i].id).localeCompare(String(workouts[j].id)));
       for (const i of ordered) {
         const w = workouts[i];
-        // A recorded date contributes the actual activity once. Only an explicit
-        // follow-up for this exact set of activities adds another planned ride.
-        if (actuals.length && !(day >= start && !w.done && matchesFollowUp(w, actuals))) continue;
-        if (day < start && !w.done) continue;
+        if (!includePrescription(w, day, unlinked)) continue;
         let result = w;
         const base = w.adaptive?.base || dose(w);
         if (day >= start && !isPinned(w) && BIKE.has(base.type)) {
@@ -317,5 +419,5 @@
     }
     return {workouts:output, changes, days};
   }
-  return {replan, activityLoad, defaults};
+  return {replan, matchPlannedRides, unlinkedActivities, recordedRideStart, activityLoad, defaults};
 });

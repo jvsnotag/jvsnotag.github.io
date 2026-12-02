@@ -69,7 +69,7 @@
     });
   }
 
-  function render(today, selected = today) {
+  function render(today, selected = today, plannedMatches) {
     if (!host()) return;
     visibleDay = today;
     const state = host().getState();
@@ -97,8 +97,10 @@
     const panel = byId("smart-review");
     panel.replaceChildren();
     panel.hidden = true;
-    const recorded = week.filter(a => a.date === today);
-    if (!settings.followUp || !recorded.length || !host().canEdit()) return;
+    if (!settings.followUp || !host().canEdit()) return;
+    const matches = plannedMatches || window.RideAdaptive.matchPlannedRides(state.workouts,state.activities);
+    const recorded = window.RideAdaptive.unlinkedActivities(week.filter(a => a.date === today), matches);
+    if (!recorded.length) return;
     const ids = recorded.map(a => a.id).sort();
     const pending = pendingReview(state, today, ids);
     if (!pending) return;

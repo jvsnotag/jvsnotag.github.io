@@ -102,6 +102,9 @@
     errorAt(plain(data) && data.version === 1, "planner version");
     checkRecords(data.workouts, "workout", (row, at) => {
       errorAt(string(row.id) && string(row.title) && WORKOUT_TYPES.has(row.type) && finite(row.minutes), at);
+      if (row.plannedRide != null) errorAt(plain(row.plannedRide) && row.fixed === true && row.minutes > 0 &&
+        !["rest","strength","race"].includes(row.type) && typeof row.plannedRide.startTime === "string" &&
+        /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.plannedRide.startTime), at + " planned ride");
       checkOptionalNumbers(row, ["ifactor","tss"], at);
       for (const key of ["fixed","done","estimated"]) if (row[key] != null) errorAt(typeof row[key] === "boolean", at + " " + key);
       for (const key of ["notes","phase"]) if (row[key] != null) errorAt(typeof row[key] === "string", at + " " + key);

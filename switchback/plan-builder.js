@@ -1,8 +1,8 @@
 /* Build a goal plan against the current calendar before the editor applies it. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("./planner.js"));
-  else root.RidePlanBuilder = factory(root.RidePlanner);
-})(typeof window === "undefined" ? globalThis : window, function (planner) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./planner.js"), require("./adaptive.js"));
+  else root.RidePlanBuilder = factory(root.RidePlanner, root.RideAdaptive);
+})(typeof window === "undefined" ? globalThis : window, function (planner, adaptive) {
   "use strict";
 
   const {addDays, stress} = planner;
@@ -93,15 +93,20 @@
     const {startDate,eventDate,goal,approach,weeklyHours} = config;
     const weekdays = [...new Set(config.weekdays)].sort((a,b)=>a-b);
     const {longDay,qualityDay} = roles(weekdays);
-    const actualDates = new Set(state.activities.map(a=>a.date));
+    const matches = adaptive.matchPlannedRides(state.workouts,state.activities);
+    const matchedIds = new Set(Array.from(matches.values(), a=>a.id));
+    const datedActivities = state.activities.map(a=>matchedIds.has(a.id) ? {...a,date:adaptive.recordedRideStart(a)?.date || a.date} : a);
+    const actualDates = new Set(datedActivities.map(a=>a.date));
+    const unlinkedDates = new Set(datedActivities.filter(a=>!matchedIds.has(a.id)).map(a=>a.date));
     const retained = state.workouts.filter(w=>w.date<startDate || w.date>eventDate || isProtected(w) || actualDates.has(w.date));
     const protectedDates = new Set(retained.map(w=>w.date));
     const existingEvent = retained.find(w=>w.date === eventDate && w.type === "race");
     if (!existingEvent && (actualDates.has(eventDate) || protectedDates.has(eventDate))) throw Error("The event date already has a protected workout or recorded ride. Choose another event date.");
     if (existingEvent && existingEvent.title !== config.eventName.trim()) throw Error("The fixed event on that date is "+existingEvent.title+". Use that name or choose another event date.");
     const reserved = new Map();
-    const reservedPlans = retained.filter(w=>w!==existingEvent && !actualDates.has(w.date) && (w.date>=today || w.done));
-    for (const row of [...state.activities,...reservedPlans]) {
+    const reservedPlans = retained.filter(w=>w!==existingEvent && (w.date>=today || w.done) &&
+      (w.plannedRide ? !matches.has(w.id) : !unlinkedDates.has(w.date)));
+    for (const row of [...datedActivities,...reservedPlans]) {
       const key = monday(row.date);
       reserved.set(key,(reserved.get(key) || 0) + (row.minutes || 0));
     }

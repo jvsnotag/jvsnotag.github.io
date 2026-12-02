@@ -106,6 +106,12 @@
       }
       if (w.adaptive != null) row.adaptive = adaptation(w.adaptive);
       if (w.followUp != null) row.followUp = followUp(w.followUp);
+      if (w.plannedRide != null) {
+        const startTime = w.plannedRide.startTime;
+        if (!object(w.plannedRide) || typeof startTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime) ||
+            w.fixed !== true || w.minutes <= 0 || ["rest","race","strength"].includes(w.type)) throw badPlan();
+        row.plannedRide = {startTime};
+      }
       return row;
     });
   }
@@ -220,7 +226,7 @@
     workouts.sort((a,b) => compare(a.date,b.date) || compare(a.id,b.id));
     const activities = state.activities.map(a => {
       if (!object(a)) bad("activity");
-      return publicText(fields(a, ["date","id","title","sport","source","tssSource",...metricFields]), ["id","title"]);
+      return publicText(fields(a, ["date",...strings,...metricFields]), ["id","title"]);
     });
     const wellness = state.wellness.map(w => {
       if (!object(w)) bad("wellness row");
