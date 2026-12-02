@@ -1,8 +1,8 @@
 /* Convert scheduled Switchback cycling prescriptions to Zwift workout files. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.RideZwift = factory();
-})(typeof globalThis === "undefined" ? this : globalThis, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./workout-library.js"));
+  else root.RideZwift = factory(root.RideWorkoutLibrary);
+})(typeof globalThis === "undefined" ? this : globalThis, function (library) {
   "use strict";
 
   const steadyNotes = new Map([
@@ -74,6 +74,17 @@
   }
 
   function prescription(workout, total) {
+    if (workout.structure) {
+      const structured=library.validateStructure(workout.structure);
+      const blocks=library.blocks(structured).map(s=>{
+        const tag=s.kind==="warmup" ? "Warmup" : s.kind==="cooldown" ? "Cooldown" : "Ramp";
+        const block=s.from===s.to ? steady(s.seconds,s.from/100) : ramp(tag,s.seconds,s.from/100,s.to/100);
+        if (s.label) block.cue=s.label;
+        return block;
+      });
+      if (blocks.reduce((sum,b)=>sum+b.seconds,0)!==total) throw Error("Workout steps must match the scheduled duration.");
+      return {blocks,detail:"Power targets are percentages of FTP."};
+    }
     const notes = String(workout.notes || "").trim();
     const recovery = workout.type === "recovery" &&
       /^Recovery blocks at (\d+) W FTP: ((?:\d+ min at \d+ W, )*\d+ min at \d+ W)\.(?: |$)/.exec(notes);
@@ -111,6 +122,21 @@
       start: attrs.PowerLow ?? attrs.Power,
       end: attrs.PowerHigh ?? attrs.Power
     }));
+  }
+
+  function templateFromWorkout(workout) {
+    if (!cyclingTypes.has(workout.type) || workout.plannedRide) throw Error("Choose a structured cycling workout.");
+    if (workout.structure) return library.validateTemplate({id:workout.structure.templateId,name:workout.title,
+      description:workout.notes || "",focus:workout.structure.focus,steps:workout.structure.steps});
+    const {blocks}=prescription(workout,Math.round(workout.minutes*60));
+    if (blocks.some(b=>b.tag==="FreeRide")) throw Error("This free ride has no prescribed power targets to copy.");
+    const percent=n=>Number((n*100).toFixed(3));
+    const steps=blocks.map(b=>{
+      if (b.tag==="SteadyState") return {kind:"steady",seconds:b.seconds,power:percent(b.attrs.Power)};
+      return {kind:b.tag==="Warmup" ? "warmup" : b.tag==="Cooldown" ? "cooldown" : "ramp",seconds:b.seconds,
+        from:percent(b.attrs.PowerLow),to:percent(b.attrs.PowerHigh)};
+    });
+    return library.validateTemplate({id:library.newId(),name:workout.title,description:workout.notes || "",focus:workout.type,steps});
   }
 
   function renderBlock({tag, seconds, attrs, cue}) {
@@ -177,5 +203,5 @@
     return {version: 1, files: files.map(({id, date, filename, xml}) => ({id, date, filename, xml}))};
   }
 
-  return {buildWorkout, upcoming, packagePlan, powerProfile, scheduledForZwift};
+  return {buildWorkout, upcoming, packagePlan, powerProfile, templateFromWorkout, scheduledForZwift};
 });

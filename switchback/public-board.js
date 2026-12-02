@@ -1,9 +1,9 @@
 /* Schema and revision-aware transport for an authenticated rider dashboard. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(root, require("./zwift.js"), require("./planner.js"));
-  } else root.RidePublicBoard = factory(root, root.RideZwift, root.RidePlanner);
-})(typeof window === "undefined" ? globalThis : window, function (root, zwift, planner) {
+    module.exports = factory(root, require("./zwift.js"), require("./planner.js"), require("./workout-library.js"));
+  } else root.RidePublicBoard = factory(root, root.RideZwift, root.RidePlanner, root.RideWorkoutLibrary);
+})(typeof window === "undefined" ? globalThis : window, function (root, zwift, planner, library) {
   "use strict";
   const LIMIT = 8 * 1024 * 1024;
   const metricFields = ["minutes","km","np","avgPower","kcal","activeKcal","tss"];
@@ -173,6 +173,27 @@
     return plans;
   }
 
+  function screenSteps(steps) {
+    if (steps.some(s=>s.label && !safeLabel(s.label,80))) bad("workout step label");
+  }
+  function workoutLibrary(raw) {
+    const result=library.library(raw);
+    for (const t of result.templates) {
+      if (!safeLabel(t.id,100) || !safeLabel(t.name,80) || privateText.test(t.description)) bad("workout template");
+      screenSteps(t.steps);
+    }
+    return result;
+  }
+  function workoutStructure(row) {
+    const structure=library.validateStructure(row.structure);
+    screenSteps(structure.steps);
+    if (!planKey(structure.templateId) || library.zones[structure.focus]!==row.type || row.plannedRide) throw badPlan();
+    const m=library.metrics(structure);
+    if (Math.abs(row.minutes*60-m.seconds)>0.00001 || row.ifactor!==m.ifactor || row.tss!==m.tss)
+      throw Error("Workout duration, intensity and load must match its steps.");
+    return structure;
+  }
+
   function adaptation(raw) {
     if (!object(raw) || !safeLabel(raw.reason,600) || !["reduce","easy","rest","extend"].includes(raw.level)) throw badPlan();
     const base = raw.base;
@@ -186,6 +207,7 @@
       if (typeof base.notes !== "string" || base.notes.length > 4000 || privateText.test(base.notes)) throw badPlan();
       baseline.notes = base.notes;
     }
+    if (base.structure!=null) baseline.structure=workoutStructure(base);
     return {base:baseline,reason:raw.reason,level:raw.level};
   }
 
@@ -220,6 +242,7 @@
         if (!valid) throw badPlan();
         row[key] = w[key];
       }
+      if (w.structure != null) row.structure=workoutStructure(w);
       if (w.adaptive != null) row.adaptive = adaptation(w.adaptive);
       if (w.followUp != null) row.followUp = followUp(w.followUp);
       if (w.plannedRide != null) {
@@ -354,6 +377,7 @@
       return fields(w, ["date","weightKg","restingHR","hrv","sleepMinutes"]);
     });
     const settings = targets(state.settings || {}, ["weightGoalLb","proteinTargetG"]);
+    if (state.settings?.workoutLibrary != null) settings.workoutLibrary = workoutLibrary(state.settings.workoutLibrary);
     if (state.settings?.adaptive != null) settings.adaptive = adaptiveSettings(state.settings.adaptive);
     if (state.settings?.plan != null) settings.plan = planSettings(state.settings.plan);
     if (state.settings?.plans != null) settings.plans = seasonPlans(state.settings.plans);
@@ -524,5 +548,5 @@
     }
     return {init,refresh,save,resolve,discard,status:()=>({...status})};
   }
-  return {create,isHosted,fromState,toState,validateDocument,planSettings,seasonPlans,planWorkoutFields};
+  return {create,isHosted,fromState,toState,validateDocument,planSettings,seasonPlans,planWorkoutFields,workoutLibrary,workoutStructure};
 });

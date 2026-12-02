@@ -1,12 +1,12 @@
 /* Same daily load model for calendar edits and the unattended Garmin publisher. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.RideAdaptive = factory();
-})(typeof globalThis === "undefined" ? this : globalThis, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./workout-library.js"));
+  else root.RideAdaptive = factory(root.RideWorkoutLibrary);
+})(typeof globalThis === "undefined" ? this : globalThis, function (library) {
   "use strict";
 
   const DAY = 86400000;
-  const DOSE = ["title", "type", "minutes", "ifactor", "tss", "notes"];
+  const DOSE = ["title", "type", "minutes", "ifactor", "tss", "notes", "structure"];
   const QUALITY = new Set(["threshold", "tempo", "vo2"]);
   const BIKE = new Set([...QUALITY, "endurance", "recovery"]);
   const ZONE_APPROACHES = new Set([...QUALITY, "endurance"]);
@@ -115,6 +115,23 @@
     return {level:"normal", reason:"Recent load and workout spacing allow the planned session."};
   }
 
+  function retimeStructure(base, minutes) {
+    const {templateId,focus,steps} = base.structure;
+    const template = {id:templateId,name:base.title,description:base.notes || "",focus,steps};
+    try {
+      return library.prescription(library.fitDuration(template,minutes));
+    } catch {
+      // Some repeat-only workouts cannot fit this duration in whole seconds.
+      // Use the easy substitute while keeping the exact original blocks in base.
+      return null;
+    }
+  }
+
+  function sameDose(left, right) {
+    return DOSE.every(key => left[key] === right[key] ||
+      (key === "structure" && JSON.stringify(left[key]) === JSON.stringify(right[key])));
+  }
+
   function reducedDose(base, level) {
     if (level === "rest") return {title:"Rest day", type:"rest", minutes:0, ifactor:0, tss:0, notes:"A day off the bike. Leave the time open for recovery."};
     const minutes = base.minutes;
@@ -129,6 +146,11 @@
     }
     if (base.type === "recovery" || minutes <= 30) return null;
     const length = Math.min(minutes, Math.max(25, Math.round(minutes * 0.80 / 5) * 5));
+    if (base.structure) {
+      const shortened = retimeStructure(base,length);
+      if (shortened) return shortened;
+      return {title:"Short endurance",type:"endurance",minutes:length,ifactor:Math.min(base.ifactor,0.65),notes:STEADY};
+    }
     if (QUALITY.has(base.type)) {
       // Always produce intervals accepted by the Zwift exporter, including when
       // the original plan describes watt targets with typographic dashes.
@@ -370,7 +392,7 @@
         recentRides.push({day, minutes:a.minutes, effort:measured ? Math.sqrt(activityLoad(a, ftp) / (a.minutes / 60 * 100)) : 0});
       }
     }
-    const output = workouts.slice(), changes = [], days = {};
+    const output = workouts.slice(), changes = [], reasonChanges = [], days = {};
     workouts.forEach((w, i) => {
       if (dayNumber(w.date) >= start - 112) on(w.date).planned.push(i);
     });
@@ -471,15 +493,19 @@
             const newMinutes = Math.min(base.minutes + 10, maxMinutes);
             level = "extend";
             reason = "Three comparable endurance rides in the past four weeks exceeded this duration.";
-            changed = {title:"Extended endurance", type:"endurance", minutes:newMinutes, ifactor:base.ifactor || 0.65, notes:STEADY};
+            changed = base.structure ? retimeStructure(base,newMinutes) :
+              {title:"Extended endurance", type:"endurance", minutes:newMinutes, ifactor:base.ifactor || 0.65, notes:STEADY};
           }
           if (changed || w.adaptive) {
             result = materialize(w, base, changed, level, reason);
-            if (DOSE.some(key => w[key] !== result[key])) {
+            if (!sameDose(w,result)) {
               changes.push({id:w.id, date:w.date, fromTitle:w.title, toTitle:result.title, fromMinutes:w.minutes,
-                toMinutes:result.minutes, reason:changed ? reason : "Recent load allows the original prescription again."});
+                toMinutes:result.minutes, reason:changed ? reason : "The current forecast allows the original prescription again."});
+              output[i] = result;
+            } else if (w.adaptive?.reason !== result.adaptive?.reason || w.adaptive?.level !== result.adaptive?.level) {
+              reasonChanges.push({id:w.id,date:w.date,fromReason:w.adaptive?.reason,reason:result.adaptive?.reason});
+              output[i] = result;
             }
-            output[i] = result;
           }
           const delta = result.minutes - base.minutes;
           weekMinutes.set(week, weekMinutes.get(week) + delta);
@@ -501,7 +527,7 @@
       history.priorLoad = load;
       history.lastDay = day;
     }
-    return {workouts:output, changes, days};
+    return {workouts:changes.length || reasonChanges.length ? output : workouts, changes, reasonChanges, days};
   }
   return {replan, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, isRecordedRide, activityLoad, wellnessSignals, defaults};
 });

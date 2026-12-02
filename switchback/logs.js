@@ -10,7 +10,6 @@
   const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
   const fullDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  let logDate = '';
   let expandedId = null;
   let weightPeriod = '365';
 
@@ -219,56 +218,13 @@
     }).join('');
   }
 
-  function nutritionDetails(state) {
-    const n = state.nutrition || {}, settings = state.settings || {};
-    const goal = Object.hasOwn(n, 'weightGoalLb') ? n.weightGoalLb : settings.weightGoalLb;
-    return { n, days: n.days || {}, goal, protein: n.proteinTargetG ?? settings.proteinTargetG ?? '' };
-  }
-
-  function nutritionSettings(state) {
-    const {n,goal,protein} = nutritionDetails(state);
-    return `<details class="sl-settings"><summary>Personal targets</summary><form class="sl-settings-form">
-      <div class="sl-fields"><label>Rest-day budget <span>kcal</span><input name="base" type="number" step="1" min="1" max="25000" placeholder="Optional" value="${available(n.baseKcal) ? esc(n.baseKcal) : ''}"></label>
-      <label>Goal weight <span>lb</span><input name="goal" type="number" min="1" max="2000" step="0.1" placeholder="Optional" value="${available(goal) ? esc(goal) : ''}"></label>
-      <label>Protein target <span>g/day</span><input name="protein" type="text" maxlength="30" placeholder="Optional range" value="${esc(protein)}"></label></div>
-      <label class="sl-check"><input name="add" type="checkbox"${n.includeActiveCalories === true ? ' checked' : ''}> Add recorded active exercise calories to my budget</label>
-      <p class="sl-hint">Only entries with a separate active calorie value increase the daily estimate.</p><button class="button" type="submit">Save targets</button></form></details>`;
-  }
-
-  function publicTargets(state) {
-    const {n,goal,protein} = nutritionDetails(state);
-    const targets = [
-      ['Rest-day budget', available(n.baseKcal) ? integer.format(n.baseKcal) + ' kcal' : ''],
-      ['Goal weight', available(goal) ? number.format(goal) + ' lb' : ''],
-      ['Protein target', protein ? esc(protein) + ' g/day' : '']
-    ].filter(([,value]) => value);
-    return targets.length ? '<details class="sl-settings"><summary>Personal targets</summary>' +
-      targets.map(([label,value]) => '<div class="info-row"><span>' + label + '</span><strong>' + value + '</strong></div>').join('') + '</details>' : '';
-  }
-
-  function nutritionForm(state, api, date) {
-    const {n,days,protein} = nutritionDetails(state);
-    const entry = days[date] || {};
-    const rides = (state.activities || []).filter(a => a.date === date);
-    const active = sumKnown(rides, 'activeKcal');
-    const hasBase = available(n.baseKcal) && n.baseKcal > 0, add = n.includeActiveCalories === true;
-    const budget = hasBase ? n.baseKcal + (add ? active.total : 0) : null;
-    const hasIntake = available(entry.intakeKcal);
-    let foot = add && rides.length ? `${active.count} of ${rides.length} activities have active kcal recorded` : 'Your rest-day budget';
-    if (add && active.count) foot = '+' + integer.format(active.total) + ' active kcal · ' + foot;
-    const rest = hasBase && hasIntake ? budget - entry.intakeKcal : null;
-    const summary = `<div class="sl-food-head"><label class="sl-date-label">Log date <input type="date" id="sl-food-date" aria-label="Food log date" value="${esc(date)}" max="${esc(api.today)}" required></label></div>
-      <div class="sl-food-budget"><div><span>Estimated budget</span><strong>${hasBase ? integer.format(budget) + ' <small>kcal</small>' : '—'}</strong></div>
-      <p>${hasBase ? esc(foot) : api.canEdit() ? 'Set a rest-day budget in Personal targets.' : 'No budget recorded.'}${rest !== null ? '<br>' + integer.format(Math.abs(rest)) + (rest >= 0 ? ' kcal remaining' : ' kcal above estimate') : ''}</p></div>`;
-    if (!api.canEdit()) {
-      return summary + (hasIntake || available(entry.proteinG) ?
-        '<div class="info-row"><span>Food intake</span><strong>' + (hasIntake ? integer.format(entry.intakeKcal) + ' kcal' : '–') +
-        '</strong></div><div class="info-row"><span>Protein</span><strong>' + (available(entry.proteinG) ? number.format(entry.proteinG) + ' g' : '–') + '</strong></div>'
-        : '<p class="sl-hint">No food log for this day.</p>');
-    }
-    return summary + `<form class="sl-food-form"><div class="sl-fields"><label>Food intake <span>kcal</span><input name="kcal" aria-label="Food intake in kcal" type="number" min="0" max="100000" step="1" value="${hasIntake ? esc(entry.intakeKcal) : ''}" placeholder="Add intake"></label>
-      <label>Protein <span>g</span><input name="protein" aria-label="Protein in grams" type="number" min="0" max="2000" step="0.1" placeholder="Optional" value="${available(entry.proteinG) ? esc(entry.proteinG) : ''}"></label></div>
-      <div class="sl-food-actions"><button type="submit" class="button primary">Save food log</button>${protein ? '<span class="sl-hint">Protein target ' + esc(protein) + ' g/day</span>' : ''}</div></form>`;
+  function weightGoalControl(goal, canEdit) {
+    const set = available(goal) && goal > 0;
+    const label = set ? 'Weight goal · ' + number.format(goal) + ' lb' : 'Set a weight goal';
+    if (!canEdit) return set ? '<p class="sl-weight-goal">' + label + '</p>' : '';
+    return `<details class="sl-weight-goal"><summary>${label}</summary>
+      <form><label>Goal weight (lb) <input name="goal" type="number" min="1" max="2000" step="0.1" value="${set ? esc(goal) : ''}" placeholder="Optional"></label>
+      <button class="button" type="submit">Save weight goal</button></form></details>`;
   }
 
   function historyRows(rows, api) {
@@ -284,15 +240,14 @@
       (available(row.sleepMinutes) || [row.weightKg,row.restingHR,row.hrv].some(value => available(value) && value > 0)))
       .sort((a,b) => b.date.localeCompare(a.date));
     const weights = weightReadings(wellness);
-    const {goal} = nutritionDetails(state);
-    logDate = logDate && logDate <= api.today ? logDate : api.today;
-    root.innerHTML = `<div class="sl-page"><div class="sl-kpis">${healthMeasures(wellness,api)}</div><div class="sl-health-grid">
+    // Early boards kept this measurement target with their food log.
+    const targets = Object.hasOwn(state.nutrition || {}, 'weightGoalLb') ? state.nutrition : state.settings;
+    const goal = targets?.weightGoalLb;
+    root.innerHTML = `<div class="sl-page"><div class="sl-kpis">${healthMeasures(wellness,api)}</div>
       <section class="sl-box"><div class="sl-box-head"><div><h2>Weight trend</h2><p id="sl-weight-coverage" aria-live="polite"></p></div>
       <label class="sl-weight-range"><span class="sl-sr">Weight history date range</span><select id="sl-weight-period">${[['90','Last 90 days'],['365','Last 365 days'],['','All dates']].map(([value,label]) =>
         `<option value="${value}"${value === weightPeriod ? ' selected' : ''}>${label}</option>`).join('')}</select></label></div>
-      <div class="sl-chart"></div>${available(goal) && goal > 0 ? '<p class="sl-chart-goal">' + api.icon('target') + ' Goal ' + number.format(goal) + ' lb</p>' : ''}</section>
-      <section class="sl-box"><div class="sl-box-head"><div><h2>Daily nutrition</h2><p>Food intake and personal targets</p></div></div>
-      <div class="sl-food" id="sl-food"></div>${api.canEdit() ? nutritionSettings(state) : publicTargets(state)}</section></div>
+      <div class="sl-chart"></div>${weightGoalControl(goal,api.canEdit())}</section>
       <div data-health-trends></div>
       <section class="sl-box"><div class="sl-box-head"><div><h2>Measurement history</h2><p>${wellness.length} recorded ${wellness.length === 1 ? 'day' : 'days'}${wellness.length ? ' · ' + esc(recordedSpan(wellness.at(-1).date,wellness[0].date)) : ''}</p></div></div>
       ${historyRows(wellness, api)}</section></div>`;
@@ -307,49 +262,22 @@
     }
     picker.onchange = () => { weightPeriod = picker.value; drawWeight(); };
     drawWeight();
-    function editNutrition() {
-      state.nutrition ||= {};
-      state.nutrition.days ||= {};
-      return state.nutrition;
-    }
-    function drawFood() {
-      const food = root.querySelector('#sl-food');
-      food.innerHTML = nutritionForm(state, api, logDate);
-      const day = food.querySelector('#sl-food-date');
-      day.onchange = () => {
-        if (!day.checkValidity() || !day.value) return;
-        logDate = day.value; drawFood();
-      };
-      const form = food.querySelector('form');
-      if (!form) return;
-      form.onsubmit = event => {
-        event.preventDefault();
-        if (!api.canEdit()) return;
-        const inputs = event.currentTarget.elements, n = editNutrition();
-        const entry = Object.assign({}, n.days[logDate]);
-        if (inputs.kcal.value !== '') entry.intakeKcal = inputs.kcal.valueAsNumber;
-        else delete entry.intakeKcal;
-        if (inputs.protein.value !== '') entry.proteinG = inputs.protein.valueAsNumber;
-        else delete entry.proteinG;
-        if (Object.keys(entry).length) n.days[logDate] = entry;
-        else delete n.days[logDate];
-        const saved = api.save(); drawFood();
-        if (saved !== false) api.notify('Food log updated for ' + dateLabel(logDate, true));
-      };
-    }
-    const settings = root.querySelector('.sl-settings-form');
-    if (settings) settings.onsubmit = event => {
+    const form = root.querySelector('.sl-weight-goal form');
+    if (form) form.onsubmit = event => {
       event.preventDefault();
-      if (!api.canEdit()) return;
-      const inputs = event.currentTarget.elements, n = editNutrition();
-      n.baseKcal = inputs.base.value === '' ? null : inputs.base.valueAsNumber;
-      n.weightGoalLb = inputs.goal.value === '' ? null : inputs.goal.valueAsNumber;
-      n.proteinTargetG = inputs.protein.value.trim();
-      n.includeActiveCalories = inputs.add.checked;
-      const saved = api.save(); renderHealth(root,state,api);
-      if (saved !== false) api.notify('Personal targets updated');
+      if (!api.canEdit() || !form.reportValidity()) return;
+      const value = form.elements.goal;
+      const destination = targets || (state.settings = {});
+      const hadGoal = Object.hasOwn(destination,'weightGoalLb');
+      destination.weightGoalLb = value.value === '' ? null : value.valueAsNumber;
+      if (api.save() === false) {
+        if (hadGoal) destination.weightGoalLb = goal;
+        else delete destination.weightGoalLb;
+        return;
+      }
+      renderHealth(root,state,api);
+      api.notify('Weight goal updated.');
     };
-    drawFood();
   }
 
   window.RideLogs = {

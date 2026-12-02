@@ -1,0 +1,232 @@
+/* Discover, save and schedule workouts in the rider's own workspace. */
+(function (root,factory) {
+  if (typeof module==="object" && module.exports) module.exports=factory();
+  else root.RideWorkoutWorkspace=factory();
+})(typeof window==="undefined" ? globalThis : window,function () {
+  "use strict";
+  const sections={library:"Workout library",adaptive:"Ride suggestions",favorites:"Favorites",custom:"My workouts",scheduled:"Scheduled workouts"};
+  const durationBand=minutes=>minutes<=45?"short":minutes<=60?"hour":minutes<=90?"long":"extended";
+  function intensityBand(factor) {
+    const displayed=Number(factor.toFixed(2));
+    return displayed<.75 ? "low" : displayed<.85 ? "medium" : "high";
+  }
+  const searchable=s=>String(s).normalize("NFKD").toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu," ").trim();
+  const size=9;
+  let tab="library",page=0,ctx=null,libraryCache=null;
+  function matches(template,metrics,filters,labels) {
+    return (!filters.focus || template.focus===filters.focus) &&
+      (!filters.length || durationBand(metrics.minutes)===filters.length) &&
+      (!filters.intensity || intensityBand(metrics.ifactor)===filters.intensity) &&
+      (!filters.query || searchable([template.name,template.description,labels[template.focus]].join(" ")).includes(searchable(filters.query)));
+  }
+  function profile(recipe) {
+    return '<div class="workout-chart-thumb">'+window.RideWorkoutStudio.chart(recipe,ctx.state.settings.ftp)+'</div>';
+  }
+  function savedLibrary() {
+    const {model,state}=ctx, raw=state.settings.workoutLibrary;
+    if (!libraryCache || libraryCache.raw!==raw) {
+      const lib=model.library(raw);
+      const first=[],more=[],seen=new Set();
+      for (const recipe of model.catalog) {
+        (seen.has(recipe.focus) ? more : first).push(recipe);
+        seen.add(recipe.focus);
+      }
+      const rows=[...first,...more,...lib.templates].map((recipe,i)=>({recipe,metrics:model.metrics(recipe),custom:i>=model.catalog.length}));
+      libraryCache={raw,lib,rows};
+    }
+    return libraryCache;
+  }
+  function metricsMarkup(m,api) {
+    return '<dl class="workout-card-metrics"><div><dt>Duration</dt><dd>'+api.escape(api.duration(m.minutes))+
+      '</dd></div><div><dt>IF</dt><dd>'+Number(m.ifactor).toFixed(2)+'</dd></div><div><dt>Est. TSS</dt><dd>'+Math.round(m.tss)+'</dd></div></dl>';
+  }
+  function filters() {
+    const node=ctx.node;
+    return {query:node.querySelector("#workout-search").value.trim().toLocaleLowerCase(),
+      focus:node.querySelector("#workout-focus").value,length:node.querySelector("#workout-length").value,
+      intensity:node.querySelector("#workout-intensity").value};
+  }
+  function resetFilters() {
+    for (const id of ["workout-search","workout-focus","workout-length","workout-intensity"])
+      ctx.node.querySelector("#"+id).value="";
+  }
+  function card({recipe,metrics,custom},lib) {
+    const {api,model}=ctx, esc=api.escape, id=esc(recipe.id), label=esc(recipe.name);
+    const favorite=lib.favorites.includes(recipe.id);
+    const actions=custom && api.canEdit() ? '<div class="workout-card-tools">'+
+      '<button type="button" data-custom-action="edit" data-template="'+id+'" aria-label="Edit '+label+'">Edit</button>'+
+      '<button type="button" data-custom-action="duplicate" data-template="'+id+'" aria-label="Duplicate '+label+'">Duplicate</button>'+
+      '<button type="button" data-custom-action="remove" data-template="'+id+'" aria-label="Delete '+label+'">Delete</button></div>' : "";
+    const star=api.canEdit() ? '<button type="button" class="workout-star" data-favorite="'+id+'" aria-label="Favorite '+label+
+      '" aria-pressed="'+favorite+'" title="'+(favorite?"Remove from favorites":"Add to favorites")+'">'+
+      '<span aria-hidden="true">'+(favorite?"★":"☆")+'</span></button>' : "";
+    return '<article class="library-card" data-type="'+model.zones[recipe.focus]+'"><div class="library-card-top"><span>'+
+      esc(model.focuses[recipe.focus])+'</span>'+star+'</div><h3><button type="button" data-preview="'+id+'">'+label+'</button></h3>'+
+      profile(recipe)+'<p>'+esc(recipe.description)+'</p>'+metricsMarkup(metrics,api)+
+      '<div class="workout-card-foot"><button type="button" class="button" data-preview="'+id+'" aria-label="View '+label+'">View workout</button>'+actions+'</div></article>';
+  }
+  function pageNav(total) {
+    const count=Math.ceil(total/size);
+    if (count<=1) return "";
+    return '<nav class="workout-pagination" aria-label="Workout result pages">'+
+      '<button type="button" class="button" data-workout-page="-1"'+(page===0?' disabled':'')+'>Previous</button>'+
+      '<span>Page '+(page+1)+' of '+count+'</span><button type="button" class="button" data-workout-page="1"'+
+      (page+1>=count?' disabled':'')+'>Next</button></nav>';
+  }
+  function setCount(text) {ctx.node.querySelector("#workout-result-count").textContent=text;}
+  function collection(lib) {
+    const {model,api}=ctx;
+    const all=savedLibrary().rows;
+    const list=tab==="custom"?all.filter(t=>t.custom):tab==="favorites"?all.filter(t=>lib.favorites.includes(t.recipe.id)):all;
+    const criteria=filters();
+    const found=list.filter(item=>matches(item.recipe,item.metrics,criteria,model.focuses));
+    page=Math.min(page,Math.max(0,Math.ceil(found.length/size)-1));
+    setCount(list.length ? found.length+" "+(found.length===1?"workout":"workouts") : "");
+    if (!found.length) {
+      if (list.length) return '<div class="workout-empty"><p>No workouts match these filters.</p>'+
+        '<button class="button" type="button" data-reset-workouts>Clear filters</button></div>';
+      if (tab==="favorites") return '<div class="workout-empty"><p>Star a workout in the library to find it here.</p>'+
+        '<button type="button" class="button" data-workout-tab="library">Browse library</button></div>';
+      return '<div class="workout-empty"><p>'+ (api.canEdit()?"Create a workout and save its steps here for another ride.":"No custom workouts saved.")+'</p></div>';
+    }
+    return '<div class="workout-library-grid">'+found.slice(page*size,(page+1)*size).map(item=>card(item,lib)).join("")+'</div>'+pageNav(found.length);
+  }
+  function adaptiveRide() {
+    const {state,api,node}=ctx;
+    const date=node.querySelector("#suggestion-date"),duration=node.querySelector("#suggestion-duration");
+    setCount("");
+    if (!date.value || !date.validity.valid || !duration.value || !duration.validity.valid) {
+      return '<p class="workout-empty">Choose today or a future date and 20 to 360 available minutes.</p>';
+    }
+    const focus=node.querySelector("#suggestion-focus").value,requested=Number(duration.value);
+    try {
+      const result=window.RideWorkoutTools.preview(state,{date:date.value,today:api.today,focus,minutes:requested,difficulty:1},window.RideAdaptive);
+      const {workout,evidence,day}=result;
+      const blocked=result.blocked;
+      if (blocked) return '<div class="adaptive-result"><div><h3>'+ (workout.type==="rest"?"Rest day":"Calendar commitment")+'</h3>'+
+        '<p>'+api.escape(blocked)+'</p><a href="#calendar" data-nav="calendar" data-plan-week="'+api.escape(date.value)+'">View this week</a></div></div>';
+      const reason=[result.durationNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(" ");
+      const chart=workout.type==="rest" ? "" : profile(window.RideZwift.templateFromWorkout(workout));
+      return '<div class="adaptive-result" data-type="'+api.escape(workout.type)+'"><div><h3>'+api.escape(workout.title)+'</h3><p>'+
+        api.escape(workout.notes || "")+'</p>'+(reason?'<p class="adaptive-reason">'+api.escape(reason)+'</p>':'')+
+        '<p class="adaptive-evidence">'+api.escape(evidence.count+" recorded "+(evidence.count===1?"activity":"activities")+" · "+evidence.load+
+          " estimated load points in the seven days through "+api.formatDate(evidence.end))+'</p>'+
+        '<button class="button" type="button" data-suggested-focus="'+api.escape(focus)+'">Review suggestion</button></div><div>'+
+        chart+metricsMarkup({minutes:workout.minutes,ifactor:workout.ifactor||0,tss:window.RidePlanner.stress(workout)},api)+'</div></div>';
+    } catch (error) {return '<p class="workout-empty">'+api.escape(error.message)+'</p>';}
+  }
+  function scheduled() {
+    const {state,api}=ctx;
+    const recorded=api.plannedMatches();
+    const isRide=w=>w.minutes>0 && w.type!=="rest";
+    const rides=state.workouts.filter(w=>w.date>=api.today && (isRide(w) || (w.adaptive?.base && isRide(w.adaptive.base))) && !w.done &&
+      w.followUp?.choice!=="replace" && !recorded.has(w.id)).sort((a,b)=>a.date.localeCompare(b.date) ||
+      (a.plannedRide?.startTime || "24:00").localeCompare(b.plannedRide?.startTime || "24:00") || a.id.localeCompare(b.id));
+    page=Math.min(page,Math.max(0,Math.ceil(rides.length/size)-1));
+    setCount(rides.length ? rides.length+" upcoming "+(rides.length===1?"session":"sessions") : "");
+    if (!rides.length) return '<div class="workout-empty"><p>No upcoming workouts. Choose a workout from the library to schedule it.</p>'+
+      '<button type="button" class="button" data-workout-tab="library">Browse library</button></div>';
+    return '<ul class="scheduled-workout-list">'+rides.slice(page*size,(page+1)*size).map(w=>{
+      const date=api.escape(api.formatDate(w.date)), id=api.escape(w.id);
+      const edit=api.canEdit() && window.RideWorkoutStudio.canEditScheduled(state,w,api.today);
+      const detail=w.type==="rest" && w.adaptive ? "Adapted from "+w.adaptive.base.title+" · "+api.duration(w.adaptive.base.minutes)+" originally" :
+        [api.rideTypeLabel(w),api.duration(w.minutes),Math.round(window.RidePlanner.stress(w))+" TSS",w.adaptive?.reason?"Adapted":""].filter(Boolean).join(" · ");
+      return '<li data-type="'+api.escape(w.type)+'"><div class="scheduled-when"><time datetime="'+api.escape(w.date)+'">'+date+'</time>'+
+        (w.plannedRide?.startTime?'<small>'+api.escape(api.timeLabel(w.plannedRide.startTime))+' ET</small>':'')+'</div>'+
+        '<div class="scheduled-title"><button data-workout="'+id+'" type="button">'+api.escape(w.title)+'</button><small>'+api.escape(detail)+'</small></div>'+
+        (edit?'<button type="button" class="button" data-edit-session="'+id+'">Edit workout</button>':'<button type="button" class="button" data-workout="'+id+'">View details</button>')+
+        '</li>';
+    }).join("")+'</ul>'+pageNav(rides.length);
+  }
+  function draw() {
+    if (!ctx) return;
+    const {node,api}=ctx, {lib}=savedLibrary();
+    node.querySelectorAll(".workout-tabs [data-workout-tab]").forEach(b=>{
+      if (tab===b.dataset.workoutTab) b.setAttribute("aria-current","page");
+      else b.removeAttribute("aria-current");
+    });
+    node.querySelector("#workout-browser-title").textContent=sections[tab];
+    node.querySelector("#workout-filters").hidden=tab==="adaptive" || tab==="scheduled";
+    node.querySelector("#adaptive-controls").hidden=tab!=="adaptive";
+    node.querySelector("#workout-tools-open").hidden=!api.canEdit();
+    node.querySelector("#workout-results").innerHTML=tab==="scheduled" ? scheduled() : tab==="adaptive" ? adaptiveRide() : collection(lib);
+  }
+  function commitLibrary(next) {
+    const {state,api}=ctx;
+    return api.canEdit() && api.applyPlan({workouts:state.workouts,settings:{workoutLibrary:next}});
+  }
+  function removeTemplate(id) {
+    const {state,api,model}=ctx;
+    const lib=model.library(state.settings.workoutLibrary), saved=lib.templates.find(t=>t.id===id);
+    if (!saved || !api.canEdit()) return;
+    const before=JSON.stringify(state.settings.workoutLibrary);
+    api.modal(api.modalHead("My workouts","Delete "+saved.name+"?")+'<div class="dialog-body"><p>This deletes the saved template. Rides already scheduled from it keep their workouts.</p>'+
+      '<div class="dialog-actions"><button type="button" class="button" data-close>Cancel</button><button type="button" class="button danger" id="delete-workout-template">Delete template</button></div></div>');
+    document.querySelector("#delete-workout-template").onclick=()=>{
+      if (!ctx || !api.canEdit()) return;
+      if (before!==JSON.stringify(state.settings.workoutLibrary)) {api.close();api.notify("Your library changed. Review the template again.");return;}
+      if (commitLibrary(model.removeTemplate(lib,id))) {api.close();api.notify("Workout template deleted.");}
+    };
+  }
+  function click(e) {
+    const b=e.target.closest("button"); if (!b || !ctx) return;
+    if (b.dataset.workoutTab) {
+      if (tab!==b.dataset.workoutTab) {
+        const fromEmptyState=!b.closest(".workout-tabs");
+        tab=b.dataset.workoutTab;page=0;resetFilters();draw();
+        if (fromEmptyState) ctx.node.querySelector('.workout-tabs [aria-current="page"]').focus();
+      }
+      return;
+    }
+    if (b.hasAttribute("data-reset-workouts")) {resetFilters();page=0;draw();ctx.node.querySelector("#workout-search").focus();return;}
+    if (b.dataset.workoutPage) {page=Math.max(0,page+Number(b.dataset.workoutPage));draw();ctx.node.querySelector("#workout-browser-title").focus();return;}
+    const {api,state,model}=ctx, {lib}=savedLibrary();
+    if (b.dataset.favorite && api.canEdit()) {
+      try {
+        if (commitLibrary(model.toggleFavorite(lib,b.dataset.favorite))) {
+          const control=Array.from(ctx.node.querySelectorAll("[data-favorite]")).find(el=>el.dataset.favorite===b.dataset.favorite);
+          (control || ctx.node.querySelector('.workout-tabs [aria-current="page"]')).focus({preventScroll:true});
+        }
+      } catch(error) {api.notify(error.message);}
+      return;
+    }
+    if (b.dataset.customAction==="remove") {removeTemplate(b.dataset.template);return;}
+    const id=b.dataset.preview || b.dataset.template;
+    if (id) {
+      const saved=lib.templates.find(t=>t.id===id);
+      const recipe=saved || model.catalog.find(t=>t.id===id);
+      if (recipe) window.RideWorkoutStudio.open(state,api,{mode:b.dataset.customAction || "preview",...(saved?{templateId:id}:{recipe}),date:api.defaultDate});
+    }
+  }
+  function render(node,state,api) {
+    const model=window.RideWorkoutLibrary;
+    if (!node.dataset.workspaceReady) {
+      node.dataset.workspaceReady="true";
+      const select=node.querySelector("#workout-focus");
+      select.innerHTML='<option value="">All focuses</option>'+Object.entries(model.focuses).map(([key,label])=>
+        '<option value="'+api.escape(key)+'">'+api.escape(label)+'</option>').join("");
+      node.addEventListener("click",click);
+      node.addEventListener("input",e=>{
+        if (!e.target.closest("#workout-filters,#adaptive-controls")) return;
+        page=0;draw();
+      });
+    }
+    ctx={node,state,api,model};
+    const date=node.querySelector("#suggestion-date");
+    date.min=api.today;
+    if (!date.value || date.value<api.today) date.value=api.defaultDate;
+    draw();
+  }
+  function reset() {
+    if (ctx) {
+      resetFilters();
+      ctx.node.querySelector("#workout-results").textContent="";
+      ctx.node.querySelector("#workout-result-count").textContent="";
+      ctx.node.querySelector("#suggestion-date").value="";
+      ctx.node.querySelector("#suggestion-duration").value="60";
+      ctx.node.querySelector("#suggestion-focus").value="auto";
+    }
+    tab="library";page=0;ctx=null;libraryCache=null;
+  }
+  return {render,reset,matches};
+});

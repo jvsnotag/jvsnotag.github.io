@@ -571,16 +571,16 @@
     function preparePreview() {
       const c = config();
       const result = build(state,c,api.today);
-      const eligible = w=>w.planId===result.plan.id && w.date>=api.today && !isProtected(w);
-      const pinnedIds=result.workouts.filter(w=>!eligible(w)).map(w=>w.id);
-      const projection=api.replan(result.workouts,{approach:c.approach,weeklyHours:c.weeklyHours,plan:result.plan,plans:result.plans,pinnedIds});
-      const projected = new Map(projection.workouts.map(w=>[w.id,w]));
-      const workouts = result.workouts.map(w=>eligible(w) ? projected.get(w.id) || w : w);
-      preview={result,workouts,expectedWorkouts:state.workouts,expectedActivities:state.activities,
+      // The builder controls which rows it creates/replaces. Project the same
+      // load as calendar moves and sync so the review includes downstream effects.
+      const projection=api.replan(result.workouts,{plan:result.primaryPlan,plans:result.plans});
+      const workouts=projection.workouts;
+      const outside=projection.changes.filter(c=>!within(c.date,result.plan));
+      preview={result,workouts,outside,expectedWorkouts:state.workouts,expectedActivities:state.activities,
         expectedWellness:state.wellness,originalSettings:JSON.stringify(state.settings)};
     }
     function reviewPage() {
-      const {result,workouts}=preview;
+      const {result,workouts,outside}=preview;
       const plan=result.plan;
       const weeks=weekRows(workouts,plan.startDate,plan.eventDate);
       const byWeek = new Map(weeks.map(w=>[w.date,[]]));
@@ -598,6 +598,8 @@
       return input("Plan name",'name="planName" maxlength="80" required value="'+esc(customName || plan.name)+'"')+
         '<p class="builder-review-meta">'+esc(display(plan.startDate))+' – '+esc(display(plan.eventDate))+' · '+esc(plan.approach)+' · '+esc(plan.weeklyHours)+' h/week</p>'+
         events+
+        (outside.length ? '<details class="builder-review-events"><summary>Workouts adapting outside this plan ('+outside.length+')</summary><ul>'+
+          outside.map(c=>'<li><span>'+display(c.date)+'</span><span>'+esc(c.toTitle)+' · '+esc(api.duration(c.toMinutes))+'</span></li>').join("")+'</ul></details>' : '')+
         '<h3>Weekly outline</h3><div id="builder-preview" class="builder-scroll" tabindex="0" aria-label="Weekly plan preview">'+rows+'</div>'+
         '<p class="builder-hint">Applying this plan replaces '+result.replaced+' scheduled '+(result.replaced===1?'entry':'entries')+
         '. '+result.protectedCount+' protected '+(result.protectedCount===1?'entry stays':'entries stay')+' in place.</p>';

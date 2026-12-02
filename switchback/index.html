@@ -15,12 +15,14 @@
   <link rel="stylesheet" href="./adaptive-calendar.css">
   <link rel="stylesheet" href="./plan-builder.css">
   <link rel="stylesheet" href="./workout-tools.css">
+  <link rel="stylesheet" href="./workout-studio.css">
   <link rel="stylesheet" href="./smart-training.css">
   <link rel="stylesheet" href="./accounts.css">
   <link rel="stylesheet" href="./help.css">
   <link rel="stylesheet" href="./themes.css">
   <script src="./theme.js"></script>
   <script defer src="./planner.js"></script>
+  <script defer src="./workout-library.js"></script>
   <script defer src="./adaptive.js"></script>
   <script defer src="./plan-builder.js"></script>
   <script defer src="./workout-tools.js"></script>
@@ -38,6 +40,8 @@
   <script defer src="./demo.js"></script>
   <script defer src="./accounts.js"></script>
   <script defer src="./public-board.js"></script>
+  <script defer src="./workout-studio.js"></script>
+  <script defer src="./workout-workspace.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -105,6 +109,7 @@
     </div>
     <nav class="main-nav" id="workspace-nav" aria-label="Workspace">
       <a href="#calendar" data-nav="calendar" class="active" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>Calendar</a>
+      <a href="#readiness" data-nav="readiness"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Training Readiness</a>
       <a href="#workouts" data-nav="workouts"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>Workouts</a>
       <a href="#training-plans" data-nav="plans"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>Training Plans</a>
       <a href="#overview" data-nav="home" data-workspace="data"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Training Data</a>
@@ -170,26 +175,38 @@
       <aside class="plan-rail" aria-label="Selected day and workout adjustments">
         <section id="today-panel" class="rail-card" aria-label="Selected day"></section>
         <section id="smart-training" class="rail-card" aria-labelledby="smart-heading">
-          <div class="rail-heading"><h2 id="smart-heading">Adaptive rides</h2></div>
-          <p id="smart-summary"></p>
+          <div class="rail-heading"><h2 id="smart-heading">Workout adjustments</h2></div>
           <p id="smart-load-signal" hidden></p>
           <div id="smart-review" hidden></div>
         </section>
       </aside>
     </div>
     <section class="workouts-view" id="workouts-view" aria-label="Workout tools" hidden>
-      <section class="sl-box workspace-card" aria-labelledby="suggestions-heading">
-        <header class="section-heading">
-          <div><h2 id="suggestions-heading">Workout suggestions</h2>
-          <p>Pick an endurance ride, sustained effort, or VO₂ max session to preview on your calendar.</p></div>
-        </header>
-        <div class="workout-controls">
-          <label class="field">Date<input id="suggestion-date" type="date"></label>
-          <label class="field">Duration (minutes)<input id="suggestion-duration" type="number" required value="60" min="20" max="360" step="1"></label>
-          <button type="button" class="button primary" id="workout-tools-open">Create workout</button>
+      <div class="workout-nav-row">
+        <nav class="workout-tabs" aria-label="Workout sections">
+          <button type="button" data-workout-tab="library" aria-current="page">Library</button>
+          <button type="button" data-workout-tab="adaptive">Recommended</button>
+          <button type="button" data-workout-tab="favorites">Favorites</button>
+          <button type="button" data-workout-tab="custom">My workouts</button>
+          <button type="button" data-workout-tab="scheduled">Scheduled</button>
+        </nav>
+        <button type="button" id="workout-tools-open" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>Create workout</button>
+      </div>
+      <section id="workout-browser" class="workspace-card" aria-labelledby="workout-browser-title">
+        <div class="workout-browser-heading"><h2 id="workout-browser-title" tabindex="-1">Workout library</h2></div>
+        <div id="workout-filters" class="workout-filters">
+          <label class="field">Search workouts<input type="search" id="workout-search" placeholder="Workout name or focus"></label>
+          <label class="field">Focus<select id="workout-focus"><option value="">All focuses</option></select></label>
+          <label class="field">Duration<select id="workout-length"><option value="">Any duration</option><option value="short">Up to 45 min</option><option value="hour">Over 45 to 60 min</option><option value="long">Over 60 to 90 min</option><option value="extended">Over 90 min</option></select></label>
+          <label class="field">Intensity factor<select id="workout-intensity"><option value="">Any intensity</option><option value="low">Below 0.75</option><option value="medium">0.75 to 0.84</option><option value="high">0.85 and above</option></select></label>
         </div>
-        <p id="suggestion-message" role="status" hidden>Choose a duration between 20 and 360 minutes.</p>
-        <div class="workout-suggestions" id="workout-suggestions"></div>
+        <div class="workout-controls" id="adaptive-controls" hidden>
+          <label class="field">Workout date<input id="suggestion-date" type="date" required></label>
+          <label class="field">Available minutes<input id="suggestion-duration" type="number" required value="60" min="20" max="360" step="1"></label>
+          <label class="field">Focus<select id="suggestion-focus"><option value="auto">Based on my training</option><option value="recovery">Recovery</option><option value="endurance">Endurance</option><option value="tempo">Tempo</option><option value="threshold">Threshold</option><option value="vo2">VO₂ max</option></select></label>
+        </div>
+        <p id="workout-result-count" class="workout-result-count" role="status" aria-live="polite"></p>
+        <div id="workout-results"></div>
       </section>
       <section class="sl-box workspace-card settings-row" id="workout-sync" hidden>
         <div><h2>Zwift delivery</h2><p>Send your saved, upcoming workouts through Intervals.icu.</p></div>
@@ -201,34 +218,35 @@
       <div id="plan-summary"></div>
     </section>
 
-    <section class="sl-box workspace-card" id="account-view" aria-label="Account administration" hidden>
-      <div id="account-content"></div>
-      <div id="local-account" hidden>
-        <h2>Local workspace</h2>
-        <p>Your calendar is stored in this browser.</p>
-        <button type="button" id="connect" class="button">Garmin Connect &amp; backups</button>
-      </div>
-    </section>
+    <div class="account-view" id="account-view" hidden>
+      <section id="rider-preferences" class="sl-box workspace-card" aria-labelledby="preferences-heading" hidden>
+        <h2 id="preferences-heading">Training preferences</h2>
+        <div class="settings-row">
+          <div><h3>Working FTP</h3><p id="working-ftp-value"></p></div>
+          <button type="button" id="working-ftp" class="button" data-action="ftp" hidden>Edit working FTP</button>
+        </div>
+        <div class="settings-row">
+          <div><h3>Adaptive rides</h3><p id="smart-summary"></p></div>
+          <button id="smart-open" type="button" class="button">Adaptive ride settings</button>
+        </div>
+      </section>
+      <section class="sl-box workspace-card" aria-label="Account administration">
+        <div id="account-content"></div>
+        <div id="local-account" hidden>
+          <h2>Local workspace</h2>
+          <p>Your calendar is stored in this browser.</p>
+          <div class="dialog-actions">
+            <button type="button" id="connect" class="button">Garmin Connect &amp; backups</button>
+            <button type="button" id="devices" class="button">Zwift &amp; devices</button>
+          </div>
+        </div>
+      </section>
+    </div>
 
     <div class="settings-view" id="settings-view" hidden>
       <section class="sl-box workspace-card" aria-labelledby="appearance-heading">
         <h2 id="appearance-heading">Appearance</h2>
         <div class="theme-picker" data-theme-picker data-theme-options></div>
-      </section>
-      <section class="sl-box workspace-card" aria-labelledby="preferences-heading">
-        <h2 id="preferences-heading">Training preferences</h2>
-        <div class="settings-row">
-          <div><h3>Adaptive rides</h3><p>Choose how Switchback adjusts rides for recent training and recovery.</p></div>
-          <button id="smart-open" type="button" class="button">Adaptive ride settings</button>
-        </div>
-        <div class="settings-row">
-          <div><h3>Working FTP</h3><p id="working-ftp-value"></p></div>
-          <button type="button" id="working-ftp" class="button" data-action="ftp" hidden>Edit working FTP</button>
-        </div>
-        <div class="settings-row" id="local-devices" hidden>
-          <div><h3>Zwift &amp; devices</h3><p>Manage local workout downloads.</p></div>
-          <button type="button" id="devices" class="button">Zwift &amp; devices</button>
-        </div>
       </section>
     </div>
 
@@ -236,7 +254,6 @@
       <a href="#overview" data-nav="home">Overview</a>
       <a href="#activities" data-nav="activities">Activity Log</a>
       <a href="#power" data-nav="power">Power Rankings</a>
-      <a href="#readiness" data-nav="readiness">Training Readiness</a>
       <a href="#health" data-nav="health">Health</a>
     </nav>
     <section id="secondary-view" hidden></section>
@@ -259,7 +276,7 @@
           <ol>
             <li>Open <strong>Training Plans</strong> to review your current plan or build one for an event or fitness goal. Open <strong>Workouts</strong> to create one ride.</li>
             <li>Choose a training approach, lay out your riding week, and review the phases and sessions before applying the plan to Calendar.</li>
-            <li>If you know your FTP (functional threshold power), open <strong>Settings → Working FTP</strong> to see power targets in watts. You can add it later.</li>
+            <li>If you know your FTP (functional threshold power), open <strong>Account → Working FTP</strong> to see power targets in watts. You can add it later.</li>
           </ol>
           <p>You can build a plan with an empty activity log and no connections. Try <strong>test / test</strong> for a demo with sample data and a 150 W FTP. Demo changes clear at sign-out.</p>
         </section>
@@ -279,11 +296,11 @@
         <p>Open <strong>Training Plans</strong> to find your plan by name. A phased calendar schedule leading up to a race can appear here even if it predates the builder. Open any week to see its calendar or select an upcoming workout to review its prescription.</p>
         <p>Choose <strong>Edit plan</strong> to change your goals, event dates and priorities, training approach, days, or time off. Review the revised weeks, then apply the changes. Your completed rides and pinned sessions stay on the calendar. To change a race on your plan, open its Calendar card and choose <strong>Edit plan events</strong>.</p>
         <p>For an event plan, Switchback works backward from your goals to schedule endurance, intervals, long rides, and recovery. A fitness plan uses the dates and goal you choose. Your available time sets the starting point. With enough ride history, Switchback also uses your recent riding volume.</p>
-        <p>Switchback compares your recent and longer-term training load, checks how close your hard days are, and can factor in recovery readings when it has a personal baseline. With automatic swaps on, a later workout can get shorter, easier, or become a rest day. Open an <strong>Adapted</strong> workout to see why it changed.</p>
+        <p>Switchback compares your recent and longer-term training load, checks how close your hard days are, and can factor in recovery readings when it has a personal baseline. With automatic swaps on, a later workout can get shorter, easier, or become a rest day. If you move a ride back, Switchback recalculates upcoming sessions from their original targets. A session returns to its original prescription when the reason clears. If another demanding ride still affects it, open the <strong>Adapted</strong> workout to see why.</p>
         <div class="help-grid">
           <details class="help-topic">
             <summary>A Zwift ride replaced my recovery workout</summary>
-            <p>Select the day in Calendar. In the calendar’s <strong>Adaptive rides</strong> panel, choose <strong>It replaced the workout</strong>, or open the planned workout and choose <strong>Replace with recorded ride</strong>. This also works on past dates. The recording counts once toward the week’s progress. If you did an extra ride and still plan to do today’s workout, choose <strong>Still riding this workout</strong>.</p>
+            <p>Select the day in Calendar. In the calendar’s <strong>Workout adjustments</strong> panel, choose <strong>It replaced the workout</strong>, or open the planned workout and choose <strong>Replace with recorded ride</strong>. This also works on past dates. The recording counts once toward the week’s progress. If you did an extra ride and still plan to do today’s workout, choose <strong>Still riding this workout</strong>.</p>
           </details>
           <details class="help-topic">
             <summary>I have a group ride or need to move a workout</summary>
@@ -295,13 +312,15 @@
         <h2 id="help-tabs">Where to find things</h2>
         <dl class="help-tabs">
           <dt>Calendar</dt><dd>Schedule, move, and review rides. Week shows individual sessions. Open <strong>Week details</strong> for totals, training load, and available power-zone time.</dd>
-          <dt>Workouts</dt><dd>Preview a suggested session, create your own, or send upcoming workouts to Zwift.</dd>
+          <dt>Training Readiness</dt><dd>Review recovery factors and use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
+          <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Preview its power targets, save it for later, schedule a ride, or export to Zwift.</dd>
           <dt>Training Plans</dt><dd>Review your current plan, edit your weekly schedule, and build toward a race or fitness goal.</dd>
           <dt>Training Data</dt><dd>Overview brings together today’s sessions, recent rides, and key metrics. Use the other sections to explore your data.</dd>
           <dt>Activity Log</dt><dd>Find completed activities and open their recorded metrics.</dd>
           <dt>Power Rankings</dt><dd>Compare your best efforts across durations and see the rider type suggested by your power curve.</dd>
-          <dt>Training Readiness</dt><dd>Review recovery factors and use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
-          <dt>Health</dt><dd>See weight and recovery trends, set nutrition targets, and log calories and protein.</dd>
+          <dt>Account</dt><dd>Change your working FTP and adaptive ride preferences, manage connections, and update account security.</dd>
+          <dt>Settings</dt><dd>Choose the dashboard theme.</dd>
+          <dt>Health</dt><dd>Review weight, resting heart rate, overnight HRV, and sleep trends.</dd>
         </dl>
       </section>
     </div>

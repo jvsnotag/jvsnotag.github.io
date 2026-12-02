@@ -154,7 +154,7 @@ select {
   background-size: 6px 7px, 6px 7px;
 }
 input::placeholder, .sl-page input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
-.notice, .sl-food-budget, .builder-days label:has(:checked),
+.notice, .builder-days label:has(:checked),
 .device-state:is([data-kind="ready"], [data-kind="synced"], [data-kind="current"]) {
   background: var(--primary-container); border-color: var(--line); color: var(--on-primary-container);
 }

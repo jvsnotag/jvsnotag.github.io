@@ -23,7 +23,7 @@
     const historyDays = 181;
     const dateAt = offset => addDays(today, offset);
     const historyStart = Date.parse(dateAt(-historyDays));
-    const activities = [], wellness = [], days = {};
+    const activities = [], wellness = [];
     const workouts = [
       {id:"demo-review", date:dateAt(-1), title:"Two-hour recovery ride", type:"recovery", minutes:120, ifactor:.5},
       {id:"demo-timed-ride", date:dateAt(-2), title:"Local club ride", type:"endurance", minutes:75, ifactor:.66, fixed:true, plannedRide:{startTime:"18:00"}}
@@ -59,27 +59,24 @@
         vo2:integer(35, 38)
       };
       activities.push(activity);
-      return kcal;
     }
 
     for (let offset = -historyDays; offset <= 0; offset++) {
       const date = dateAt(offset);
       const weekday = new Date(date + "T12:00:00Z").getUTCDay();
-      let burned = 0;
-      if (offset === -1) burned = recordRide(date, rideStyles.indoor, "17:35", "Zwift rolling group ride", 64);
-      else if (offset === -2) burned = recordRide(date, rideStyles.endurance, "18:04", "Evening club loop", 78);
+      if (offset === -1) recordRide(date, rideStyles.indoor, "17:35", "Zwift rolling group ride", 64);
+      else if (offset === -2) recordRide(date, rideStyles.endurance, "18:04", "Evening club loop", 78);
       else if (offset < -3) {
-        if (weekday === 2) burned = recordRide(date, rideStyles.indoor, "18:15");
-        else if (weekday === 4) burned = recordRide(date, random(0, 1) < .55 ? rideStyles.tempo : rideStyles.endurance, "17:30");
-        else if (weekday === 6) burned = recordRide(date, rideStyles.long, "09:10");
-        else if (weekday === 0 && random(0, 1) < .32) burned = recordRide(date, rideStyles.endurance, "10:40");
+        if (weekday === 2) recordRide(date, rideStyles.indoor, "18:15");
+        else if (weekday === 4) recordRide(date, random(0, 1) < .55 ? rideStyles.tempo : rideStyles.endurance, "17:30");
+        else if (weekday === 6) recordRide(date, rideStyles.long, "09:10");
+        else if (weekday === 0 && random(0, 1) < .32) recordRide(date, rideStyles.endurance, "10:40");
       }
       const tired = offset >= -2;
       const row = {date, sleepMinutes:integer(tired ? 365 : 400, tired ? 416 : 505),
         restingHR:integer(tired ? 59 : 52, tired ? 63 : 59), hrv:integer(tired ? 34 : 44, tired ? 43 : 62)};
       if ([1, 3, 6].includes(weekday) || offset === 0) row.weightKg = decimal(74.8 - (offset + historyDays) / 150 + random(-.5, .5));
       wellness.push(row);
-      if (offset >= -13) days[date] = {intakeKcal:integer(1850, 2150) + Math.round(burned * .85), proteinG:integer(95, 135)};
     }
 
     const upcoming = [
@@ -92,7 +89,7 @@
       workouts.push({id:"demo-workout-" + offset,date:dateAt(offset),title,type,minutes,ifactor});
     }
     const settings = {ftp:FTP};
-    const nutrition = {days,baseKcal:2050,includeActiveCalories:true,proteinTargetG:"110–135"};
+    const nutrition = {days:{}};
     return {state:{workouts,activities,wellness,settings,nutrition}, reports:{rides:activities,complete:true,demo:true}};
   }
 

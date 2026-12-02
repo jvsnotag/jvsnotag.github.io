@@ -78,9 +78,8 @@
     });
   }
 
-  function render(today, selected = today, plannedMatches) {
+  function renderSummary(today) {
     if (!host()) return;
-    visibleDay = selected;
     const state = host().getState();
     const settings = effectiveSettings(state,today);
     const since = window.RidePlanner.addDays(today, -6);
@@ -89,6 +88,13 @@
     const mode=settings.fatigueDetection && settings.workoutSwap ? "Automatic swaps on" : "Automatic swaps off";
     byId("smart-summary").textContent = mode + " · " + settings.approach + " approach" +
       (week.length ? " · " + Math.round(load) + " TSS over 7 days" : "");
+  }
+
+  function render(today, selected = today, plannedMatches) {
+    if (!host()) return;
+    visibleDay = selected;
+    const state = host().getState();
+    const settings = effectiveSettings(state,today);
     const signal = byId("smart-load-signal");
     signal.hidden = true;
     if (selected >= today && settings.fatigueDetection) {
@@ -107,6 +113,7 @@
     const panel = byId("smart-review");
     panel.replaceChildren();
     panel.hidden = true;
+    byId("smart-training").hidden = signal.hidden;
     if (!settings.followUp || !host().canEdit()) return;
     const matches = plannedMatches || window.RideAdaptive.matchPlannedRides(state.workouts,state.activities);
     const candidates = host().replacementRides(selected,matches);
@@ -117,6 +124,7 @@
     const pending = pendingReview(state, selected, today, recorded);
     if (!pending) return;
     panel.hidden = false;
+    byId("smart-training").hidden = false;
     const prompt = document.createElement("p");
     prompt.textContent = candidates.length === 1 ?
       'Did “' + candidates[0].title + '” replace “' + pending.title + '”?' :
@@ -138,5 +146,5 @@
     }
   }
 
-  window.RideSmartTraining = {render};
+  window.RideSmartTraining = {render,renderSummary};
 })();

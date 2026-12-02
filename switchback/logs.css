@@ -32,13 +32,13 @@
 .sl-mini-icon { width: 1.65rem; height: 1.65rem; }
 .sl-mini-icon .icon { width: 1rem; height: 1rem; }
 .sl-metric strong { font-size: clamp(1.5rem, 2.6vw, 2.25rem); line-height: 1.15; font-weight: 650; letter-spacing: -.055em; }
-.sl-metric strong small, .sl-chart-summary strong small, .sl-food-budget strong small {
+.sl-metric strong small, .sl-chart-summary strong small {
   font-size: .82rem;
   font-weight: 550;
   color: var(--sl-muted);
   letter-spacing: 0;
 }
-.sl-foot, .sl-hint, .sl-food-budget p, .sl-chart-summary p { color: var(--sl-muted); font-size: .82rem; line-height: 1.5; }
+.sl-foot, .sl-chart-summary p { color: var(--sl-muted); font-size: .82rem; line-height: 1.5; }
 .sl-box { overflow: hidden; }
 .sl-box-head {
   padding: 1.08rem 1.2rem;
@@ -102,7 +102,6 @@
 .sl-pagination span { font-size: .85rem; color: var(--sl-muted); }
 .sl-empty, .sl-chart-empty { text-align: center; padding: 2rem 1rem; }
 .sl-empty .button { margin-top: 1rem; }
-.sl-health-grid { display: grid; grid-template-columns: 1.16fr 1fr; align-items: start; gap: 1rem; }
 .sl-chart { padding: .9rem 1.12rem 1rem; }
 .sl-chart-summary { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding-bottom: .65rem; }
 .sl-chart-summary strong { display: block; color: var(--sl-deep); font-size: 2.12rem; font-weight: 600; letter-spacing: -.06em; line-height: 1.15; }
@@ -112,43 +111,18 @@
 .sl-weight-svg text { fill: var(--sl-muted); font-family: inherit; font-size: 12px; }
 .sl-grid-lines line { stroke: var(--sl-line); stroke-dasharray: 3 4; }
 .sl-weight-range { flex: none; }
-.sl-chart-goal { display: flex; align-items: center; gap: .35rem; margin: 0 1.12rem .8rem; color: var(--sl-muted); font-size: .81rem; }
-.sl-chart-goal .icon { width: .9rem; height: .9rem; }
-.sl-food { padding: .85rem 1.2rem 1rem; }
-.sl-food-head { margin: .05rem 0 .65rem; }
-.sl-date-label { display: flex; align-items: center; justify-content: space-between; font-size: .85rem; font-weight: 600; gap: .6rem; }
-.sl-food-budget {
-  padding: .76rem .85rem;
-  margin: .6rem 0 .85rem;
-  border-radius: .55rem;
-  background: #f0f5ed;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-.sl-food-budget span { display: block; color: var(--sl-muted); font-size: .79rem; font-weight: 560; }
-.sl-food-budget strong { display: block; font-size: 1.45rem; letter-spacing: -.045em; line-height: 1.3; }
-.sl-food-budget p { margin: 0; max-width: 58%; text-align: right; }
-.sl-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(7rem,1fr)); gap: .7rem; }
-.sl-fields label { display: block; font-size: .83rem; font-weight: 600; }
-.sl-fields label span { color: var(--sl-muted); margin-left: .12rem; font-weight: 450; }
-.sl-fields input { display: block; width: 100%; margin-top: .3rem; min-width: 0; box-sizing: border-box; }
-.sl-food-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: .8rem; }
-.sl-settings { border-top: 1px solid var(--sl-line); padding: .7rem 1.2rem; }
-.sl-settings summary { font-weight: 600; font-size: .86rem; cursor: pointer; }
-.sl-settings-form { margin: .8rem 0 .25rem; }
-.sl-settings-form .sl-check { display: flex; gap: .5rem; align-items: flex-start; font-size: .84rem; line-height: 1.4; margin-top: .85rem; }
-.sl-check input { accent-color: var(--sl-deep); width: 1rem; height: 1rem; margin: .03rem 0 0; }
-.sl-settings-form .sl-hint { margin: .4rem 0 .75rem; }
+.sl-weight-goal { margin: 0; padding: .7rem 1.2rem; border-top: 1px solid var(--sl-line); font-size: .86rem; }
+.sl-weight-goal summary { cursor: pointer; font-weight: 600; }
+.sl-weight-goal form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-top: .65rem; }
+.sl-weight-goal label { display: grid; gap: .25rem; }
+.sl-weight-goal input { width: 9rem; }
 .sl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sl-page :focus-visible { outline: 2px solid var(--sl-deep); outline-offset: 2px; }
 @media (max-width: 900px) {
-  .sl-health-grid { grid-template-columns: 1fr; }
   .sl-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 520px) {
-  .sl-toolbar, .sl-box-head, .sl-food, .sl-chart, .sl-settings { padding-left: .85rem; padding-right: .85rem; }
+  .sl-toolbar, .sl-box-head, .sl-chart, .sl-weight-goal { padding-left: .85rem; padding-right: .85rem; }
   .sl-kpis { gap: .5rem; }
   .sl-metric { padding: .74rem; }
   .sl-metric-top { font-size: .8rem; }

@@ -277,7 +277,7 @@
     const hasRecent=recent.some(r=>r.date>=P.offset(today,-7));
     const usable=hasRecent || evaluable.length>=2 || (hasLoad && signal.level!=="normal");
     const assessment=!enabled?"Fatigue detection is off":!usable?"Insufficient recent data":levelNames[signal.level];
-    const explanation=!enabled?"Enable fatigue detection in Smart training to see the planner’s recommendation.":!usable?
+    const explanation=!enabled?"Turn on fatigue detection under Account → Adaptive rides to see the planner’s recommendation.":!usable?
       "A recent activity or two recovery readings with personal baselines are needed to assess today.":signal.reason;
     return {today,signal,signals,enabled,usable,assessment,explanation};
   }

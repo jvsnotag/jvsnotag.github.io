@@ -27,10 +27,10 @@
     ["power-ftp","power"], ["power-vo2","power"], ["readiness-load","readiness"],
     ["readiness-status","readiness"], ["activity-list","activities"]
   ]);
-  const dataViews = new Set(["home","activities","power","readiness","health"]);
+  const dataViews = new Set(["home","activities","power","health"]);
   const pagePaths = {calendar:"calendar",workouts:"workouts",plans:"training-plans",account:"account",settings:"settings",
     home:"overview",activities:"activities",power:"power",readiness:"readiness",health:"health",help:"help"};
-  const pageTitles = {calendar:"Training calendar",workouts:"Workouts",plans:"Training Plans",account:"Account",settings:"Settings",help:"Help"};
+  const pageTitles = {calendar:"Training calendar",readiness:"Training Readiness",workouts:"Workouts",plans:"Training Plans",account:"Account",settings:"Settings",help:"Help"};
   const pages = new Map(Object.entries(pagePaths).map(([page,path])=>[path,page]));
   const addressSection = () => (location.hash || "").slice(1);
   let pendingSection=sectionTabs.has(addressSection()) ? addressSection() : "";
@@ -45,7 +45,6 @@
   let notificationTimer;
   let dragId = "";
   let savedWorkouts = state.workouts, savedActivities = state.activities;
-  let savedWellness = state.wellness;
   let devicesReady = false;
   let accounts, board;
   let boardLoaded = false, boardWritable = false, locked = false;
@@ -104,20 +103,17 @@
     });
   }
   function save(allowRecovery = false) {
+    if (hosted && !canEdit()) return false;
+    const beforeReplan = state.workouts;
+    state.workouts = replan(state.workouts).workouts;
     if (hosted) {
-      if (!canEdit()) return false;
       savePublic();
       return true;
-    }
-    const beforeReplan = state.workouts;
-    if (!allowRecovery && (savedActivities !== state.activities || savedWellness !== state.wellness)) {
-      state.workouts = replan(state.workouts).workouts;
     }
     if (!persist(allowRecovery === true)) {
       state.workouts = beforeReplan;
       return false;
     }
-    savedWellness = state.wellness;
     const planChanged = savedWorkouts !== state.workouts, activityChanged = savedActivities !== state.activities;
     savedWorkouts = state.workouts;
     savedActivities = state.activities;
@@ -151,9 +147,9 @@
       if(!(optional in updated.value)) delete state[optional];
     }
     Object.assign(state,updated.value);
+    state.workouts=replan(state.workouts).workouts;
     savedWorkouts=state.workouts;
     savedActivities=state.activities;
-    savedWellness=state.wellness;
     undoMove=null;
     render();
     if(devicesReady && (planChanged || activityChanged)) window.RideDevices.refreshFolder();
@@ -248,8 +244,8 @@
   }
   function adaptationDetails(w) {
     if (!w.adaptive?.base) return "";
-    return '<section class="adaptation-note"><strong>Adapted from '+escape(prescription(w.adaptive.base))+
-      '</strong><p>'+escape(w.adaptive.reason)+'</p></section>';
+    return '<section class="adaptation-note"><strong>Current prescription · '+escape(prescription(w))+
+      '</strong><p>Original plan · '+escape(prescription(w.adaptive.base))+'</p><p>'+escape(w.adaptive.reason)+'</p></section>';
   }
   function timeLabel(time) {
     const [hour, minute] = time.split(":");
@@ -446,14 +442,11 @@
       '</div><p class="day-agenda-date">'+escape(weekday(selected))+'</p>'+
       (sessions ? '<ul class="day-agenda">'+sessions+'</ul>' : '<p class="day-agenda-empty">No rides scheduled or recorded.</p>');
   }
-  function renderSuggestions() {
-    const input=$("#suggestion-duration");
-    const minutes=Number(input.value);
-    $("#suggestion-message").hidden=input.validity.valid && input.value!=="";
-    const cards=$("#workout-suggestions");
-    if ($("#suggestion-message").hidden) window.RideWorkoutTools.renderSuggestions(cards,minutes,api);
-    else cards.textContent="";
+  function renderWorkouts() {
+    window.RideWorkoutWorkspace.render($("#workouts-view"),state,{...api,get today(){return today;},
+      defaultDate:selected<today ? today : selected,formatDate:weekday,rideTypeLabel,timeLabel,plannedMatches});
   }
+
   const fullPlanDate = date => fmt(date,{month:"short",day:"numeric",year:"numeric"});
   const daysApart = (start,end) => Math.round((Date.parse(end)-Date.parse(start))/86400000);
   const planCalendarLink = (date,label) => '<a href="#calendar" data-nav="calendar" data-plan-week="'+
@@ -563,10 +556,13 @@
     let result;
     try { result=window.RidePlanBuilder.removalPreview(state,planId,today); }
     catch (error) { notify(error.message); return; }
+    const projected=replan(result.workouts,{...result.settings,weeklyHours:result.settings.plan?.weeklyHours});
+    const impact=forecastReview(projected,expectedWorkouts);
     modal(modalHead("Training plans","Remove "+plan.name+"?")+'<div class="dialog-body">'+
       '<p>Removing this plan clears its eligible scheduled workouts and rest days from today onward.</p>'+
       metricRows([["Entries to remove",result.removed],["Past or protected entries kept",result.kept],["Plan events kept",result.eventsKept]])+
       '<p class="muted">Recorded rides, past workouts, and protected sessions stay on your calendar.</p>'+
+      (impact ? '<h3 class="adaptation-subtitle">Training impact</h3>'+impact : '')+
       '<div class="dialog-actions"><button type="button" data-close class="button">Cancel</button>'+
       '<button type="button" class="button danger" id="confirm-plan-removal">Remove plan</button></div></div>');
     $("#confirm-plan-removal").onclick=()=>{
@@ -575,7 +571,7 @@
           state.wellness!==expectedWellness || JSON.stringify(state.settings)!==originalSettings) {
         close(); notify("Your calendar changed. Review the removal again."); return;
       }
-      if (applyPlan({workouts:result.workouts,settings:result.settings,expectedWorkouts,expectedActivities,expectedWellness})) {
+      if (applyPlan({workouts:projected.workouts,settings:result.settings,expectedWorkouts,expectedActivities,expectedWellness})) {
         close(); notify("Plan removed.");
       }
     };
@@ -607,7 +603,7 @@
     $("#manual-status").hidden=!syncVisible || !manualMessage;
     $("#workout-sync").hidden=!memberSession() || demo;
     $("#local-account").hidden=hosted;
-    $("#local-devices").hidden=hosted;
+    $("#rider-preferences").hidden=waiting;
     $("#working-ftp").hidden=!editing;
     $("#working-ftp-value").textContent=state.settings.ftp>0 ? number(state.settings.ftp)+" W" : "Set your FTP to see workout targets in watts.";
     $("#calendar-actions").hidden=!calendar || waiting;
@@ -634,21 +630,16 @@
     $("#workouts-view").hidden=waiting || !workouts;
     $("#plans-view").hidden=waiting || view!=="plans";
     $("#account-view").hidden=view!=="account";
-    $("#settings-view").hidden=waiting || view!=="settings";
+    $("#settings-view").hidden=view!=="settings";
     $("#data-nav").hidden=waiting || !data;
-    $("#secondary-view").hidden=waiting || !data;
+    $("#secondary-view").hidden=waiting || (!data && view!=="readiness");
     $("#help-view").hidden=view!=="help";
     if (view==="account" && memberSession() && !accountPageController) {
       accountPageController=new AbortController();
       accounts.openMember($("#account-content"),accountPageController.signal);
     } else if (view!=="account") clearAccountPage();
     if (waiting) return;
-    if (workouts) {
-      const date=$("#suggestion-date");
-      date.min=today;
-      if (!date.value || date.value<today) date.value=selected<today ? today : selected;
-      renderSuggestions();
-    }
+    if (workouts) renderWorkouts();
     if (view==="plans") renderPlanSummary();
     if(calendar){
       const matches=plannedMatches(), recordedStarts=new Map();
@@ -662,7 +653,8 @@
     }
     else if (view === "activities") window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
     else if (view === "health") window.RideLogs.render(view,$("#secondary-view"),state,api);
-    else if (data) window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
+    else if (view==="account") window.RideSmartTraining?.renderSummary(today);
+    else if (data || view==="readiness") window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
     if (pendingSection) {
       const target=document.getElementById(pendingSection);
       if (target) {target.focus();pendingSection="";}
@@ -711,6 +703,8 @@
     const tag=replaced(w)?"Replaced by recorded ride":w.fixed||w.type==="race"?"Fixed event":w.done?"Completed":w.phase||"Scheduled session";
     const unlock=w.pinned && canMove(w)?'<button type="button" class="button" data-unpin="'+escape(id)+'">Allow automatic changes</button>':"";
     const alternate=canMove(w) && !w.fixed && !w.pinned && ["endurance","recovery","tempo","threshold","vo2"].includes(w.type)?'<button type="button" class="button" data-alternate="'+escape(id)+'">Find an alternate</button>':"";
+    const editWorkout=canEdit() && window.RideWorkoutStudio.canEditScheduled(state,w,today) ?
+      '<button type="button" class="button" data-edit-session="'+escape(id)+'">Edit workout</button>' : "";
     const recorded = canReviewReplacement(w) ? replacementRides(w.date) : [];
     const review = recorded.length ?
       '<form id="replace-recorded-workout"><label class="field">Recorded ride<select name="recording">'+recorded.map(a =>
@@ -725,7 +719,7 @@
     const download=(devicesReady || (hosted && boardLoaded)) && window.RideDevices.canDownload(id)
       ? '<button type="button" class="button" data-zwift-download="'+escape(id)+'">Download Zwift workout (.zwo)</button>' : '';
     modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+'<p class="session-notes">'+escape(w.notes||"")+'</p>'+
-      adaptationDetails(w)+'<div class="prescription-actions">'+download+alternate+unlock+editEvent+'</div>'+review+(!canEdit()||editEvent?'':canMove(w)?moveForm(w):notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout."))+'</div>');
+      adaptationDetails(w)+'<div class="prescription-actions">'+editWorkout+download+alternate+unlock+editEvent+'</div>'+review+(!canEdit()||editEvent?'':canMove(w)?moveForm(w):notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout."))+'</div>');
     $("#replace-recorded-workout")?.addEventListener("submit", event => {
       event.preventDefault();
       if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
@@ -787,6 +781,27 @@
     const updated=state.workouts.map(w=>w===workout ? {...w,followUp:{choice,activityIds:ids}} : w);
     return applyPlan({workouts:replan(updated).workouts});
   }
+  function forecastReview(result, previousRows) {
+    const before=new Map(previousRows.map(w=>[w.id,w]));
+    const after=new Map(result.workouts.map(w=>[w.id,w]));
+    const items=[];
+    for (const c of result.changes) {
+      const prior=before.get(c.id), current=after.get(c.id);
+      items.push('<li><time>'+escape(weekday(c.date))+'</time><strong>'+escape(prescription(current))+'</strong>'+
+        (prior ? '<span>Previously '+escape(prescription(prior))+'</span>' : '')+
+        (current.adaptive ? '<span>Original plan · '+escape(prescription(current.adaptive.base))+'</span>' : '')+
+        '<p>'+escape(c.reason)+'</p></li>');
+    }
+    for (const c of result.reasonChanges) {
+      const current=after.get(c.id);
+      items.push('<li><time>'+escape(weekday(c.date))+'</time><strong>Still scheduled · '+escape(prescription(current))+'</strong>'+
+        (current.adaptive ? '<span>Original plan · '+escape(prescription(current.adaptive.base))+'</span>' : '')+
+        (c.fromReason ? '<p>Previous forecast · '+escape(c.fromReason)+'</p>' : '')+
+        '<p>Updated forecast · '+escape(c.reason || 'The original prescription fits the current load.')+'</p></li>');
+    }
+    return items.length ? '<ul class="changes-list prescription-changes">'+items.join('')+'</ul>' : '';
+  }
+
   function previewMove(id,target,pinPrescription) {
     const w=state.workouts.find(x=>x.id===id); if(!w)return;
     if(!canMove(w)){notify("This session is locked in place.");return;}
@@ -803,20 +818,14 @@
       matches,additionalTo,pinPrescription:keepDose});
     if(moved.error){modal(modalHead("Schedule adjustment","Move unavailable")+'<div class="dialog-body">'+notice(moved.error)+'<div class="dialog-actions"><button class="button" data-workout="'+escape(id)+'">Choose another date</button><button class="button primary" data-close>Close</button></div></div>');return;}
     const projected=replan(moved.workouts);
-    const byId=new Map(projected.workouts.map(row=>[row.id,row]));
     const before=new Map(original.map(row=>[row.id,row]));
     const dates=moved.changes.map(c=>{
       return '<li><div><strong>'+escape(before.get(c.id).title)+'</strong><span>'+escape(c.reason)+'</span></div><b>'+escape(short(c.from))+' → '+escape(short(c.to))+'</b></li>';
     }).join("");
-    const adjustments=projected.changes.map(c=>{
-      const item=byId.get(c.id);
-      return '<li><time>'+escape(weekday(item.date))+'</time><strong>'+escape(prescription(item))+'</strong><span>Previously '+escape(prescription(before.get(c.id)))+'</span><p>'+escape(c.reason)+'</p></li>';
-    }).join("");
-    const noChange=state.settings.adaptive?.workoutSwap===false || state.settings.adaptive?.fatigueDetection===false ?
-      "No additional prescriptions changed. Automatic fatigue-based workout swaps are off." :
-      "The projected load and recovery spacing allow the eligible workouts to stay as scheduled.";
-    const explanation=adjustments ? '<ul class="changes-list prescription-changes">'+adjustments+'</ul>' :
-      '<p class="muted">'+noChange+'</p>';
+    const adjustments=forecastReview(projected,original);
+    const sameDose=state.settings.adaptive?.workoutSwap===false || state.settings.adaptive?.fatigueDetection===false ?
+      "Automatic fatigue-based workout swaps are off." : "The projected load and recovery spacing support the current prescriptions.";
+    const explanation=adjustments || '<p class="muted">'+sameDose+'</p>';
     const arrivalMatch=w.plannedRide && window.RideAdaptive.matchPlannedRides(projected.workouts,activities).get(id);
     const matchedNote=arrivalMatch ? '<p>This ride matches the recording '+escape(arrivalMatch.title)+'.</p>' : "";
     const destination = original.filter(row => row.date === target && !replaced(row) && row.type !== "rest");
@@ -824,7 +833,7 @@
       '. Eligible workouts can adapt to the combined load.</p>' : "";
     const pinControl=w.plannedRide ? '' : '<label><input type="checkbox" id="move-pin"'+(keepDose?' checked':'')+'> Keep this workout at its current prescription</label>';
     modal(modalHead("Move workout","Review training changes")+'<div class="dialog-body"><p>Move <strong>'+escape(w.title)+'</strong> to '+escape(weekday(target))+'.</p>'+matchedNote+pinControl+sameDay+'<ul class="changes-list">'+dates+
-      '</ul><h3 class="adaptation-subtitle">Workout adjustments ('+projected.changes.length+')</h3>'+explanation+
+      '</ul><h3 class="adaptation-subtitle">Training impact</h3>'+explanation+
       '<div class="dialog-actions"><button class="button" data-close>Cancel</button><button class="button primary" id="apply-move">Apply changes</button></div></div>');
     $("#move-pin")?.addEventListener("change",e=>{
       previewMove(id,target,e.target.checked);
@@ -926,10 +935,8 @@
     });
     const minutes=sum(commitments,w=>matches.get(w.id)?.minutes ?? w.minutes);
     const load=sum(commitments,w=>matches.has(w.id) ? window.RideAdaptive.activityLoad(matches.get(w.id),state.settings.ftp) : P.stress(w));
-    const previous=new Map(workouts.map(w=>[w.id,w])), updated=new Map(result.workouts.map(w=>[w.id,w]));
-    const adjustments=result.changes.map(c =>
-      '<li><time>'+escape(weekday(c.date))+'</time><strong>'+escape(prescription(updated.get(c.id)))+'</strong><span>Previously '+
-      escape(prescription(previous.get(c.id)))+'</span><p>'+escape(c.reason)+'</p></li>').join("");
+    const previous=new Map(workouts.map(w=>[w.id,w]));
+    const adjustments=forecastReview(result,workouts);
     const action=ride ? "Save ride" : "Remove ride";
     const matched=ride && matches.get(ride.id);
     const detail=ride ? rideTypeLabel(ride)+" · "+timeLabel(ride.plannedRide.startTime)+" ET · "+duration(ride.minutes)+" · "+number(ride.tss,1)+" estimated TSS" :
@@ -938,8 +945,8 @@
       '</p><p>'+escape(detail)+'</p>'+(replaceId ? '<p>Replaces '+escape(prescription(previous.get(replaceId)))+'.</p>' : '')+
       (matched ? '<p>Matched to the recorded activity '+escape(matched.title)+'.</p>' : '')+
       '<p>'+commitments.length+' timed '+(commitments.length===1 ? 'ride' : 'rides')+' · '+escape(duration(minutes))+' · '+number(load,1)+' TSS for '+escape(short(date))+'.</p>'+
-      '<h3 class="adaptation-subtitle">Workout adjustments ('+result.changes.length+')</h3>'+
-      (adjustments ? '<ul class="changes-list prescription-changes">'+adjustments+'</ul>' : '<p class="muted">Your other workouts fit the projected load.</p>')+
+      '<h3 class="adaptation-subtitle">Training impact</h3>'+
+      (adjustments || '<p class="muted">Your other workouts fit the projected load.</p>')+
       '<div class="dialog-actions"><button class="button" type="button" id="ride-back">'+(ride ? 'Back' : 'Cancel')+'</button>'+
       '<button class="button primary" type="button" id="ride-apply">'+action+'</button></div></div>');
     $("#ride-back").onclick=()=>ride ? plannedRideEditor(existing,ride,replaceId) : planDetails(existing.id);
@@ -981,7 +988,10 @@
     today=now;undoMove=null;close();
     $(".workout-picker[open]")?.close();
     if (!hosted) applyPlan({workouts:replan(state.workouts).workouts});
-    else board?.refresh();
+    else {
+      state.workouts=replan(state.workouts).workouts;
+      board?.refresh();
+    }
     render();
   }
   document.addEventListener("visibilitychange",checkTrainingDate);
@@ -1028,7 +1038,6 @@
   });
   const menu=$("#workspace-menu");
   const setMenu=open=>menu.setAttribute("aria-expanded",String(open));
-  $("#suggestion-duration").addEventListener("input",renderSuggestions);
   $("#plan-summary").addEventListener("change",event=>{
     if (event.target.id!=="plan-picker") return;
     selectedPlanId=event.target.value;
@@ -1093,7 +1102,16 @@
     if (b.id==="planned-ride-open" && canEdit()) {plannedRideEditor(null);return;}
     if (b.dataset.removePlan && canEdit()) {reviewPlanRemoval(b.dataset.removePlan);return;}
     if (b.dataset.planMode && canEdit()) {window.RidePlanBuilder.open(state,api,{mode:b.dataset.planMode,planId:b.dataset.planId,step:b.dataset.planStep});return;}
-    if (b.id==="workout-tools-open" || b.dataset.suggestedFocus) {openWorkoutTools(undefined,b.dataset.suggestedFocus);return;}
+    if (b.id==="workout-tools-open" && canEdit()) {
+      window.RideWorkoutStudio.open(state,api,{mode:"create",date:selected<today?today:selected});return;
+    }
+    if (b.dataset.editSession && canEdit()) {
+      const session=state.workouts.find(row=>row.id===b.dataset.editSession);
+      if (window.RideWorkoutStudio.canEditScheduled(state,session,today))
+        window.RideWorkoutStudio.open(state,api,{mode:"edit",workoutId:session.id,date:session.date});
+      return;
+    }
+    if (b.dataset.suggestedFocus) {openWorkoutTools(undefined,b.dataset.suggestedFocus);return;}
     if (b.dataset.alternate && canEdit()) {openWorkoutTools(b.dataset.alternate);return;}
     if (b.dataset.unpin && canEdit()) {
       const w=state.workouts.find(row=>row.id===b.dataset.unpin);
@@ -1170,6 +1188,9 @@
   function applyPublicData(doc) {
     if (!signedIn()) return;
     Object.assign(state,window.RidePublicBoard.toState(doc));
+    // Seeded boards and earlier app versions can carry an older forecast. Show
+    // the current one immediately, preserving the stored board until a rider edit.
+    state.workouts=replan(state.workouts).workouts;
     refreshRecords();
     boardLoaded = true;
     undoMove = null;
@@ -1186,17 +1207,20 @@
     close();
     $(".workout-picker[open]")?.close();
     clearAccountPage();
+    window.RideWorkoutWorkspace?.reset();
     setMenu(false);
     if ($("#smart-dialog").open) $("#smart-dialog").close();
+    clearTimeout(notificationTimer);
     $("#toast").hidden=true;
+    $("#toast").textContent="";
     historicalActivities=[]; riderReports={}; reportsRevision=null;
     for (const field of Object.keys(state)) delete state[field];
     Object.assign(state,{version:1,workouts:[],...D.initial(),settings:{ftp:null},nutrition:{days:{}}});
     visibleActivities=state.activities;
-    savedWorkouts=state.workouts; savedActivities=state.activities; savedWellness=state.wellness;
+    savedWorkouts=state.workouts; savedActivities=state.activities;
     undoMove=null; boardLoaded=false; boardWritable=false; dragId=""; selectedPlanId="";
     for (const selector of ["#calendar-grid","#today-panel","#secondary-view","#dialog-content",
-      "#smart-summary","#smart-review","#smart-load-signal","#page-subtitle","#public-board-status","#plan-summary","#workout-suggestions","#working-ftp-value"]) {
+      "#smart-summary","#smart-review","#smart-load-signal","#page-subtitle","#public-board-status","#plan-summary","#working-ftp-value"]) {
       $(selector).textContent="";
     }
   }

@@ -423,13 +423,13 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
 .workspace-card h2 { margin-bottom: .4rem; font-size: 1.18rem; letter-spacing: -.025em; }
 .workspace-card p { color: var(--muted); }
 .workspace-card > :last-child, .workspace-card form > :last-child { margin-bottom: 0; }
-.workouts-view, .settings-view { display: grid; gap: 1rem; }
+.workouts-view, .account-view, .settings-view { display: grid; gap: 1rem; }
 .settings-row {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
   gap: .7rem 1.3rem;
 }
-.settings-view .settings-row { padding-block: 1rem; border-bottom: 1px solid var(--line); }
-.settings-view .settings-row:last-child { padding-bottom: 0; border-bottom: 0; }
+#rider-preferences .settings-row { padding-block: 1rem; border-bottom: 1px solid var(--line); }
+#rider-preferences .settings-row:last-child { padding-bottom: 0; border-bottom: 0; }
 .settings-row h3 { margin: 0 0 .25rem; font-size: 1rem; }
 .settings-row p { margin: 0; font-size: .875rem; }
 #account-content .dialog-actions { justify-content: flex-start; }

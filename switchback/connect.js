@@ -106,6 +106,8 @@
         !["rest","strength","race"].includes(row.type) && typeof row.plannedRide.startTime === "string" &&
         /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.plannedRide.startTime), at + " planned ride");
       window.RidePublicBoard.planWorkoutFields(row);
+      if (row.structure != null) row.structure=window.RidePublicBoard.workoutStructure(row);
+      if (row.adaptive?.base?.structure != null) row.adaptive.base.structure=window.RidePublicBoard.workoutStructure(row.adaptive.base);
       const kind = row.plannedRide?.kind;
       if (kind !== undefined) errorAt(typeof kind === "string" && Object.hasOwn(window.RidePlanner.rideTypes, kind) &&
         window.RidePlanner.rideTypes[kind].zone === row.type, at + " ride type");
@@ -124,6 +126,7 @@
     }, "date");
     errorAt(plain(data.settings) && (data.settings.ftp == null ||
       (finite(data.settings.ftp) && data.settings.ftp > 0)), "FTP");
+    if (data.settings.workoutLibrary != null) data.settings.workoutLibrary=window.RidePublicBoard.workoutLibrary(data.settings.workoutLibrary);
     if (data.settings.plan != null) data.settings.plan = window.RidePublicBoard.planSettings(data.settings.plan);
     if (data.settings.plans != null) data.settings.plans = window.RidePublicBoard.seasonPlans(data.settings.plans);
     errorAt(plain(data.nutrition) && plain(data.nutrition.days), "nutrition");
@@ -252,7 +255,7 @@
         <div class="field-grid"><label class="field">Distance<select data-distance data-lock><option value="mi">Miles</option><option value="km">Kilometers</option></select></label>
         <label class="field">Weight<select data-weight data-lock><option value="lb">Pounds</option><option value="kg">Kilograms</option></select></label></div>
         <button class="button" data-import-button data-lock>${api.icon("upload")} Choose files</button><input type="file" data-import accept=".csv,.tcx,text/csv,application/xml" multiple hidden>
-        <hr><details data-backup-details><summary>Portable backup</summary><p>Take the plan, rides, health measurements and nutrition log to another browser. The downloaded JSON contains your personal records.</p>
+        <hr><details data-backup-details><summary>Portable backup</summary><p>Take your training plans, rides, and health measurements to another browser. The downloaded JSON contains your personal records.</p>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="button" data-download data-lock>Download backup</button><button class="button" data-restore-button data-lock>Restore backup</button></div>
         <input type="file" data-restore accept=".json,application/json" hidden>
         <div class="notice" data-confirm-restore hidden><p><strong>Replace this browser’s data?</strong> This backup contains <span data-preview></span>.</p>
