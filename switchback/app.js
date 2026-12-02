@@ -452,8 +452,54 @@
   const planCalendarLink = (date,label) => '<a href="#calendar" data-nav="calendar" data-plan-week="'+
     escape(date)+'">'+label+'</a>';
 
-  function planTimeline(weeks,plan) {
+  function phaseWeek(row,plan,dailyMax) {
+    const n=1+Math.round(daysApart(monday(plan.startDate),row.date)/7);
+    const days=Array.from({length:7},(_,index)=>{
+      const date=P.addDays(row.date,index);
+      const inPlan=date>=plan.startDate && date<=plan.eventDate;
+      const load=sum(row.rides.filter(ride=>ride.date===date),P.stress);
+      const caption=inPlan ? number(load) : "–";
+      const label=weekday(date)+(inPlan ? ", "+number(load)+" planned TSS" : ", outside the plan");
+      return '<div class="phase-chart-day" role="listitem" aria-label="'+escape(label)+'">'+
+        '<div class="phase-chart-column" aria-hidden="true" style="--bar-height:'+100*load/dailyMax+'%">'+
+        '<span>'+escape(caption)+'</span><i></i></div>'+
+        '<small aria-hidden="true">'+escape(fmt(date,{weekday:"short"}))+'</small></div>';
+    }).join("");
+    const sessions=row.rides.map(ride=>{
+      const title='<span><strong>'+escape(ride.title)+'</strong><small>'+escape(weekday(ride.date))+
+        (ride.adaptive?' · Adapted':'')+'</small></span>';
+      const dose='<span>'+escape(duration(ride.minutes))+' · '+number(P.stress(ride))+' TSS</span>';
+      return '<li><button type="button" data-workout="'+escape(ride.id)+'" data-type="'+escape(ride.type)+'">'+title+dose+'</button></li>';
+    }).join("");
+    return '<li class="phase-week">'+planCalendarLink(row.date,'<strong>Week '+n+' · '+escape(short(row.date))+
+      '</strong><span>'+escape(duration(row.minutes))+' · '+number(row.load)+' TSS '+icon("chevron-right")+'</span>')+
+      '<div class="phase-week-detail"><figure class="phase-load"><figcaption>Daily planned load <small>TSS</small></figcaption>'+
+      '<div class="phase-chart" role="list" aria-label="Daily planned training stress">'+days+'</div></figure>'+
+      (sessions ? '<ul class="phase-sessions" aria-label="Scheduled sessions">'+sessions+'</ul>' :
+        '<p class="phase-empty">No training sessions scheduled this week.</p>')+'</div></li>';
+  }
+
+  function phaseMetrics(weeks) {
+    const sessions=weeks.flatMap(week=>week.rides);
+    const totals=new Map();
+    for (const ride of sessions) totals.set(ride.type,(totals.get(ride.type) || 0)+ride.minutes);
+    const minutes=sum(sessions,ride=>ride.minutes);
+    const mix=[...totals].sort((a,b)=>b[1]-a[1]);
+    const totalLoad=sum(weeks,week=>week.load);
+    return '<div class="phase-metrics"><dl><div><dt>Scheduled time</dt><dd>'+escape(duration(minutes))+
+      '</dd></div><div><dt>Planned TSS</dt><dd>'+number(totalLoad)+'</dd></div><div><dt>Sessions</dt><dd>'+sessions.length+'</dd></div></dl>'+
+      (mix.length ? '<div class="phase-mix"><strong>Time by workout type</strong><div class="phase-mix-bar" aria-hidden="true">'+
+        mix.map(([type,time])=>'<i data-type="'+escape(type)+'" style="flex-grow:'+time+'"></i>').join("")+
+        '</div><ul>'+mix.map(([type,time])=>'<li data-type="'+escape(type)+'"><i aria-hidden="true"></i>'+
+          escape(typeNames[type] || type)+' <small>'+escape(duration(time))+'</small></li>').join("")+'</ul></div>' : '')+'</div>';
+  }
+
+  function planTimeline(weeks,plan,openPhases) {
     if (!weeks.length) return '<p class="plan-empty">No scheduled weeks in this date range.</p>';
+    const dailyLoad=new Map();
+    for (const week of weeks) for (const ride of week.rides)
+      dailyLoad.set(ride.date,(dailyLoad.get(ride.date) || 0)+P.stress(ride));
+    const dailyMax=Math.max(1,...dailyLoad.values());
     const phases=[];
     for (const week of weeks) {
       const name=week.phase || "Scheduled";
@@ -467,14 +513,11 @@
       const end=P.addDays(last,6)>plan.eventDate ? plan.eventDate : P.addDays(last,6);
       const current=today>=start && today<=end;
       const dates=short(start)+' – '+short(end);
-      const links=block.weeks.map(row=>{
-        const n=1+Math.round(daysApart(monday(plan.startDate),row.date)/7);
-        return '<li>'+planCalendarLink(row.date,'<span>Week '+n+' · '+escape(short(row.date))+'</span><span>'+
-          escape(duration(row.minutes))+' · '+number(row.load)+' TSS '+icon("chevron-right")+'</span>')+'</li>';
-      }).join("");
-      return '<li><details'+(current?' open':'')+'><summary><strong>'+escape(block.name)+'</strong>'+
+      const expanded=openPhases ? openPhases.has(first) : current;
+      return '<li><details data-phase-start="'+first+'"'+(expanded?' open':'')+'><summary><strong>'+escape(block.name)+'</strong>'+
         (current?' <span class="plan-this-week">Current phase</span>':'')+
-        '<small>'+escape(dates)+'</small></summary><ul>'+links+'</ul></details></li>';
+        '<small>'+escape(dates)+'</small></summary><div class="phase-expanded">'+phaseMetrics(block.weeks)+
+        '<ul class="phase-week-list">'+block.weeks.map(row=>phaseWeek(row,plan,dailyMax)).join("")+'</ul></div></details></li>';
     }).join("")+'</ol>';
   }
 
@@ -497,6 +540,7 @@
     const summary=$("#plan-summary");
     const newButton=canEdit() ? '<button type="button" id="plan-builder-new" class="button" data-plan-mode="new">Build another plan</button>' : "";
     if (!plan) {
+      delete summary.dataset.timelinePlan;
       summary.innerHTML='<section class="workspace-card plan-empty-state"><h2>Build your training plan</h2>'+
         '<p>Choose an event or fitness goal, set your riding week, and preview the workouts on your calendar.</p>'+
         (canEdit()?'<button type="button" id="plan-builder-open" class="button primary" data-plan-mode="new">Build a plan</button>':'')+'</section>';
@@ -510,7 +554,20 @@
       .sort((a,b)=>a.date.localeCompare(b.date) || (a.plannedRide?.startTime || "").localeCompare(b.plannedRide?.startTime || "") ||
         a.id.localeCompare(b.id));
     const planRows=rows.filter(w=>w.planId===plan.id || (/^(plan|builder)-/.test(w.id) && !w.planId));
-    const weeks=window.RidePlanBuilder.weekRows(planRows,plan.startDate,plan.eventDate);
+    const ridesByWeek=new Map();
+    for (const row of planRows) {
+      if (row.minutes<=0 || row.type==="rest" || replaced(row)) continue;
+      const date=monday(row.date);
+      if (!ridesByWeek.has(date)) ridesByWeek.set(date,[]);
+      ridesByWeek.get(date).push(row);
+    }
+    const weeks=window.RidePlanBuilder.weekRows(planRows,plan.startDate,plan.eventDate).map(week=>{
+      const rides=ridesByWeek.get(week.date) || [];
+      return {...week,rides,minutes:sum(rides,row=>row.minutes),load:sum(rides,P.stress)};
+    });
+    const openPhases=summary.dataset.timelinePlan===plan.id ?
+      new Set([...summary.querySelectorAll("[data-phase-start][open]")].map(row=>row.dataset.phaseStart)) : null;
+    summary.dataset.timelinePlan=plan.id;
     const weekTotal=1+Math.round(daysApart(monday(plan.startDate),monday(plan.eventDate))/7);
     const weekNumber=1+Math.round(daysApart(monday(plan.startDate),monday(today))/7);
     const scheduled=today<plan.startDate, finished=today>plan.eventDate;
@@ -545,7 +602,7 @@
       '<progress aria-label="Elapsed plan weeks" value="'+(scheduled?0:finished?weekTotal:weekNumber)+'" max="'+weekTotal+'"></progress></div>'+
       '<div class="plan-cover-footer">'+schedule+removeButton+'</div></section><div class="plan-dashboard-grid"><section class="workspace-card"><div class="plan-panel-head"><h3>Upcoming workouts</h3>'+
       planCalendarLink(reference,"View week")+'</div>'+upcoming+'</section>'+planEvents(plan,rows)+'</div>'+
-      '<section class="workspace-card plan-timeline"><h3>Phase timeline</h3>'+planTimeline(weeks,plan)+'</section>';
+      '<section class="workspace-card plan-timeline"><h3>Phase timeline</h3>'+planTimeline(weeks,plan,openPhases)+'</section>';
   }
   function reviewPlanRemoval(planId) {
     if (!canEdit()) return;
@@ -1348,6 +1405,7 @@
     $(".workout-picker[open]")?.close();
     clearAccountPage();
     window.RideWorkoutWorkspace?.reset();
+    delete $("#plan-summary").dataset.timelinePlan;
     setMenu(false);
     if ($("#smart-dialog").open) $("#smart-dialog").close();
     clearTimeout(notificationTimer);
