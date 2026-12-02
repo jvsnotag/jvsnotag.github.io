@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const storageKey = "switchback.rider.session.v1";
-  const demoAccounts = new Set(["test", "notag_test"]);
+  const demoAccounts = new Set(["test"]);
   const demoKey = "switchback.demo.board.v1";
 
   function create({modal, modalHead, close, refreshBoard, demoToday, onSessionEnd = () => {}}) {
