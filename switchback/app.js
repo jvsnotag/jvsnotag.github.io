@@ -32,7 +32,7 @@
   let view = sectionTabs.get(pendingSection) || "home";
   let manualAction="", manualMessage="";
   let sessionGeneration=0;
-  let period = "week";
+  let period = "month";
   let selected = today;
   let undoMove = null;
   let notificationTimer;
@@ -227,7 +227,12 @@
     const arr=shapes[type]; if(!arr) return "";
     return '<span class="profile" aria-hidden="true">'+arr.map(v=>'<i style="height:'+Math.round(v/8*100)+'%"></i>').join('')+'</span>';
   }
-  function canMove(w) { return canEdit() && !!w && !w.done && !w.fixed && w.type!=="race" && w.date>=today && !state.activities.some(a=>a.date===w.date); }
+  function canMove(w, matches) {
+    return canEdit() && P.canReschedule(w,today,matches || (w?.plannedRide ? plannedMatches() : undefined));
+  }
+  function rideTypeLabel(w) {
+    return P.rideTypes[w.plannedRide?.kind]?.label || typeNames[w.type] || w.type;
+  }
   const replaced = w => w.followUp?.choice === "replace";
   function prescription(w) {
     const figures = w.type === "rest" ? "Rest" : duration(w.minutes)+" · "+number(P.stress(w),1)+" TSS";
@@ -263,8 +268,8 @@
     if (intensity>=.82 || stress>=95) return "Hard";
     return intensity>=.68 || stress>=55 ? "Moderate" : "Easy";
   }
-  function planCard(w, detailed) {
-    const movable=canMove(w), t=typeNames[w.type]?w.type:"endurance";
+  function planCard(w, detailed, matches) {
+    const movable=canMove(w,matches), t=typeNames[w.type]?w.type:"endurance";
     const label=(w.plannedRide ? timeLabel(w.plannedRide.startTime)+" · " : "") + (w.title || typeNames[t]), recorded=replaced(w)?"Replaced by recorded ride":w.done?"Completed":"Planned";
     const status=replaced(w)?"Replaced by recorded ride":w.pinned?"Pinned":w.adaptive?"Adapted":"";
     const marker=status?'<span class="adaptation-marker">'+escape(status)+'</span>':"";
@@ -278,10 +283,10 @@
       const note = [w.notes,w.adaptive?.reason].filter(Boolean).join(" ");
       return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+
         '" data-type="'+t+'" draggable="'+movable+'"><span class="week-workout-heading"><span class="workout-title">'+
-        escape(label)+'</span><span class="workout-meta">'+escape([recorded,typeNames[t],t!=="rest"?difficulty(w):"",status].filter(Boolean).join(" · "))+
+        escape(label)+'</span><span class="workout-meta">'+escape([recorded,rideTypeLabel(w),t!=="rest"?difficulty(w):"",status].filter(Boolean).join(" · "))+
         '</span></span>'+metrics+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
     }
-    const meta=t==="rest"?"":duration(w.minutes)+' · '+number(P.stress(w))+' TSS';
+    const meta=t==="rest"?"":(w.plannedRide?.kind ? escape(rideTypeLabel(w))+' · ' : '')+duration(w.minutes)+' · '+number(P.stress(w))+' TSS';
     return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+meta+'</span>':'')+profile(t)+'</button>';
   }
   function actualCard(a, planned, startTime, detailed) {
@@ -379,7 +384,7 @@
         const recorded = recordedStarts.get(a.id);
         const time = recorded?.time || (detailed ? window.RideAdaptive.recordedRideStart(a)?.time : "");
         return {time:time || "", html:actualCard(a, recorded?.plan, time, detailed)};
-      }).concat(wo.filter(w => !matches.has(w.id) && !replaced(w)).map(w => ({time:w.plannedRide?.startTime || "", html:planCard(w,detailed)})));
+      }).concat(wo.filter(w => !matches.has(w.id) && !replaced(w)).map(w => ({time:w.plannedRide?.startTime || "", html:planCard(w,detailed,matches)})));
       cards.sort((a,b) => a.time.localeCompare(b.time));
       const header = detailed ? weekday(d) : asDate(d).getDate();
       const sessions = cards.map(card => card.html).join("");
@@ -417,7 +422,7 @@
     const a=!timed && recordsForView().find(row=>(recordedStarts.get(row.id)?.date || window.RideAdaptive.recordedRideStart(row)?.date || row.date)===selected);
     const chosen=a||w;
     focus.innerHTML='<div class="rail-heading"><h2>'+(selected===today?"Today’s focus":"Selected day")+'</h2>'+icon("calendar")+'</div><div class="week-dates">'+weekday(selected)+'</div>'+(chosen?
-      '<span class="focus-type" data-type="'+(a?'activity':escape(w.type))+'">'+(a?'Recorded':escape(typeNames[w.type]||w.type))+'</span><h3 class="focus-title">'+escape(chosen.title)+'</h3><div class="focus-meta">'+(timed ? escape(timeLabel(timed.plannedRide.startTime))+' ET · ' : '')+(chosen.minutes?duration(chosen.minutes):'Full rest day')+'</div><p class="focus-note">'+escape(a?'View the recorded session in your activity log.':w.notes||'Open this session to see its plan.')+'</p><button class="button focus-action" '+(a?'data-activity':'data-workout')+'="'+escape(chosen.id)+'">View '+(a?'activity':'session')+'</button>':'<p class="focus-note">No session on the calendar.</p>');
+      '<span class="focus-type" data-type="'+(a?'activity':escape(w.type))+'">'+(a?'Recorded':escape(rideTypeLabel(w)))+'</span><h3 class="focus-title">'+escape(chosen.title)+'</h3><div class="focus-meta">'+(timed ? escape(timeLabel(timed.plannedRide.startTime))+' ET · ' : '')+(chosen.minutes?duration(chosen.minutes):'Full rest day')+'</div><p class="focus-note">'+escape(a?'View the recorded session in your activity log.':w.notes||'Open this session to see its plan.')+'</p><button class="button focus-action" '+(a?'data-activity':'data-workout')+'="'+escape(chosen.id)+'">View '+(a?'activity':'session')+'</button>':'<p class="focus-note">No session on the calendar.</p>');
 
   }
   function render() {
@@ -482,14 +487,19 @@
     modal(modalHead("Recorded activity",a.title)+'<div class="dialog-body"><p class="muted">'+weekday(recordedStart?.date || a.date)+'</p>'+metricRows(metrics)+'</div>');
   }
   function metricRows(rows) { return rows.map(([k,v])=>'<div class="info-row"><span>'+escape(k)+'</span><strong>'+escape(v)+'</strong></div>').join(""); }
+  function moveForm(w) {
+    const end=w.plannedRide ? null : planEnd();
+    return '<form id="move-session" data-id="'+escape(w.id)+'"><label class="field">Move to a different day<input type="date" name="target" required min="'+today+'"'+
+      (end ? ' max="'+end+'"' : '')+' value="'+w.date+'"></label><div class="dialog-actions"><button class="button primary" type="submit">Preview move</button></div></form>';
+  }
   function planDetails(id) {
     const w=state.workouts.find(x=>x.id===id); if(!w)return;
     if (w.plannedRide) {
       const actual=plannedMatches().get(w.id);
       if (actual) return activityDetails(String(actual.id));
-      const actions=canEdit() && w.date>=today ? '<div class="dialog-actions"><button class="button" id="planned-remove">Remove ride</button><button class="button primary" id="planned-edit">Edit ride</button></div>' : "";
+      const actions=canMove(w) ? '<div class="dialog-actions"><button class="button" id="planned-remove">Remove ride</button><button class="button primary" id="planned-edit">Edit ride</button></div>' : "";
       modal(modalHead("Planned ride",w.title)+'<div class="dialog-body"><p>'+escape(weekday(w.date))+' · '+escape(timeLabel(w.plannedRide.startTime))+' ET</p>'+
-        metricRows([["Planned duration",duration(w.minutes)],["Expected effort",typeNames[w.type]+" · "+number(w.ifactor,2)+" IF"],["Estimated stress",number(P.stress(w),1)+" TSS"]])+actions+'</div>');
+        metricRows([["Planned duration",duration(w.minutes)],["Ride type",rideTypeLabel(w)],["Estimated intensity",number(w.ifactor,2)+" IF"],["Estimated stress",number(P.stress(w),1)+" TSS"]])+actions+(actions ? moveForm(w) : "")+'</div>');
       if (actions) {
         $("#planned-edit").onclick=()=>plannedRideEditor(w);
         $("#planned-remove").onclick=()=>reviewPlannedRide(w,null);
@@ -509,11 +519,10 @@
       '<form id="replace-recorded-workout"><label class="field">Recorded ride<select name="recording">'+recorded.map(a =>
         '<option value="'+escape(a.id)+'">'+escape(a.title+' · '+duration(a.minutes))+'</option>').join("")+
       '</select></label><button class="button" type="submit">Replace with recorded ride</button></form>' : "";
-    const lastDate=planEnd();
     const download=(devicesReady || (hosted && boardLoaded)) && window.RideDevices.canDownload(id)
       ? '<button type="button" class="button" data-zwift-download="'+escape(id)+'">Download Zwift workout (.zwo)</button>' : '';
     modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+'<p class="session-notes">'+escape(w.notes||"")+'</p>'+
-      adaptationDetails(w)+'<div class="prescription-actions">'+download+alternate+unlock+'</div>'+review+(review || !canEdit()?'':canMove(w)?'<form id="move-session" data-id="'+escape(id)+'"><label class="field">Move to a different day<input type="date" name="target" required min="'+today+'" max="'+lastDate+'" value="'+w.date+'"></label><div class="dialog-actions"><button class="button" data-close type="button">Close</button><button class="button primary" type="submit">Preview move</button></div></form>':notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.date<today?"Historical plan · "+(w.done?"completed":"completion unconfirmed"):"This day has recorded training and is locked."))+'</div>');
+      adaptationDetails(w)+'<div class="prescription-actions">'+download+alternate+unlock+'</div>'+review+(!canEdit()?'':canMove(w)?moveForm(w):notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout."))+'</div>');
     $("#replace-recorded-workout")?.addEventListener("submit", event => {
       event.preventDefault();
       if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
@@ -521,7 +530,8 @@
     });
   }
   function planEnd() {
-    return state.workouts.reduce((end,w)=>w.date > end ? w.date : end,today);
+    const end=state.settings.plan?.eventDate;
+    return end ? state.workouts.reduce((last,w)=>w.date > last ? w.date : last,end) : null;
   }
   function applyPlan({workouts,settings={},expectedWorkouts,expectedActivities,expectedWellness}) {
     if (!canEdit() || (expectedWorkouts && expectedWorkouts!==state.workouts) ||
@@ -573,7 +583,9 @@
     const original=state.workouts, activities=state.activities, wellness=state.wellness;
     const settings=JSON.stringify(state.settings), previewDate=today;
     const keepDose=pinPrescription ?? Boolean(w.pinned);
-    const moved=P.reschedule(original,id,target,today,{endDate:planEnd(),blockedDates:activities.map(a=>a.date),pinPrescription:keepDose});
+    const matches=plannedMatches();
+    const additionalTo=window.RideAdaptive.unlinkedActivities(activities.filter(a=>a.date===target),matches).map(a=>String(a.id));
+    const moved=P.reschedule(original,id,target,today,{endDate:w.plannedRide ? null : planEnd(),matches,additionalTo,pinPrescription:keepDose});
     if(moved.error){modal(modalHead("Schedule adjustment","Move unavailable")+'<div class="dialog-body">'+notice(moved.error)+'<div class="dialog-actions"><button class="button" data-workout="'+escape(id)+'">Choose another date</button><button class="button primary" data-close>Close</button></div></div>');return;}
     const projected=replan(moved.workouts);
     const byId=new Map(projected.workouts.map(row=>[row.id,row]));
@@ -590,14 +602,16 @@
       "The projected load and recovery spacing allow the eligible workouts to stay as scheduled.";
     const explanation=adjustments ? '<ul class="changes-list prescription-changes">'+adjustments+'</ul>' :
       '<p class="muted">'+noChange+'</p>';
+    const arrivalMatch=w.plannedRide && window.RideAdaptive.matchPlannedRides(projected.workouts,activities).get(id);
+    const matchedNote=arrivalMatch ? '<p>This ride matches the recording '+escape(arrivalMatch.title)+'.</p>' : "";
     const destination = original.filter(row => row.date === target && !replaced(row) && row.type !== "rest");
     const sameDay = destination.length ? '<p>Already scheduled for '+escape(short(target))+' · '+escape(destination.map(row => row.title).join(", "))+
       '. Eligible workouts can adapt to the combined load.</p>' : "";
-    const pinControl='<label><input type="checkbox" id="move-pin"'+(keepDose?' checked':'')+'> Keep this workout at its current prescription</label>';
-    modal(modalHead("Move workout","Review training changes")+'<div class="dialog-body"><p>Move <strong>'+escape(w.title)+'</strong> to '+escape(weekday(target))+'.</p>'+pinControl+sameDay+'<ul class="changes-list">'+dates+
+    const pinControl=w.plannedRide ? '' : '<label><input type="checkbox" id="move-pin"'+(keepDose?' checked':'')+'> Keep this workout at its current prescription</label>';
+    modal(modalHead("Move workout","Review training changes")+'<div class="dialog-body"><p>Move <strong>'+escape(w.title)+'</strong> to '+escape(weekday(target))+'.</p>'+matchedNote+pinControl+sameDay+'<ul class="changes-list">'+dates+
       '</ul><h3 class="adaptation-subtitle">Workout adjustments ('+projected.changes.length+')</h3>'+explanation+
       '<div class="dialog-actions"><button class="button" data-close>Cancel</button><button class="button primary" id="apply-move">Apply changes</button></div></div>');
-    $("#move-pin").addEventListener("change",e=>{
+    $("#move-pin")?.addEventListener("change",e=>{
       previewMove(id,target,e.target.checked);
       $("#move-pin")?.focus();
     });
@@ -618,10 +632,6 @@
   function ftpDetails() {
     modal(modalHead("Training settings","Working FTP")+'<div class="dialog-body"><p>Enter your FTP to see estimated watt targets in session details.</p><form id="ftp-form"><label class="field">Functional threshold power (W)<input type="number" name="ftp" min="40" max="700" step="1" value="'+(state.settings.ftp>0?Number(state.settings.ftp):"")+'"></label><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary">Save FTP</button></div></form></div>');
   }
-  const rideEfforts = {
-    recovery:{label:"Recovery", factor:0.50}, endurance:{label:"Endurance", factor:0.65},
-    tempo:{label:"Tempo", factor:0.80}, threshold:{label:"Hard", factor:0.95}
-  };
   function replaceableSessions(date) {
     return state.workouts.filter(w => w.date===date && !w.fixed && !w.plannedRide && !w.done && !w.pinned &&
       !replaced(w) && w.type!=="strength" && w.type!=="race");
@@ -629,14 +639,20 @@
   function plannedRideEditor(existing, draft=existing, replacement="") {
     if (!canEdit()) return;
     const initialDate = draft?.date || (selected < today ? today : selected);
-    const efforts=Object.entries(rideEfforts).map(([type, effort]) =>
-      '<option value="'+type+'">'+effort.label+' · '+effort.factor.toFixed(2)+' IF</option>').join("");
+    const groups=new Map();
+    for (const [key,preset] of Object.entries(P.rideTypes)) {
+      if (!groups.has(preset.group)) groups.set(preset.group,[]);
+      groups.get(preset.group).push('<option value="'+key+'">'+escape(preset.label)+'</option>');
+    }
+    const options=[...groups].map(([group,items])=>'<optgroup label="'+escape(group)+'">'+items.join("")+'</optgroup>').join("");
     modal(modalHead("Training calendar", existing ? "Edit planned ride" : "Add planned ride")+
       '<form id="planned-ride-form" class="dialog-body"><label class="field">Ride name<input name="rideTitle" maxlength="120" required></label>'+
       '<div class="field-grid"><label class="field">Date<input type="date" name="rideDate" min="'+today+'" required></label>'+
       '<label class="field">Start time (Eastern)<input type="time" name="startTime" required></label>'+
       '<label class="field">Duration (minutes)<input type="number" name="minutes" min="1" max="1440" step="1" required></label>'+
-      '<label class="field">Expected effort<select name="effort" required><option value="">Choose effort</option>'+efforts+'</select></label></div>'+
+      '<label class="field">Ride type<select name="rideKind" required><option value="">Choose ride type</option>'+options+'</select></label>'+
+      '<label class="field">Estimated intensity (IF)<input name="factor" type="number" min="0.01" max="3" step="0.01" required aria-describedby="factor-help"></label></div>'+
+      '<p class="muted" id="factor-help">Estimate for the whole ride, including recoveries. Adjust it to preview the training load.</p>'+
       '<label class="field" id="planned-replace-field">Other training that day<select name="replaceId"></select></label>'+
       '<p id="ride-error" role="status"></p><div class="dialog-actions"><button type="button" class="button" data-close>Cancel</button>'+
       '<button type="submit" class="button primary">Preview changes</button></div></form>');
@@ -645,7 +661,11 @@
     fields.rideDate.value=initialDate;
     fields.startTime.value=draft?.plannedRide?.startTime || "";
     fields.minutes.value=draft?.minutes ?? 60;
-    fields.effort.value=draft?.type || "";
+    fields.rideKind.value=draft?.plannedRide?.kind || draft?.type || "";
+    fields.factor.value=draft?.ifactor ?? P.rideTypes[fields.rideKind.value]?.factor ?? "";
+    fields.rideKind.addEventListener("change",()=>{
+      fields.factor.value=P.rideTypes[fields.rideKind.value]?.factor ?? "";
+    });
     function refreshReplacements() {
       const replaceable=replaceableSessions(fields.rideDate.value);
       fields.replaceId.innerHTML='<option value="">Keep scheduled workouts</option>'+replaceable.map(w =>
@@ -662,9 +682,10 @@
       if (state.workouts.some(w => w.id!==existing?.id && w.date===date && w.plannedRide?.startTime===startTime)) {
         $("#ride-error").textContent="A planned ride already starts at this time.";return;
       }
-      const type=fields.effort.value, minutes=Number(fields.minutes.value);
-      const ride={id:existing?.id || ("ride-"+crypto.randomUUID()), title, date, type, minutes,
-        ifactor:rideEfforts[type].factor, fixed:true, estimated:true, plannedRide:{startTime}};
+      const kind=fields.rideKind.value, minutes=Number(fields.minutes.value);
+      const ride={...existing,id:draft?.id || ("ride-"+crypto.randomUUID()),title,date,type:P.rideTypes[kind].zone,minutes,
+        ifactor:Number(fields.factor.value),fixed:true,estimated:true,plannedRide:{startTime,kind}};
+      delete ride.tss;
       ride.tss=P.stress(ride);
       reviewPlannedRide(existing,ride,fields.replaceId.value);
     });
@@ -696,7 +717,7 @@
       escape(prescription(previous.get(c.id)))+'</span><p>'+escape(c.reason)+'</p></li>').join("");
     const action=ride ? "Save ride" : "Remove ride";
     const matched=ride && matches.get(ride.id);
-    const detail=ride ? timeLabel(ride.plannedRide.startTime)+" ET · "+duration(ride.minutes)+" · "+number(ride.tss,1)+" estimated TSS" :
+    const detail=ride ? rideTypeLabel(ride)+" · "+timeLabel(ride.plannedRide.startTime)+" ET · "+duration(ride.minutes)+" · "+number(ride.tss,1)+" estimated TSS" :
       "Remove this planned ride from "+weekday(date)+".";
     modal(modalHead(action, (ride || existing).title)+'<div class="dialog-body"><p>'+escape(weekday(date))+
       '</p><p>'+escape(detail)+'</p>'+(replaceId ? '<p>Replaces '+escape(prescription(previous.get(replaceId)))+'.</p>' : '')+
@@ -788,7 +809,7 @@
     }
     if (b.id==="landing-signout") {accounts?.logout().catch(()=>{});return;}
     if (!signedIn()) return;
-    if (b.hasAttribute("data-home-today")) {selected=today; period="week";}
+    if (b.hasAttribute("data-home-today")) selected=today;
     if(b.dataset.manual){syncProvider(b.dataset.manual);return;}
     if(b.dataset.nav){
       if (b.dataset.section && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;

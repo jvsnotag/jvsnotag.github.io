@@ -1,9 +1,9 @@
 /* Schema and revision-aware transport for an authenticated rider dashboard. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(root, require("./zwift.js"));
-  } else root.RidePublicBoard = factory(root, root.RideZwift);
-})(typeof window === "undefined" ? globalThis : window, function (root, zwift) {
+    module.exports = factory(root, require("./zwift.js"), require("./planner.js"));
+  } else root.RidePublicBoard = factory(root, root.RideZwift, root.RidePlanner);
+})(typeof window === "undefined" ? globalThis : window, function (root, zwift, planner) {
   "use strict";
   const LIMIT = 8 * 1024 * 1024;
   const metricFields = ["minutes","km","np","avgPower","kcal","activeKcal","tss"];
@@ -111,6 +111,11 @@
         if (!object(w.plannedRide) || typeof startTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime) ||
             w.fixed !== true || w.minutes <= 0 || ["rest","race","strength"].includes(w.type)) throw badPlan();
         row.plannedRide = {startTime};
+        const kind = w.plannedRide.kind;
+        if (kind !== undefined) {
+          if (typeof kind !== "string" || !Object.hasOwn(planner.rideTypes, kind) || planner.rideTypes[kind].zone !== w.type) throw badPlan();
+          row.plannedRide.kind = kind;
+        }
       }
       return row;
     });

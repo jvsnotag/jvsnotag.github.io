@@ -105,6 +105,9 @@
       if (row.plannedRide != null) errorAt(plain(row.plannedRide) && row.fixed === true && row.minutes > 0 &&
         !["rest","strength","race"].includes(row.type) && typeof row.plannedRide.startTime === "string" &&
         /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.plannedRide.startTime), at + " planned ride");
+      const kind = row.plannedRide?.kind;
+      if (kind !== undefined) errorAt(typeof kind === "string" && Object.hasOwn(window.RidePlanner.rideTypes, kind) &&
+        window.RidePlanner.rideTypes[kind].zone === row.type, at + " ride type");
       checkOptionalNumbers(row, ["ifactor","tss"], at);
       for (const key of ["fixed","done","estimated"]) if (row[key] != null) errorAt(typeof row[key] === "boolean", at + " " + key);
       for (const key of ["notes","phase"]) if (row[key] != null) errorAt(typeof row[key] === "string", at + " " + key);

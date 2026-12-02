@@ -25,6 +25,26 @@
     return Math.round(workout.minutes / 60 * workout.ifactor ** 2 * 1000) / 10;
   }
 
+  // Each timed ride keeps its specific discipline and a broader training zone for load planning.
+  // Factors estimate the entire session, including recoveries. Riders can adjust the estimate.
+  const rideTypes = {
+    recovery:  {label:"Recovery spin", zone:"recovery", factor:.50, group:"Steady rides"},
+    endurance: {label:"Endurance (Zone 2)", zone:"endurance", factor:.65, group:"Steady rides"},
+    tempo:     {label:"Tempo", zone:"tempo", factor:.80, group:"Steady rides"},
+    sweetSpot: {label:"Sweet spot", zone:"threshold", factor:.84, group:"Interval workouts"},
+    threshold: {label:"Threshold", zone:"threshold", factor:.90, group:"Interval workouts"},
+    overUnder: {label:"Over-unders", zone:"threshold", factor:.88, group:"Interval workouts"},
+    vo2:       {label:"VO₂ max intervals", zone:"vo2", factor:.88, group:"Interval workouts"},
+    intervals: {label:"Mixed intervals", zone:"threshold", factor:.82, group:"Interval workouts"},
+    anaerobic: {label:"Anaerobic repeats", zone:"vo2", factor:.86, group:"Interval workouts"},
+    sprint:    {label:"Sprint intervals", zone:"vo2", factor:.78, group:"Interval workouts"},
+    climbing:  {label:"Hill repeats", zone:"threshold", factor:.84, group:"Interval workouts"},
+    cadence:   {label:"Cadence drills", zone:"endurance", factor:.64, group:"Skills and events"},
+    groupRide: {label:"Group ride", zone:"endurance", factor:.70, group:"Skills and events"},
+    raceSim:   {label:"Race simulation", zone:"threshold", factor:.90, group:"Skills and events"},
+    ftpTest:   {label:"FTP test", zone:"threshold", factor:.87, group:"Skills and events"}
+  };
+
   function session(title, type, minutes, ifactor, notes) {
     return {title, type, minutes, ifactor, notes};
   }
@@ -109,25 +129,29 @@
     return "easy";
   }
 
+  function canReschedule(workout, today, matches) {
+    return !!workout && workout.date >= today && !workout.done && workout.type !== "race" &&
+      workout.followUp?.choice !== "replace" && (!workout.fixed || !!workout.plannedRide) && !matches?.has(workout.id);
+  }
+
   // A date change leaves the dose adaptive unless the rider keeps a prescription pinned.
   function reschedule(workouts, id, targetDate, today, options = {}) {
     const fail = error => ({workouts, changes: [], error});
     if (!Array.isArray(workouts) || !isDate(targetDate) || !isDate(today)) return fail("Choose a valid calendar date.");
     const selected = workouts.find(item => item.id === id);
     if (!selected) return fail("This workout is no longer on the calendar.");
-    const locked = item => item.done || item.fixed || item.type === "race";
-    if (selected.date < today || locked(selected)) return fail("Completed, past and fixed workouts stay on their scheduled dates.");
+    if (!canReschedule(selected, today, options.matches) || options.recordedWorkouts?.some(w => w.id === id)) return fail("This session is complete, in the past, or fixed on the calendar.");
     if (targetDate < today) return fail("Choose today or a future date.");
     if (options.endDate && targetDate > options.endDate) return fail("Choose a date within the plan.");
     if (selected.date === targetDate) return {workouts, changes: []};
-    const blocked = new Set([...(options.blockedDates || []), ...(options.recordedWorkouts || []).map(w => w.date)]);
-    if (blocked.has(targetDate) || blocked.has(selected.date)) return fail("A recorded activity locks one of these dates.");
+    const blocked = new Set(options.blockedDates);
+    if (blocked.has(targetDate) || blocked.has(selected.date)) return fail("One of these dates is unavailable.");
     const races = workouts.filter(item => item.type === "race");
     if (races.some(race => selected.date < race.date ? targetDate >= race.date : targetDate <= race.date)) {
       return fail("Keep this workout on the same side of race day.");
     }
-    if (workouts.some(item => item.date === targetDate && item.done)) {
-      return fail("A completed workout locks this date. Choose a different day.");
+    if (selected.plannedRide && workouts.some(w => w.date === targetDate && w.plannedRide?.startTime === selected.plannedRide.startTime)) {
+      return fail("A planned ride already starts at this time. Edit the ride to choose another start time.");
     }
     const nearRace = races.some(race => race.date > targetDate && daysBetween(targetDate, race.date) <= 2);
     const pinPrescription = options.pinPrescription ?? Boolean(selected.pinned);
@@ -137,6 +161,10 @@
     }
     const changes = [{id, from:selected.date, to:targetDate, reason:"Moved by you"}];
     const moved = {...selected, date:targetDate};
+    delete moved.followUp;
+    if (!moved.plannedRide && options.additionalTo?.length) {
+      moved.followUp = {choice:"keep", activityIds:[...new Set(options.additionalTo)].sort()};
+    }
     if (pinPrescription) moved.pinned = true;
     else delete moved.pinned;
     const revised = workouts.map(w => w.id === id ? moved : w)
@@ -144,5 +172,5 @@
     return {workouts:revised, changes};
   }
 
-  return {addDays, stress, generatePlan, reschedule};
+  return {addDays, stress, generatePlan, canReschedule, reschedule, rideTypes};
 });
