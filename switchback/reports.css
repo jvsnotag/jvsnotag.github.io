@@ -69,3 +69,37 @@ details.rp-card > summary { margin:0; }
   .rp-toolbar { justify-content:flex-start; }
   .rp-grid text { font-size:18px; }
 }
+
+.home-page { gap:clamp(1.2rem,2.5vw,2rem); }
+.home-page h2 { margin:0 0 .7rem; font-size:1.25rem; letter-spacing:-.025em; }
+.home-focus,.home-glance,.home-bottom { display:grid; gap:.8rem; align-items:stretch; }
+.home-focus { grid-template-columns:1.15fr 1fr 1fr; }
+.home-glance { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.home-bottom { grid-template-columns:2fr 1fr; align-items:start; }
+.home-card,.home-tile { padding:clamp(.95rem,1.8vw,1.5rem); min-width:0; }
+.home-card { display:flex; flex-direction:column; align-items:stretch; }
+.home-card h3,.home-tile h3 { font-size:.88rem; font-weight:650; margin:0 0 .6rem; color:var(--muted); }
+.home-today { background:var(--primary-container); }
+.home-feature,.home-tile strong { display:block; font-size:clamp(1.35rem,2.1vw,2rem); letter-spacing:-.04em; line-height:1.18; font-variant-numeric:tabular-nums; }
+.home-page small,.home-card p { color:var(--muted); }
+.home-feature small { font-size:1rem; }
+.home-tile small { display:block; margin-top:.45rem; }
+.home-card p { margin:.5rem 0 .8rem; }
+.home-link,.home-detail { background:transparent; border:0; color:var(--ink); text-align:left; }
+.home-link { display:inline-flex; align-items:center; align-self:flex-start; gap:.25rem; margin-top:auto; padding:.65rem 0 0; color:var(--pine); font-size:.87rem; font-weight:650; }
+.home-detail { display:flex; align-items:center; justify-content:space-between; gap:.6rem; width:100%; padding:.65rem 0; }
+.home-detail + .home-detail { border-top:1px solid var(--line); }
+.home-detail strong,.home-detail small { display:block; overflow-wrap:anywhere; }
+.home-detail small { margin-top:.2rem; }
+.home-link:hover,.home-detail:hover strong { text-decoration:underline; }
+.home-today .home-detail strong { font-size:1.25rem; }
+.home-page .home-link .icon,.home-page .home-detail .icon { width:.95rem; height:.95rem; }
+.home-bars { display:flex; gap:.3rem; list-style:none; margin:auto 0 0; padding:0; }
+.home-bars li { flex:1; min-width:0; text-align:center; }
+.home-bars li > span { height:2.2rem; display:flex; align-items:end; border-bottom:1px solid var(--outline); }
+.home-bars i { width:100%; background:var(--pine); border-radius:3px 3px 0 0; }
+.home-bars small { font-size:.72rem; }
+@media (max-width:780px) {
+  .home-focus,.home-bottom { grid-template-columns:1fr; }
+  .home-glance { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

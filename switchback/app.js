@@ -22,7 +22,7 @@
     version: 1, workouts: hosted ? [] : P.generatePlan(), ...D.initial(), settings: { ftp: null },
     nutrition: { days: {} }, seeded: false
   };
-  let view = "calendar";
+  let view = "home";
   let period = "week";
   let selected = today;
   let undoMove = null;
@@ -371,8 +371,8 @@
     $("#calendar-grid").classList.toggle("week-view",period==="week");
     document.querySelectorAll("[data-period]").forEach(b=>{const on=b.dataset.period===period;b.classList.toggle("active",on);b.setAttribute("aria-pressed",on);});
   }
-  function goalEvent() {
-    const races=state.workouts.filter(w=>w.type==="race").sort((a,b)=>a.date.localeCompare(b.date));
+  function goalEvent(upcomingOnly=false) {
+    const races=state.workouts.filter(w=>w.type==="race" && (!upcomingOnly || w.date>=today)).sort((a,b)=>a.date.localeCompare(b.date));
     return races.find(w=>w.date===state.settings.plan?.eventDate) || races.find(w=>w.date>=today) || races.at(-1);
   }
   function rail(week, matches, recordedStarts) {
@@ -412,10 +412,10 @@
     $("#plan-builder-open").hidden = !canEdit() || view!=="calendar";
     $("#workout-tools-open").hidden = view!=="calendar" || (hosted && !boardLoaded);
     $("#calendar-instructions").textContent = canEdit() ? "Drag a session to preview the move and its effect on future workouts." : "Select a session to see the workout details.";
-    document.querySelectorAll("[data-nav]").forEach(b=>{const on=b.dataset.nav===view;b.classList.toggle("active",on);if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
-    $("#page-title").textContent={calendar:"Training calendar",activities:"Activity log",power:"Power Rankings",reports:"Cycling Reports",readiness:"Training Readiness",health:"Health & nutrition",help:"Help"}[view];
+    document.querySelectorAll(".main-nav [data-nav]").forEach(b=>{const on=b.dataset.nav===view;b.classList.toggle("active",on);if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
+    $("#page-title").textContent={calendar:"Training calendar",activities:"Activity log",power:"Power Rankings",home:"Home",readiness:"Training Readiness",health:"Health & nutrition",help:"Help"}[view];
     const event=goalEvent();
-    $("#page-subtitle").textContent={calendar:event?event.title+" · "+event.date.slice(0,4)+" race plan":"Your scheduled workouts.",activities:"Recorded sessions from your training history.",power:"Your power-duration curve, rider type and personal records.",reports:"Explore recorded cycling performance over time.",readiness:"Today’s recovery signals and the week ahead.",health:"Weight, recovery, and daily fueling.",help:"Set up Switchback and try common training workflows."}[view];
+    $("#page-subtitle").textContent={calendar:event?event.title+" · "+event.date.slice(0,4)+" race plan":"Your scheduled workouts.",activities:"Recorded sessions from your training history.",power:"Your power-duration curve, rider type and personal records.",home:fmt(today,{weekday:"long",month:"long",day:"numeric",year:"numeric"}),readiness:"Today’s recovery signals and the week ahead.",health:"Weight, recovery, and daily fueling.",help:"Set up Switchback and try common training workflows."}[view];
     const waiting = hosted && !boardLoaded;
     $("#stats").hidden=waiting || view!=="calendar"; $("#calendar-view").hidden=waiting || view!=="calendar"; $("#secondary-view").hidden=waiting || view==="calendar" || view==="help";
     $("#help-view").hidden=view!=="help";
@@ -437,7 +437,7 @@
     else window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
   }
   function activityDetails(id) {
-    const a=recordsForView().find(x=>String(x.id)===id);if(!a)return;
+    const a=recordsForView().find(x=>String(x.id)===id) || riderReports.rides?.find(x=>String(x.id)===id);if(!a)return;
     const metrics=[["Duration",duration(a.minutes)],["Distance",known(a.km)?number(a.km*0.621371,1)+" mi":"—"],["Normalized power",known(a.np)?number(a.np)+" W":"—"],["Training stress",known(a.tss)?number(a.tss,1)+" TSS":"—"],["Energy",known(a.kcal)?number(a.kcal)+" kcal":"—"]];
     const matches=plannedMatches();
     const planned=state.workouts.find(w => matches.get(w.id)?.id === a.id);
@@ -679,7 +679,7 @@
     if (memberSession()) accounts.openMember();
     else window.RideConnect.open();
   }
-  const api={reportWellness:()=>D.merge({wellness:riderReports.wellness || []},{wellness:state.wellness}).wellness,save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
+  const api={goalEvent,reportWellness:()=>D.merge({wellness:riderReports.wellness || []},{wellness:state.wellness}).wellness,save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
   window.RideTrainingHost={...api,get today(){return today;},getState:()=>state,applySettings,setFollowUp,canReviewReplacement,replacementRides};
   function openWorkoutTools(workoutId) {
     close();
@@ -714,6 +714,7 @@
     }
     if (b.id==="landing-signout") {accounts?.logout().catch(()=>{});return;}
     if (!signedIn()) return;
+    if (b.hasAttribute("data-home-today")) {selected=today; period="week";}
     if(b.dataset.nav){view=b.dataset.nav;render();return;}
     if (b.dataset.openWeek) {
       if (monday(selected) !== b.dataset.openWeek) selected = b.dataset.openWeek;
@@ -873,7 +874,7 @@
             if (reportsRevision !== revision) {
               reportsRevision = revision;
               riderReports = reports || {};
-              if (boardLoaded && ["power","reports","readiness","health"].includes(view)) render();
+              if (boardLoaded && ["power","home","readiness","health"].includes(view)) render();
             }
             return {value:document ?? window.RidePublicBoard.fromState({
               workouts:[],activities:[],wellness:[],settings:{ftp:null},nutrition:{days:{}}
