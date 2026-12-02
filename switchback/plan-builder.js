@@ -1,8 +1,8 @@
 /* Build a goal plan against the current calendar before the editor applies it. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("./planner.js"), require("./adaptive.js"));
-  else root.RidePlanBuilder = factory(root.RidePlanner, root.RideAdaptive);
-})(typeof window === "undefined" ? globalThis : window, function (planner, adaptive) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./planner.js"), require("./adaptive.js"), require("./workout-library.js"));
+  else root.RidePlanBuilder = factory(root.RidePlanner, root.RideAdaptive, root.RideWorkoutLibrary);
+})(typeof window === "undefined" ? globalThis : window, function (planner, adaptive, library) {
   "use strict";
 
   const {addDays, stress} = planner;
@@ -357,10 +357,21 @@
         append(date,phase,ride);
       }
     }
+    const appliedFocuses=new Set();
+    for (const ride of generated) {
+      if (!["indoor","outdoor"].includes(ride.rideMode) || ride.minutes<30 ||
+          !["endurance","threshold","vo2"].includes(ride.type) || /recovery|taper/i.test(ride.phase) ||
+          appliedFocuses.has(ride.type) || (ride.type==="threshold" && /sweet spot/i.test(ride.title))) continue;
+      const progress=library.progression(state.settings?.rideReviews,ride.type,today);
+      if (!progress.latest) continue;
+      const tailored=library.prescription(library.generate({focus:ride.type,minutes:ride.minutes,progress}));
+      appliedFocuses.add(ride.type);
+      Object.assign(ride,tailored);
+    }
     const workouts=[...retained,...generated].sort((a,b)=>byDate(a,b)||a.id.localeCompare(b.id));
     const completePlans=[...otherPlans.map(({source,...p})=>p),plan].sort((a,b)=>a.startDate.localeCompare(b.startDate));
     return {workouts,plan,plans:completePlans,primaryPlan:primaryPlan(completePlans,today),
-      replaced:state.workouts.length-retained.length,protectedCount:retained.filter(w=>within(w.date,plan)).length};
+      personalized:appliedFocuses.size,replaced:state.workouts.length-retained.length,protectedCount:retained.filter(w=>within(w.date,plan)).length};
   }
 
   function weekRows(workouts,start,end) {
@@ -600,6 +611,7 @@
         events+
         (outside.length ? '<details class="builder-review-events"><summary>Workouts adapting outside this plan ('+outside.length+')</summary><ul>'+
           outside.map(c=>'<li><span>'+display(c.date)+'</span><span>'+esc(c.toTitle)+' · '+esc(api.duration(c.toMinutes))+'</span></li>').join("")+'</ul></details>' : '')+
+        (result.personalized ? '<p class="builder-hint">Recent ride reviews inform the first comparable session in each supported focus.</p>' : '')+
         '<h3>Weekly outline</h3><div id="builder-preview" class="builder-scroll" tabindex="0" aria-label="Weekly plan preview">'+rows+'</div>'+
         '<p class="builder-hint">Applying this plan replaces '+result.replaced+' scheduled '+(result.replaced===1?'entry':'entries')+
         '. '+result.protectedCount+' protected '+(result.protectedCount===1?'entry stays':'entries stay')+' in place.</p>';

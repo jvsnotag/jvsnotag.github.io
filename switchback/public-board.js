@@ -377,6 +377,10 @@
       return fields(w, ["date","weightKg","restingHR","hrv","sleepMinutes"]);
     });
     const settings = targets(state.settings || {}, ["weightGoalLb","proteinTargetG"]);
+    if (state.settings?.rideReviews != null) {
+      settings.rideReviews=library.reviews(state.settings.rideReviews);
+      if (settings.rideReviews.some(review=>!safeLabel(review.activityId))) bad("ride review activity");
+    }
     if (state.settings?.workoutLibrary != null) settings.workoutLibrary = workoutLibrary(state.settings.workoutLibrary);
     if (state.settings?.adaptive != null) settings.adaptive = adaptiveSettings(state.settings.adaptive);
     if (state.settings?.plan != null) settings.plan = planSettings(state.settings.plan);

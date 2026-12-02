@@ -126,6 +126,7 @@
     }, "date");
     errorAt(plain(data.settings) && (data.settings.ftp == null ||
       (finite(data.settings.ftp) && data.settings.ftp > 0)), "FTP");
+    if (data.settings.rideReviews != null) data.settings.rideReviews=window.RideWorkoutLibrary.reviews(data.settings.rideReviews);
     if (data.settings.workoutLibrary != null) data.settings.workoutLibrary=window.RidePublicBoard.workoutLibrary(data.settings.workoutLibrary);
     if (data.settings.plan != null) data.settings.plan = window.RidePublicBoard.planSettings(data.settings.plan);
     if (data.settings.plans != null) data.settings.plans = window.RidePublicBoard.seasonPlans(data.settings.plans);

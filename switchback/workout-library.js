@@ -221,6 +221,93 @@
     result.favorites=result.favorites.includes(id) ? result.favorites.filter(key=>key!==id) : result.favorites.concat(id);
     return library(result);
   }
-  return {focuses,zones,catalog,validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,
+  const reviewFocuses = {endurance:"Endurance", threshold:"Threshold", vo2:"VO₂ max", recovery:"Recovery", tempo:"Tempo"};
+  const outcomes = {completed:"Completed as planned", shortened:"Shortened or changed", unstructured:"Free ride or group ride"};
+  const ratings = {easy:"Easy", moderate:"Moderate", hard:"Hard", maximal:"Maximal"};
+  const reasons = {time:"Time or route", equipment:"Equipment", recovery:"Fatigue, sleep or fueling", targets:"Power targets were too hard", other:"Other"};
+
+  function reviews(raw = []) {
+    if (!Array.isArray(raw) || raw.length > 600) throw Error("Invalid ride reviews.");
+    const ids = new Set();
+    return raw.map(row => {
+      const {activityId,date,focus,outcome,rating,reason,minutes,workSeconds} = row || {};
+      if (typeof activityId !== "string" || !activityId.trim() || activityId.length > 240 || ids.has(activityId) ||
+          typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+          !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date ||
+          !Object.hasOwn(reviewFocuses,focus) || !Object.hasOwn(outcomes,outcome) ||
+          !Object.hasOwn(ratings,rating) || (reason && !Object.hasOwn(reasons,reason)) ||
+          !integer(minutes,1,1440) || (workSeconds !== undefined && !integer(workSeconds,1,21600))) throw Error("Invalid ride review.");
+      ids.add(activityId);
+      return {activityId,date,focus,outcome,rating,reason:reason || "",minutes,...(workSeconds ? {workSeconds} : {})};
+    }).sort((a,b)=>a.date.localeCompare(b.date) || a.activityId.localeCompare(b.activityId));
+  }
+
+  function progression(rows,focus,asOf) {
+    const first = Date.parse(asOf) - 42*86400000;
+    const comparable = reviews(rows).filter(row => row.focus===focus && row.date<=asOf &&
+      Date.parse(row.date)>=first && row.outcome!=="unstructured" &&
+      (focus==="endurance" || row.workSeconds) &&
+      (!row.reason || row.reason==="targets"));
+    const latest = comparable.at(-1);
+    if (!latest) return {direction:0, explanation:"Start with a baseline. Review a comparable ride to personalize the next one."};
+    const direction = latest.reason==="targets" || latest.rating==="maximal" ? -1 :
+      latest.outcome==="completed" && ["easy","moderate"].includes(latest.rating) ? 1 : 0;
+    return {direction, latest, explanation:direction<0 ? "Your last comparable ride was too demanding. Start with less work." :
+      direction>0 ? "You handled your last comparable ride well. A small progression is available if time and recovery allow." :
+      "Repeat a comparable dose based on your last reviewed ride."};
+  }
+
+  function generate({focus,minutes,effort=1,progress}) {
+    if (!Object.hasOwn(focuses,focus) || !integer(minutes,15,360) || !integer(effort,0,2)) throw Error("Choose a focus and 15 to 360 minutes.");
+    const catalogWorkout = catalog.find(row=>row.focus===focus);
+    const total = minutes*60;
+    const latest = progress?.latest;
+    const direction = latest ? progress.direction : 0;
+    if (["recovery","endurance"].includes(focus)) {
+      const power = focus==="recovery" ? [45,50,55][effort] : [60,65,70][effort];
+      const length = focus==="endurance" && latest && effort!==2 ?
+        Math.min(minutes,Math.max(15,latest.minutes+(direction>0?10:direction<0?-10:0)-(effort===0?10:0)))*60 : total;
+      return validateTemplate({id:"generated-"+focus,name:focuses[focus]+" ride",focus,
+        description:"Keep the effort steady through the main block.",
+        steps:[warm(300,40,power),steady(length-600,power),cool(300,power,40)]});
+    }
+    const protocols = {tempo:[480,83,120],sweetSpot:[480,90,180],threshold:[360,97,180],overUnder:[60,105,120,92],
+      vo2:[180,112,180],anaerobic:[60,130,180],sprint:[15,165,165],climbing:[360,91,180]};
+    const [work,power,recovery,under] = protocols[focus];
+    const warmSeconds = Math.min(600, Math.floor(total/3));
+    const coolSeconds = Math.min(300, Math.floor(total/5));
+    const budget = total-warmSeconds-coolSeconds;
+    const segment = Math.min(work, Math.max(30, budget-recovery));
+    const maxRepeats = Math.max(1, Math.floor(budget/(segment+recovery)));
+    const baseline = latest?.workSeconds ? Math.round(latest.workSeconds/segment) : focus==="sprint" ? 6 : 4;
+    const count = Math.min(12,maxRepeats,Math.max(1,baseline+direction+effort-1));
+    const recoverySeconds = Math.min(recovery,budget-segment);
+    const filler = budget-count*(segment+recoverySeconds);
+    return validateTemplate({id:"generated-"+focus,name:focuses[focus]+" · "+count+" × "+(segment%60===0?segment/60+" min":segment+" sec"),
+      focus,description:catalogWorkout.description,steps:[warm(warmSeconds),repeat(count,segment,power,recoverySeconds,under || 53),
+        ...(filler ? [steady(filler,62)] : []),cool(coolSeconds)]});
+  }
+
+  function request(input) {
+    const value = String(input).toLowerCase().replace(/₂/g,"2");
+    const hours = /(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b/.exec(value);
+    const time = /(\d+)\s*(?:minutes?|mins?|m)\b/.exec(value);
+    const minutes = hours || time ? Math.round(Number(hours?.[1] || 0)*60 + Number(time?.[1] || 0)) : undefined;
+    const patterns = {recovery:/recovery|easy|fresh|before.*group/,vo2:/vo2/,sweetSpot:/sweet spot/,
+      overUnder:/over[ -]under/,threshold:/threshold/,tempo:/tempo/,endurance:/endurance|aerobic|zone 2/,
+      anaerobic:/anaerobic/,sprint:/sprint/,climbing:/climb/};
+    const focus = Object.keys(patterns).find(key=>patterns[key].test(value));
+    if (minutes!==undefined && !integer(minutes,20,360)) throw Error("Choose 20 to 360 minutes.");
+    if (!minutes && !focus) throw Error("Include a duration or workout focus, such as 45 minutes endurance.");
+    return {minutes,focus};
+  }
+
+  function intervalWork(structure) {
+    if (!structure || !["threshold","vo2"].includes(structure.focus)) return undefined;
+    const min = structure.focus==="vo2" ? 105 : 92;
+    return blocks(structure).filter(step=>Math.min(step.from,step.to)>=min).reduce((sum,step)=>sum+step.seconds,0) || undefined;
+  }
+
+  return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,focuses,zones,catalog,validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,
     library,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite};
 });

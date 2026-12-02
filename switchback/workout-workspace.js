@@ -100,18 +100,20 @@
     }
     const focus=node.querySelector("#suggestion-focus").value,requested=Number(duration.value);
     try {
-      const result=window.RideWorkoutTools.preview(state,{date:date.value,today:api.today,focus,minutes:requested,difficulty:1},window.RideAdaptive);
+      const result=window.RideWorkoutTools.preview(state,{date:date.value,today:api.today,focus,minutes:requested,difficulty:1,structured:true},window.RideAdaptive);
       const {workout,evidence,day}=result;
       const blocked=result.blocked;
       if (blocked) return '<div class="adaptive-result"><div><h3>'+ (workout.type==="rest"?"Rest day":"Calendar commitment")+'</h3>'+
         '<p>'+api.escape(blocked)+'</p><a href="#calendar" data-nav="calendar" data-plan-week="'+api.escape(date.value)+'">View this week</a></div></div>';
-      const reason=[result.durationNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(" ");
+      const reason=[result.durationNote,result.progressNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(" ");
       const chart=workout.type==="rest" ? "" : profile(window.RideZwift.templateFromWorkout(workout));
       return '<div class="adaptive-result" data-type="'+api.escape(workout.type)+'"><div><h3>'+api.escape(workout.title)+'</h3><p>'+
         api.escape(workout.notes || "")+'</p>'+(reason?'<p class="adaptive-reason">'+api.escape(reason)+'</p>':'')+
         '<p class="adaptive-evidence">'+api.escape(evidence.count+" recorded "+(evidence.count===1?"activity":"activities")+" · "+evidence.load+
           " estimated load points in the seven days through "+api.formatDate(evidence.end))+'</p>'+
-        '<button class="button" type="button" data-suggested-focus="'+api.escape(focus)+'">Review suggestion</button></div><div>'+
+        '<button class="button" type="button" data-suggested-focus="'+api.escape(focus)+'">Review suggestion</button>'+
+        (workout.type!=="rest" ? '<div class="dialog-actions"><button class="button" type="button" data-workout-offer="easier" data-suggested-focus="'+api.escape(focus)+'">Easier</button>'+
+        '<button class="button" type="button" data-workout-offer="shorter" data-suggested-focus="'+api.escape(focus)+'">Shorter</button></div>' : '')+'</div><div>'+
         chart+metricsMarkup({minutes:workout.minutes,ifactor:workout.ifactor||0,tss:window.RidePlanner.stress(workout)},api)+'</div></div>';
     } catch (error) {return '<p class="workout-empty">'+api.escape(error.message)+'</p>';}
   }
@@ -148,6 +150,7 @@
     node.querySelector("#workout-browser-title").textContent=sections[tab];
     node.querySelector("#workout-filters").hidden=tab==="adaptive" || tab==="scheduled";
     node.querySelector("#adaptive-controls").hidden=tab!=="adaptive";
+    node.querySelector("#workout-request").hidden=tab!=="adaptive";
     node.querySelector("#workout-tools-open").hidden=!api.canEdit();
     node.querySelector("#workout-results").innerHTML=tab==="scheduled" ? scheduled() : tab==="adaptive" ? adaptiveRide() : collection(lib);
   }
@@ -205,6 +208,17 @@
       const select=node.querySelector("#workout-focus");
       select.innerHTML='<option value="">All focuses</option>'+Object.entries(model.focuses).map(([key,label])=>
         '<option value="'+api.escape(key)+'">'+api.escape(label)+'</option>').join("");
+      node.querySelector("#workout-request").addEventListener("submit",event=>{
+        event.preventDefault();
+        const status=node.querySelector("#workout-request-status");
+        try {
+          const {minutes,focus}=window.RideWorkoutLibrary.request(event.currentTarget.elements.request.value);
+          if (minutes) node.querySelector("#suggestion-duration").value=minutes;
+          if (focus) node.querySelector("#suggestion-focus").value=focus;
+          status.textContent="Review your time and focus below.";
+          draw();
+        } catch (error) {status.textContent=error.message;}
+      });
       node.addEventListener("click",click);
       node.addEventListener("input",e=>{
         if (!e.target.closest("#workout-filters,#adaptive-controls")) return;
@@ -220,6 +234,8 @@
   function reset() {
     if (ctx) {
       resetFilters();
+      ctx.node.querySelector("#workout-request").reset();
+      ctx.node.querySelector("#workout-request-status").textContent="";
       ctx.node.querySelector("#workout-results").textContent="";
       ctx.node.querySelector("#workout-result-count").textContent="";
       ctx.node.querySelector("#suggestion-date").value="";

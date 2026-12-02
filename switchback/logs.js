@@ -81,7 +81,8 @@
       ['Source', sourceLabel(a)]
     ];
     return '<dl class="sl-detail-list">' + details.filter(([, value]) => value != null).map(([key,value]) =>
-      `<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join('') + '</dl>';
+      `<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join('') + '</dl>' +
+      (api.reviewableRide?.(a) ? '<button type="button" class="button" data-activity="'+esc(a.id)+'">Review riding effort</button>' : '');
   }
 
   function rowsMarkup(list, api, offset) {
