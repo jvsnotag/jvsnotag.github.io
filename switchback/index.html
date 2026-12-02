@@ -120,6 +120,8 @@
         <p id="page-subtitle"></p>
       </div>
       <div class="page-tools">
+      <button type="button" id="refresh-garmin" data-manual="garmin" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh from Garmin</button>
+      <button type="button" id="push-zwift" data-manual="zwift" class="button primary" hidden><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Push workouts to Zwift</button>
       <button type="button" id="planned-ride-open" class="button primary" hidden>Add planned ride</button>
       <button type="button" id="editor-access" class="button connect-button" hidden>Sign in</button>
       <button type="button" id="devices" class="button connect-button">
@@ -132,6 +134,7 @@
       </button>
       </div>
     </div>
+    <p id="manual-status" class="manual-status" aria-live="polite" hidden></p>
     <div id="public-board-bar" class="public-board-bar" hidden>
       <p id="public-board-status" role="status" aria-live="polite"></p>
       <div class="public-board-actions">
@@ -140,7 +143,6 @@
         <button type="button" id="public-use-local" class="button" hidden>Save my draft</button>
       </div>
     </div>
-    <section id="stats" class="metrics" aria-label="Training overview"></section>
 
     <div id="calendar-view" class="calendar-layout">
       <section class="calendar-card" aria-labelledby="calendar-title">
@@ -173,22 +175,6 @@
       </section>
 
       <aside class="plan-rail" aria-label="Plan details">
-        <section class="race-card">
-          <svg class="contours" viewBox="0 0 320 224" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-            <defs><path id="ridge" d="M-113-8c16-21 9-39 30-47 23-8 28-25 58-30 27-4 40 12 68 10 32-2 46 7 53 24 7 15 32 17 31 38-1 15-15 22-19 38-6 20-21 32-45 33-23 0-31 20-51 16-23-5-29-9-56-10-21-1-28-15-48-26-14-8-31-23-21-46Z"/></defs>
-            <g transform="translate(267 90) rotate(-25)" fill="none" stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke">
-              <use href="#ridge" transform="scale(0.23)"/><use href="#ridge" transform="scale(.33)"/><use href="#ridge" transform="scale(.43)"/><use href="#ridge" transform="scale(.53)"/><use href="#ridge" transform="scale(.63)"/><use href="#ridge" transform="scale(.73)"/><use href="#ridge" transform="scale(.83)"/><use href="#ridge" transform="scale(.93)"/><use href="#ridge" transform="scale(1.03)"/><use href="#ridge" transform="scale(1.13)"/><use href="#ridge" transform="scale(1.23)"/><use href="#ridge" transform="scale(1.33)"/><use href="#ridge" transform="scale(1.43)"/><use href="#ridge" transform="scale(1.53)"/><use href="#ridge" transform="scale(1.63)"/><use href="#ridge" transform="scale(1.73)"/><use href="#ridge" transform="scale(1.83)"/><use href="#ridge" transform="scale(1.93)"/><use href="#ridge" transform="scale(2.03)"/><use href="#ridge" transform="scale(2.13)"/><use href="#ridge" transform="scale(2.23)"/><use href="#ridge" transform="scale(2.33)"/><use href="#ridge" transform="scale(2.43)"/><use href="#ridge" transform="scale(2.53)"/>
-            </g>
-          </svg>
-          <div class="race-inner">
-            <div class="race-kicker"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg>Goal event</div>
-            <h2 id="race-name"></h2>
-            <p class="race-place" id="race-place"></p>
-            <div class="race-facts"><span><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><span id="race-date"></span></span><span><svg class="icon" aria-hidden="true"><use href="#i-target"/></svg><span id="race-target">Event day</span></span></div>
-            <div class="race-countdown"><span id="goal-days"></span> days to go</div>
-          </div>
-        </section>
-        <section id="week-summary" class="rail-card" aria-label="Week summary"></section>
         <section id="smart-training" class="rail-card" aria-labelledby="smart-heading">
           <div class="rail-heading"><h2 id="smart-heading">Smart training</h2><button id="smart-open" type="button" class="icon-button" aria-label="Smart training settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
           <p id="smart-summary"></p>
@@ -222,41 +208,42 @@
             <dt>Intervals.icu · sends workouts out</dt>
             <dd>Generate a key under <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu → Settings → Developer Settings</a> and save it under <strong>Account → Intervals.icu</strong>. In Intervals.icu, connect Zwift and enable <strong>Upload planned workouts</strong> for Virtual Ride. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>.</dd>
           </dl>
+        <p><strong>Refresh from Garmin</strong> on Home or Calendar checks recent rides and health readings, including cycling VO₂ max. <strong>Push workouts to Zwift</strong> sends the saved upcoming workouts to Intervals.icu immediately. Link Zwift in Intervals.icu to receive them in game. Garmin and Zwift can each take time to update their own data.</p>
           <p>Both connections are optional for planning. You can also open a structured session and download its <strong>.zwo</strong> file for Zwift. Sync runs periodically. Records are saved to the private account database. The owner manages both keys through GitHub Actions secrets.</p>
         </section>
       </div>
       <section class="sl-box help-card" aria-labelledby="help-planning">
         <h2 id="help-planning">How workout planning works</h2>
         <div class="help-grid">
-          <article>
-            <h3>Can I build a plan with no imported rides?</h3>
+          <details class="help-topic">
+            <summary>Can I build a plan with no imported rides?</summary>
             <p>Yes. Open <strong>Calendar → Smart training → Build a plan</strong>. Choose your goal, start date, event name and date, estimated event duration, riding days, weekly hours and training approach. You can start with an empty activity log and leave FTP, Garmin and Zwift unset.</p>
             <p>A fresh account suggests <strong>6 hours per week</strong> and a <strong>Balanced</strong> approach. Set the hours to what you can ride. With fewer than four distinct cycling days in the previous 28 days, the builder uses your time budget. Once it has four, it also uses your average weekly riding time over those four weeks to set the starting volume for a new plan.</p>
-          </article>
-          <article>
-            <h3>How does it choose my workouts?</h3>
+          </details>
+          <details class="help-topic">
+            <summary>How does it choose my workouts?</summary>
             <p>The builder works back from your event date. It favors a weekend long ride, places intervals on another available day when there is enough space, and leaves the other days for endurance or rest. The time until your event determines which phases fit. Recovery and taper weeks reduce the workload.</p>
             <p>For example, start a 12-week gravel plan on a Monday with four hours available and the Balanced approach. Choose Tuesday, Thursday and Saturday. On an empty calendar, the first week gives you 50 minutes of tempo on Tuesday, 50 minutes of endurance on Thursday and a 95-minute long ride on Saturday. That uses 3 hours 15 minutes of the available four.</p>
-          </article>
-          <article>
-            <h3>What goes on my calendar?</h3>
+          </details>
+          <details class="help-topic">
+            <summary>What goes on my calendar?</summary>
             <p>Select <strong>Preview plan</strong> to see each week’s phase, time and estimated Training Stress Score (TSS). Select a week to review its sessions. The preview shows how many existing entries the plan would replace. Fixed events, pinned workouts and dates with recorded activities are protected. Choose <strong>Apply to calendar</strong> to save the plan.</p>
-          </article>
-          <article>
-            <h3>What changes as I ride?</h3>
+          </details>
+          <details class="help-topic">
+            <summary>What changes as I ride?</summary>
             <p>Smart training compares recent load over 7 days with longer-term load over 42 days and checks the spacing of hard efforts. When a recording matches a planned ride, its actual duration and load replace that ride’s estimate. Switchback uses recorded TSS when available and estimates missing load from cycling power and FTP, or from sport and duration.</p>
             <p>With fatigue detection and automatic swaps enabled, the planner can shorten a session, make it easier or schedule rest. Sleep, resting heart rate and overnight HRV can also influence today’s workout once there are enough readings for a personal baseline. Open an <strong>Adapted</strong> session to see what changed and why.</p>
-          </article>
+          </details>
         </div>
       </section>
       <section class="sl-box help-card" aria-labelledby="help-tabs">
         <h2 id="help-tabs">What each tab does</h2>
         <dl class="help-tabs">
-          <dt>Home</dt><dd>Start with today’s sessions, readiness and your last seven days on the bike. At a glance shows your latest measurements and when they were recorded. Open a workout, recent activity or goal event for details.</dd>
-          <dt>Calendar</dt><dd>Each week ends with a Training Stress Score (TSS) summary. <strong>TSS so far</strong> totals recorded activities, including unplanned rides. Switchback estimates missing stress scores. <strong>TSS goal</strong> adds the week’s scheduled prescriptions, including workouts you later matched or replaced. Moving or adapting a workout updates the goal. Select a week’s date range in Month to open Week. Open a session for details, move it to preview changes, or use Smart training to adjust how the plan responds to load and recovery.</dd>
+          <dt>Home</dt><dd>Start with today’s sessions, readiness and your last seven days on the bike. Select a card under Rider metrics to open the underlying measurement. Training overview shows Switchback’s estimated training status and today’s guidance. Open a workout, recent activity or goal event for details.</dd>
+          <dt>Calendar</dt><dd>Week opens with your recorded time, planned time and Training Stress Score (TSS). Open <strong>Week details</strong> for distance, climbing, energy, power zone time when available, and your load balance through week end or today, whichever comes first. The TSS goal includes matched and replaced prescriptions. Recordings count once toward progress, including unplanned rides. In Month, select a week’s date range to open its details.</dd>
           <dt>Activity log</dt><dd>Filter completed activities by sport and period. Open a ride to review its available duration, distance, power, calories, and training stress.</dd>
-          <dt>Power Rankings</dt><dd>Compare your best timed efforts across durations, switch between watts and W/kg, and see the rider type suggested by your own power curve. W/kg uses a recent recorded weight.</dd>
-          <dt>Training Readiness</dt><dd>Review recent load, sleep, HRV, and resting heart rate against your usual readings, then see the next seven days of training.</dd>
+          <dt>Power Rankings</dt><dd>Compare your best timed efforts across durations, switch between watts and W/kg, and see the rider type suggested by your own power curve. W/kg uses a recent recorded weight. Edit your working FTP here to update workout power targets.</dd>
+          <dt>Training Readiness</dt><dd>Review recent load, sleep, HRV, and resting heart rate against your usual readings, then use Fitness below today’s recovery factors to inspect daily fitness, fatigue and form.</dd>
           <dt>Health</dt><dd>Track weight and recovery trends, set personal nutrition targets, and log daily calories and protein.</dd>
           <dt>Help</dt><dd>Find setup steps and examples to try on the calendar.</dd>
         </dl>
@@ -264,23 +251,23 @@
       <section class="sl-box help-card" aria-labelledby="help-examples">
         <h2 id="help-examples">Training scenarios</h2>
         <div class="help-grid">
-          <article>
-            <h3>You rode Zwift instead of a recovery workout</h3>
-            <p>In a fresh demo session, select yesterday in <strong>Calendar</strong>. Under <strong>Smart training</strong>, choose <strong>It replaced the workout</strong>. You can also open <strong>Two-hour recovery ride</strong> and select <strong>Replace with recorded ride</strong>. If several recordings qualify, pick the correct one. This works on past dates. The planned entry disappears and the week overview uses the recording’s duration and load. Its TSS counts once toward your weekly goal.</p>
-          </article>
-          <article>
-            <h3>You did an extra ride today</h3>
+          <details class="help-topic">
+            <summary>You rode Zwift instead of a recovery workout</summary>
+            <p>In a fresh demo session, select yesterday in <strong>Calendar</strong>. Under <strong>Smart training</strong>, choose <strong>It replaced the workout</strong>. You can also open <strong>Two-hour recovery ride</strong> and select <strong>Replace with recorded ride</strong>. If several recordings qualify, pick the correct one. This works on past dates. The planned entry disappears and the week summary counts the recording’s duration and load once. The original prescription still contributes to the weekly goal.</p>
+          </details>
+          <details class="help-topic">
+            <summary>You did an extra ride today</summary>
             <p>If you still plan to do today’s scheduled workout, select <strong>Still riding this workout</strong> in Smart training. Switchback keeps the workout on the calendar.</p>
-          </article>
-          <article>
-            <h3>You have a club ride on the schedule</h3>
+          </details>
+          <details class="help-topic">
+            <summary>You have a club ride on the schedule</summary>
             <p>Use <strong>Add planned ride</strong> with its Eastern start time, duration, and expected effort. One unambiguous recording within 20 minutes of the start and close to the planned duration replaces the estimate automatically. The demo’s club ride from two days ago shows a match. Open an upcoming planned ride to edit or remove it.</p>
-          </article>
-          <article>
-            <h3>You need to move an interval day</h3>
+          </details>
+          <details class="help-topic">
+            <summary>You need to move an interval day</summary>
             <p>Drag the workout or choose <strong>Move to a different day</strong> in its details. If you stack two rides on Wednesday and move tempo intervals to Thursday, Smart training counts both Wednesday rides. With fatigue detection and automatic swaps on, it can shorten Thursday’s intervals, switch them to easy riding or leave them as planned if the load allows. The move preview shows any changes before you apply them.</p>
             <p>Select <strong>Keep this workout at its current prescription</strong> to pin its duration and intensity. For a workout you moved earlier that shows <strong>Pinned</strong>, open it and select <strong>Allow automatic changes</strong> to recalculate it on its current date.</p>
-          </article>
+          </details>
         </div>
       </section>
     </div>

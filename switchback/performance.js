@@ -56,6 +56,47 @@
     }
     return records;
   }
+  // Daily recorded stress, including rest days. Apply older history before the
+  // visible range so changing the chart window never resets the baseline.
+  function fitnessHistory(activities, from, through, ftp, adaptive) {
+    const daily = new Map();
+    for (const activity of activities) {
+      const date = adaptive.recordedRideStart(activity)?.date || activity.date;
+      if (!Number.isFinite(stamp(date)) || date > through) continue;
+      if (!positive(activity.minutes) && !(Number.isFinite(activity.tss) && activity.tss >= 0)) continue;
+      daily.set(date, (daily.get(date) || 0) + adaptive.activityLoad(activity, ftp));
+    }
+    const dates = [...daily.keys()].sort();
+    if (!dates.length || from > through) return [];
+    let fitness = 0, fatigue = 0, last;
+    function advance(date, load) {
+      const days = last ? (stamp(date) - stamp(last)) / dayMs : 1;
+      fitness = fitness * (41 / 42) ** days + load / 42;
+      fatigue = fatigue * (6 / 7) ** days + load / 7;
+      last = date;
+    }
+    for (const date of dates) {
+      if (date >= from) break;
+      advance(date, daily.get(date));
+    }
+    const days = [];
+    for (let date = dates[0] > from ? dates[0] : from; date <= through; date = offset(date, 1)) {
+      const load = daily.get(date) || 0;
+      advance(date, load);
+      days.push({date, load, fitness, fatigue, form:fitness - fatigue});
+    }
+    return days;
+  }
+
+  const formBands = [
+    {floor:25, name:"Transition", tone:"transition"},
+    {floor:5, name:"Fresh", tone:"fresh"},
+    {floor:-10, name:"Balanced", tone:"balanced"},
+    {floor:-30, name:"Building", tone:"building"},
+    {floor:-Infinity, name:"High strain", tone:"strain"}
+  ];
+  const formBand = value => formBands.find(band => value >= band.floor);
+
   const bands = [[5,3.5,"Sprint"],[60,1.7,"Surge"],[300,1.18,"Five-minute power"],
     [1200,1,"Twenty-minute power"],[3600,.91,"Hour power"],[7200,.8,"Two-hour power"]];
   function profileFor(records, perKg) {
@@ -79,5 +120,5 @@
     const type = candidates[0][1] < 110 || candidates[0][1] - candidates[1][1] < 3 ? "All-Rounder" : candidates[0][0];
     return {type,strengths};
   }
-  return {durations,profiles,periodRows,label,positive,isCycling,powerCurve,profileFor,offset,stamp,dayMs};
+  return {fitnessHistory,formBands,formBand,durations,profiles,periodRows,label,positive,isCycling,powerCurve,profileFor,offset,stamp,dayMs};
 });

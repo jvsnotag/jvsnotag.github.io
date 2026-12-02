@@ -22,7 +22,16 @@
     version: 1, workouts: hosted ? [] : P.generatePlan(), ...D.initial(), settings: { ftp: null },
     nutrition: { days: {} }, seeded: false
   };
-  let view = "home";
+  const sectionTabs = new Map([
+    ["health-restingHR","health"], ["health-hrv","health"], ["health-sleepMinutes","health"],
+    ["power-ftp","power"], ["power-vo2","power"], ["readiness-load","readiness"],
+    ["readiness-status","readiness"], ["activity-list","activities"]
+  ]);
+  const addressSection = () => (location.hash || "").slice(1);
+  let pendingSection=sectionTabs.has(addressSection()) ? addressSection() : "";
+  let view = sectionTabs.get(pendingSection) || "home";
+  let manualAction="", manualMessage="";
+  let sessionGeneration=0;
   let period = "week";
   let selected = today;
   let undoMove = null;
@@ -146,25 +155,6 @@
   }
   function notice(text) { return '<p class="notice" role="status">'+escape(text)+'</p>'; }
   function sum(rows,get) { return rows.reduce((total,row) => total+(Number(get(row))||0),0); }
-  function ofWeek(matches, recordedStarts) {
-    const a = monday(selected), b=P.addDays(a,6);
-    const activities = new Map(recordsForView().map(activity => [String(activity.id),activity]));
-    const counted = new Set(Array.from(matches.values(), activity => String(activity.id)));
-    function actualWorkout(workout, activity) {
-      return {...workout, date:recordedStarts.get(activity.id)?.date ||
-        window.RideAdaptive.recordedRideStart(activity)?.date || activity.date,
-        minutes:activity.minutes, tss:window.RideAdaptive.activityLoad(activity,state.settings.ftp)};
-    }
-    return state.workouts.flatMap(w => {
-      if (!replaced(w)) return matches.has(w.id) ? [actualWorkout(w, matches.get(w.id))] : [w];
-      return w.followUp.activityIds.flatMap(id => {
-        const actual=activities.get(id);
-        if (!actual || counted.has(id)) return [];
-        counted.add(id);
-        return [actualWorkout(w,actual)];
-      });
-    }).filter(w=>w.date>=a && w.date<=b);
-  }
   function byDate(list, dateOf = row => row.date) {
     const map = new Map();
     for (const item of list) {
@@ -215,33 +205,22 @@
     return [...current, ...missing].sort((a, b) => a.date.localeCompare(b.date));
   }
 
+  function refreshRecords() {
+    const base=mergeHistoricalActivities(state.activities,historicalActivities);
+    if (!riderReports.rides?.length) {visibleActivities=base;return;}
+    const ids=new Set(base.map(a=>a.id));
+    visibleActivities=D.merge({activities:base},{activities:riderReports.rides}).activities.map(row=>{
+      // Display records keep the board ID used for matching and opening a workout.
+      const id=row.aliases?.find(alias=>ids.has(alias));
+      return !ids.has(row.id) && id ? {...row,id,aliases:[row.id,...row.aliases.filter(a=>a!==id)]} : row;
+    });
+  }
+
   function recordsForView() {
     return officialSite ? visibleActivities : state.activities;
   }
 
 
-  function miniChart(nums) {
-    const max = Math.max(1,...nums);
-    if (!nums.some(v=>v>0)) return "";
-    return '<span class="metric-chart metric-visual" aria-hidden="true">'+nums.map(n=>'<i style="height:'+Math.max(5,Math.round(n/max*100))+'%"></i>').join("")+'</span>';
-  }
-  function metric(iconName,label,value,foot,chart="",action="") {
-    const top = '<div class="metric-top"><span class="metric-icon">'+icon(iconName)+'</span><span class="metric-label">'+label+'</span></div>';
-    return '<article class="metric">'+top+'<div class="metric-value">'+value+'</div><div class="metric-foot">'+foot+'</div>'+chart+(action?'<button class="metric-edit" type="button" data-action="'+action+'" aria-label="Edit working FTP" title="Edit working FTP">'+icon("settings")+'</button>':'')+'</article>';
-  }
-  function showStats(week) {
-    const days=Array.from({length:7},(_,i)=>P.addDays(monday(selected),i));
-    const minutes=sum(week,w=>w.minutes), load=sum(week,P.stress);
-    const weights=state.wellness.filter(w=>known(w.weightKg)&&w.date<=today).sort((a,b)=>b.date.localeCompare(a.date));
-    const weight=weights[0];
-    const hours=Math.floor(minutes/60), mins=Math.round(minutes%60);
-    const volume=hours+'<small> h</small> '+mins+'<small> min</small>';
-    $("#stats").innerHTML =
-      metric("clock","Scheduled volume",volume,short(days[0])+' – '+short(days[6]),miniChart(days.map(d=>sum(week.filter(w=>w.date===d),w=>w.minutes))))+
-      metric("zap","Training load",number(load)+'<small> TSS</small>',"Scheduled and matched rides",miniChart(days.map(d=>sum(week.filter(w=>w.date===d),P.stress))))+
-      metric("activity","Working FTP",state.settings.ftp>0?number(state.settings.ftp)+'<small> W</small>':'-',state.settings.ftp>0?"Used for power targets":canEdit()?"Set your power target":"No FTP recorded","",canEdit()?"ftp":"")+
-      metric("scale","Latest weight",weight?number(weight.weightKg*2.20462262,1)+'<small> lb</small>':'-',weight?'Measured '+short(weight.date):'No weigh-in recorded');
-  }
   // Schematic pacing cues identify the session type. Numeric targets are shown in details.
   const shapes={endurance:[2,3,4,4,4,4,4,4,4,4,3,2],threshold:[2,3,7,7,3,7,7,3,7,7,3,2],tempo:[2,3,5,5,5,3,5,5,5,5,3,2],vo2:[2,3,8,3,8,3,8,3,8,3,8,2],recovery:[2,2,3,3,3,3,3,3,3,2,2,2],strength:[3,5,3,6,3,6,3,6],race:[2,4,6,5,7,6,8,6,8,7]};
   function profile(type) {
@@ -274,6 +253,16 @@
       '<span class="week-metric"><span>'+escape(label)+'</span><strong>'+escape(value)+'</strong></span>'
     ).join("")+'</span>';
   }
+  function difficulty(w) {
+    if (w.type==="rest" || !w.minutes) return "Rest";
+    const intensity=w.ifactor || (w.tss>0 && Math.sqrt(w.tss/(w.minutes/60*100)));
+    if (!intensity) return "Unrated";
+    const stress=w.tss ?? w.minutes/60*100*intensity**2;
+    if (intensity>=1.05 || stress>=250) return "Maximal";
+    if (intensity>=.95 || stress>=150) return "Very hard";
+    if (intensity>=.82 || stress>=95) return "Hard";
+    return intensity>=.68 || stress>=55 ? "Moderate" : "Easy";
+  }
   function planCard(w, detailed) {
     const movable=canMove(w), t=typeNames[w.type]?w.type:"endurance";
     const label=(w.plannedRide ? timeLabel(w.plannedRide.startTime)+" · " : "") + (w.title || typeNames[t]), recorded=replaced(w)?"Replaced by recorded ride":w.done?"Completed":"Planned";
@@ -289,7 +278,7 @@
       const note = [w.notes,w.adaptive?.reason].filter(Boolean).join(" ");
       return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+
         '" data-type="'+t+'" draggable="'+movable+'"><span class="week-workout-heading"><span class="workout-title">'+
-        escape(label)+'</span><span class="workout-meta">'+escape([recorded,typeNames[t],status].filter(Boolean).join(" · "))+
+        escape(label)+'</span><span class="workout-meta">'+escape([recorded,typeNames[t],t!=="rest"?difficulty(w):"",status].filter(Boolean).join(" · "))+
         '</span></span>'+metrics+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
     }
     const meta=t==="rest"?"":duration(w.minutes)+' · '+number(P.stress(w))+' TSS';
@@ -314,9 +303,46 @@
     const label = planned ? timeLabel(startTime) + " · " + planned.title : a.title;
     return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+duration(a.minutes)+(known(a.tss)?' · '+number(a.tss)+' TSS':'')+'</span></button>';
   }
-  function weekTssFooter(start, end, totals, detailed) {
+  function weekSummary(records,plans,totals,history) {
+    const minutes=sum(records,r=>r.minutes), target=sum(plans,w=>w.minutes);
+    const range=duration(minutes)+(target>0?" of "+duration(target):"");
+    const percent=target>0?number(100*minutes/target)+"% of planned time":totals.hasPlan?"Rest scheduled":"No time target";
+    const stressNote=totals.hasPlan?number(totals.goal)+" TSS goal":"No stress target";
+    const metric=(label,value,note="")=>'<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd>'+(note?'<small>'+escape(note)+'</small>':'')+'</div>';
+    const coverage=(label,field,scale,unit,digits=0)=>{
+      const rows=records.filter(r=>known(r[field]) && r[field]>=0);
+      return rows.length?metric(label,number(sum(rows,r=>r[field])*scale,digits)+" "+unit,rows.length<records.length?rows.length+" of "+records.length+" sessions":""):"";
+    };
+    const rides=records.filter(window.RidePerformance.isCycling);
+    const zones=Array(7).fill(0), seen=new Set();
+    let zoneRides=0;
+    for (const ride of rides) {
+      const entries=Object.entries(ride.powerZoneSeconds || {}).filter(([z,v])=>/^[1-7]$/.test(z) && known(v) && v>=0);
+      if (!entries.some(([,v])=>v>0)) continue;
+      zoneRides++;
+      for (const [z,seconds] of entries) {zones[Number(z)-1]+=seconds;seen.add(Number(z));}
+    }
+    const zoneTime=seconds=>{
+      const whole=Math.round(seconds);
+      return whole<60?whole+"s":whole<3600?Math.floor(whole/60)+"m "+whole%60+"s":duration(whole/60);
+    };
+    const breakdown=zoneRides?'<div class="week-zones"><h4>Power zone time</h4><small>'+zoneRides+' of '+rides.length+' recorded rides</small><dl>'+
+      zones.map((seconds,i)=>seen.has(i+1)?metric("Z"+(i+1),zoneTime(seconds)):"").join("")+'</dl></div>':"";
+    const latest=history.at(-1), prior=latest && history.find(d=>d.date===P.addDays(latest.date,-7));
+    const extra=coverage("Distance","km",.621371,"mi",1)+coverage("Climbing","ascent",3.28084,"ft")+coverage("Energy","kcal",1,"kcal");
+    const model=latest?'<h4>Load balance · '+escape(short(latest.date))+'</h4><dl class="week-details-grid">'+
+      metric("Fitness",number(latest.fitness,1))+metric("Fatigue",number(latest.fatigue,1))+metric("Form",number(latest.form,1))+
+      (prior?metric("7-day ramp",number(latest.fitness-prior.fitness,1),"Fitness change"):"")+'</dl>':"";
+    const details=extra || model || breakdown?'<details class="week-more"><summary>Week details</summary>'+
+      (extra?'<dl class="week-details-grid">'+extra+'</dl>':'')+model+breakdown+'</details>':"";
+    return '<section class="week-overview" aria-label="Week summary"><h3>Week summary</h3><dl class="week-primary">'+
+      metric("Training time",range,percent)+metric("TSS so far",number(totals.completed),stressNote)+
+      metric("Recorded sessions",String(records.length),rides.length+(rides.length===1?" ride":" rides"))+'</dl>'+
+      (totals.estimated?'<small class="week-estimate">Includes estimated TSS</small>':'')+details+'</section>';
+  }
+  function weekTssFooter(start, end, totals) {
     const range = escape(short(start) + " – " + short(end));
-    const heading = detailed ? '<span class="tss-range">'+range+'</span>' :
+    const heading =
       '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">'+range+' '+icon("chevron-right")+'</button>';
     const progress = totals.goal > 0 ? '<progress aria-hidden="true" max="'+totals.goal+'" value="'+Math.min(totals.completed,totals.goal)+'"></progress>' : "";
     const estimate = totals.estimated ? '<small>Includes estimated TSS</small>' : "";
@@ -333,7 +359,7 @@
     const end=detailed?P.addDays(start,6):P.addDays(monday(last),6);
     $("#calendar-title").textContent=period==="month"?fmt(selected,{month:"long",year:"numeric"}):short(start)+' – '+short(end)+', '+asDate(end).getFullYear();
     const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], plans=byDate(state.workouts),
-      acts=byDate(recordsForView(), a => recordedStarts.get(a.id)?.date || a.date);
+      acts=byDate(recordsForView(), a => recordedStarts.get(a.id)?.date || window.RideAdaptive.recordedRideStart(a)?.date || a.date);
     let html=detailed?"":days.map(d=>'<div class="weekday">'+d+'</div>').join("");
     let weekStart = start;
     let totals;
@@ -363,7 +389,13 @@
         (d===today?'<span class="day-tag">Today</span>':'')+'</div>'+
         (detailed ? '<div class="week-sessions">'+(sessions || '<span class="week-empty">No sessions</span>')+'</div>' : sessions)+'</div>';
       if (d === P.addDays(weekStart,6)) {
-        html += weekTssFooter(weekStart,d,totals,detailed);
+        if (detailed) {
+          const through = end < today ? end : today;
+          const dates = Array.from({length:7},(_,i)=>P.addDays(start,i));
+          const records = dates.filter(day=>day<=through).flatMap(day=>acts.get(day) || []);
+          const history = start<=through ? window.RidePerformance.fitnessHistory(recordsForView(),P.addDays(through,-7),through,state.settings.ftp,window.RideAdaptive) : [];
+          html = weekSummary(records,dates.flatMap(day=>plans.get(day) || []),totals,history)+html;
+        } else html += weekTssFooter(weekStart,d,totals);
         weekStart = P.addDays(d,1);
       }
     }
@@ -375,29 +407,18 @@
     const races=state.workouts.filter(w=>w.type==="race" && (!upcomingOnly || w.date>=today)).sort((a,b)=>a.date.localeCompare(b.date));
     return races.find(w=>w.date===state.settings.plan?.eventDate) || races.find(w=>w.date>=today) || races.at(-1);
   }
-  function rail(week, matches, recordedStarts) {
-    const start=monday(selected), cols=Array.from({length:7},(_,i)=>{
-      const d=P.addDays(start,i), rows=week.filter(w=>w.date===d);
-      return {d,rows,load:sum(rows,P.stress)};
-    });
-    const max=Math.max(1,...cols.map(c=>c.load));
-    const h=cols.map(c=>'<div class="chart-day" title="'+escape(weekday(c.d)+": "+number(c.load)+" planned TSS")+'"><div class="chart-track"><i class="chart-stick" data-type="'+(c.rows[0]?.type||"rest")+'" style="height:'+Math.max(2,Math.round(c.load/max*49))+'px"></i></div><small>'+fmt(c.d,{weekday:"narrow"})+'</small></div>').join("");
-    $("#week-summary").innerHTML='<div class="rail-heading"><h2>Week overview</h2>'+icon("chart")+'</div><div class="week-dates">'+weekday(start)+' – '+short(P.addDays(start,6))+'</div><div class="week-chart" aria-label="Daily planned training stress">'+h+'</div><div class="week-totals"><div><b>'+week.filter(w=>w.minutes>0).length+'</b><span>Sessions</span></div><div><b>'+duration(sum(week,w=>w.minutes))+'</b><span>Volume</span></div><div><b>'+number(sum(week,P.stress))+'</b><span>Est. TSS</span></div></div>';
+  function rail(matches, recordedStarts) {
+    const focus=$("#today-panel");
+    focus.hidden=period==="week";
+    if (focus.hidden) return;
     const plans=state.workouts.filter(w => w.date===selected && !matches.has(w.id) && !replaced(w));
     const timed=plans.filter(w=>w.plannedRide).sort((a,b)=>a.plannedRide.startTime.localeCompare(b.plannedRide.startTime))[0];
     const w=timed || plans[0];
-    const a=!timed && recordsForView().find(row=>(recordedStarts.get(row.id)?.date || row.date)===selected);
-    const focus=$("#today-panel");
+    const a=!timed && recordsForView().find(row=>(recordedStarts.get(row.id)?.date || window.RideAdaptive.recordedRideStart(row)?.date || row.date)===selected);
     const chosen=a||w;
     focus.innerHTML='<div class="rail-heading"><h2>'+(selected===today?"Today’s focus":"Selected day")+'</h2>'+icon("calendar")+'</div><div class="week-dates">'+weekday(selected)+'</div>'+(chosen?
       '<span class="focus-type" data-type="'+(a?'activity':escape(w.type))+'">'+(a?'Recorded':escape(typeNames[w.type]||w.type))+'</span><h3 class="focus-title">'+escape(chosen.title)+'</h3><div class="focus-meta">'+(timed ? escape(timeLabel(timed.plannedRide.startTime))+' ET · ' : '')+(chosen.minutes?duration(chosen.minutes):'Full rest day')+'</div><p class="focus-note">'+escape(a?'View the recorded session in your activity log.':w.notes||'Open this session to see its plan.')+'</p><button class="button focus-action" '+(a?'data-activity':'data-workout')+'="'+escape(chosen.id)+'">View '+(a?'activity':'session')+'</button>':'<p class="focus-note">No session on the calendar.</p>');
-    const race=goalEvent();
-    $("#race-name").textContent=race?.title || "Goal event";
-    $("#race-place").textContent=race?.venue || "";
-    $("#race-date").textContent=race?fmt(race.date,{month:"short",day:"numeric",year:"numeric"}):"Unscheduled";
-    $("#race-target").textContent=race?.goalTime || "";
-    $("#race-target").parentElement.hidden=!race?.goalTime;
-    $("#goal-days").textContent=race?Math.max(0,Math.round((asDate(race.date)-asDate(today))/86400000)):"–";
+
   }
   function render() {
     $("#landing").hidden = signedIn();
@@ -408,6 +429,17 @@
     $("#connect").hidden = memberSession();
     $("#connect").disabled = hosted && !boardLoaded;
     $("#devices").hidden = hosted;
+    const syncVisible=memberSession() && (view==="home" || view==="calendar");
+    const demo=accounts?.username()==="test";
+    for (const [id,action] of [["#refresh-garmin","garmin"],["#push-zwift","zwift"]]) {
+      const button=$(id);
+      button.hidden=!syncVisible;
+      button.disabled=!boardLoaded || demo || Boolean(manualAction);
+      button.setAttribute("aria-busy",String(manualAction===action));
+    }
+    $("#push-zwift").classList.toggle("primary",view==="home");
+    $("#manual-status").textContent=demo?"The test account uses sample rides. Provider sync is available on connected rider accounts.":manualMessage;
+    $("#manual-status").hidden=!syncVisible || (demo ? view!=="home" : !manualMessage);
     $("#planned-ride-open").hidden = !canEdit() || view!=="calendar";
     $("#plan-builder-open").hidden = !canEdit() || view!=="calendar";
     $("#workout-tools-open").hidden = view!=="calendar" || (hosted && !boardLoaded);
@@ -415,9 +447,9 @@
     document.querySelectorAll(".main-nav [data-nav]").forEach(b=>{const on=b.dataset.nav===view;b.classList.toggle("active",on);if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
     $("#page-title").textContent={calendar:"Training calendar",activities:"Activity log",power:"Power Rankings",home:"Home",readiness:"Training Readiness",health:"Health & nutrition",help:"Help"}[view];
     const event=goalEvent();
-    $("#page-subtitle").textContent={calendar:event?event.title+" · "+event.date.slice(0,4)+" race plan":"Your scheduled workouts.",activities:"Recorded sessions from your training history.",power:"Your power-duration curve, rider type and personal records.",home:fmt(today,{weekday:"long",month:"long",day:"numeric",year:"numeric"}),readiness:"Today’s recovery signals and the week ahead.",health:"Weight, recovery, and daily fueling.",help:"Set up Switchback and try common training workflows."}[view];
+    $("#page-subtitle").textContent={calendar:event?event.title+" · "+event.date.slice(0,4)+" race plan":"Your scheduled workouts.",activities:"Recorded sessions from your training history.",power:"Your power-duration curve, rider type and personal records.",home:fmt(today,{weekday:"long",month:"long",day:"numeric",year:"numeric"}),readiness:"Recovery today and training load over time.",health:"Weight, recovery, and daily fueling.",help:"Set up Switchback and try common training workflows."}[view];
     const waiting = hosted && !boardLoaded;
-    $("#stats").hidden=waiting || view!=="calendar"; $("#calendar-view").hidden=waiting || view!=="calendar"; $("#secondary-view").hidden=waiting || view==="calendar" || view==="help";
+    $("#calendar-view").hidden=waiting || view!=="calendar"; $("#secondary-view").hidden=waiting || view==="calendar" || view==="help";
     $("#help-view").hidden=view!=="help";
     if (waiting || view==="help") return;
     if(view==="calendar"){
@@ -426,15 +458,17 @@
         const activity=matches.get(plan.id);
         if (activity) recordedStarts.set(activity.id,{plan,...window.RideAdaptive.recordedRideStart(activity)});
       }
-      const week=ofWeek(matches,recordedStarts);
-      showStats(week);
       drawCalendar(matches,recordedStarts);
-      rail(week,matches,recordedStarts);
+      rail(matches,recordedStarts);
       window.RideSmartTraining?.render(today,selected,matches);
     }
     else if (view === "activities") window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
     else if (view === "health") window.RideLogs.render(view,$("#secondary-view"),state,api);
     else window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
+    if (pendingSection) {
+      const target=document.getElementById(pendingSection);
+      if (target) {target.focus();pendingSection="";}
+    }
   }
   function activityDetails(id) {
     const a=recordsForView().find(x=>String(x.id)===id) || riderReports.rides?.find(x=>String(x.id)===id);if(!a)return;
@@ -704,11 +738,45 @@
   }
   document.addEventListener("visibilitychange",checkTrainingDate);
   window.setInterval(checkTrainingDate,60000);
+  async function syncProvider(action) {
+    if (manualAction || !boardLoaded || !memberSession() || accounts.username()==="test") return;
+    if (board?.status?.().dirty) {
+      manualMessage="Your calendar has unsaved changes. Wait for it to finish saving, then try again.";
+      render();
+      return;
+    }
+    const generation=sessionGeneration;
+    manualAction=action;
+    manualMessage=action==="garmin"?"Checking Garmin for rides and measurements…":"Sending saved workouts to Intervals.icu…";
+    render();
+    try {
+      const result=await accounts.manual(action);
+      if (generation!==sessionGeneration) return;
+      if (action==="garmin") {
+        manualMessage=result.message+(result.adapted?" Updated "+result.adapted+" workout prescriptions.":"");
+        await board.refresh();
+      } else {
+        const n=result.scheduled;
+        manualMessage=n+" upcoming "+(n===1?"workout":"workouts")+" confirmed in Intervals.icu. "+(result.upserts||result.removals?result.upserts+" added or updated, "+result.removals+" removed.":"The calendar was already up to date.")+" Zwift receives workouts through your Intervals.icu connection.";
+      }
+    } catch(error) {
+      if (generation===sessionGeneration) manualMessage=error.message;
+    } finally {
+      if (generation===sessionGeneration) {manualAction="";render();}
+    }
+  }
   function advance(amount) {
     if(period==="week") selected=P.addDays(selected,7*amount);
     else{const d=asDate(selected), max=new Date(d.getFullYear(),d.getMonth()+amount+1,0).getDate();selected=localKey(new Date(d.getFullYear(),d.getMonth()+amount,Math.min(max,d.getDate())));}
     render();
   }
+  window.addEventListener("hashchange",()=>{
+    const section=addressSection();
+    if (section && !sectionTabs.has(section)) return;
+    pendingSection=section;
+    view=sectionTabs.get(section) || window.history.state?.switchbackView || "home";
+    render();
+  });
   document.addEventListener("click",e=>{
     const b=e.target.closest("button,[data-nav]"); if(!b)return;
     if(b.hasAttribute("data-close")){close();return;}
@@ -721,7 +789,21 @@
     if (b.id==="landing-signout") {accounts?.logout().catch(()=>{});return;}
     if (!signedIn()) return;
     if (b.hasAttribute("data-home-today")) {selected=today; period="week";}
-    if(b.dataset.nav){view=b.dataset.nav;render();return;}
+    if(b.dataset.manual){syncProvider(b.dataset.manual);return;}
+    if(b.dataset.nav){
+      if (b.dataset.section && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
+      if (b.dataset.section) e.preventDefault();
+      pendingSection=b.dataset.section || "";
+      view=b.dataset.nav;
+      const hash=pendingSection?"#"+pendingSection:"";
+      if (hash!==location.hash) {
+        window.history.pushState({switchbackView:view},"",location.pathname+location.search+hash);
+      } else {
+        window.history.replaceState({switchbackView:view},"");
+      }
+      render();
+      return;
+    }
     if (b.dataset.openWeek) {
       if (monday(selected) !== b.dataset.openWeek) selected = b.dataset.openWeek;
       period="week";
@@ -817,7 +899,7 @@
   function applyPublicData(doc) {
     if (!signedIn()) return;
     Object.assign(state,window.RidePublicBoard.toState(doc));
-    visibleActivities = mergeHistoricalActivities(state.activities, historicalActivities);
+    refreshRecords();
     boardLoaded = true;
     undoMove = null;
     render();
@@ -826,6 +908,7 @@
 
 
   function lockWorkspace() {
+    sessionGeneration++; manualAction="";manualMessage=""; $("#manual-status").textContent="";
     locked=true;
     $("#app-shell").hidden=true;
     $("#landing").hidden=false;
@@ -838,8 +921,8 @@
     visibleActivities=state.activities;
     savedWorkouts=state.workouts; savedActivities=state.activities; savedWellness=state.wellness;
     undoMove=null; boardLoaded=false; boardWritable=false; dragId="";
-    for (const selector of ["#stats","#calendar-grid","#today-panel","#week-summary","#secondary-view","#dialog-content",
-      "#race-name","#race-place","#race-date","#race-target","#goal-days","#smart-summary","#smart-review","#page-subtitle","#public-board-status"]) {
+    for (const selector of ["#calendar-grid","#today-panel","#secondary-view","#dialog-content",
+      "#smart-summary","#smart-review","#page-subtitle","#public-board-status"]) {
       $(selector).textContent="";
     }
   }
@@ -875,12 +958,12 @@
             boardWritable = writable !== false;
             if (accounts.username() === "notag" && history?.version === 1 && Array.isArray(history.activities)) {
               historicalActivities = history.activities;
-              visibleActivities = mergeHistoricalActivities(state.activities, historicalActivities);
             }
             if (reportsRevision !== revision) {
               reportsRevision = revision;
               riderReports = reports || {};
-              if (boardLoaded && ["power","home","readiness","health"].includes(view)) render();
+              refreshRecords();
+              if (boardLoaded && view!=="help") render();
             }
             return {value:document ?? window.RidePublicBoard.fromState({
               workouts:[],activities:[],wellness:[],settings:{ftp:null},nutrition:{days:{}}
