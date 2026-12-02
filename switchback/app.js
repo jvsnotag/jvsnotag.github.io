@@ -35,7 +35,9 @@
   let boardLoaded = false, editorActive = false, locked = false;
   const memberSession = () => accounts?.hasSession() === true;
   const signedIn = () => !locked && (!hosted || editorActive || Boolean(accounts?.username()));
-  const canEdit = () => signedIn() && (!hosted || (officialSite && !memberSession() && boardLoaded && editor?.canEdit() === true));
+  const memberCanEdit = () => !!accounts?.username() && !accounts.readOnlyOwner();
+  const canEdit = () => signedIn() && (!hosted || (officialSite && boardLoaded &&
+    (memberCanEdit() || (!memberSession() && editor?.canEdit() === true))));
   const typeNames = { endurance: "Endurance", threshold: "Threshold", vo2: "VO₂ max", tempo: "Tempo",
     recovery: "Recovery", rest: "Rest", race: "Race", strength: "Strength", activity: "Recorded" };
 
@@ -537,7 +539,7 @@
       window.RideConnect.refreshView?.();
     }
     const editable = canEdit();
-    const mode = memberSession() ? (accounts.username() || "Rider") + " · Private, read only" : "notag · Private";
+    const mode = memberSession() ? (accounts.username() || "Rider") + (accounts.readOnlyOwner() ? " · Private, read only" : " · Private") : "notag · Private";
     $("#public-board-status").textContent = mode + " · " + status.message;
     $("#public-retry").hidden = !["pending","missing","error"].includes(status.state);
     $("#public-use-cloud").hidden = !editable || status.state !== "conflict";
@@ -554,7 +556,7 @@
   }
 
   function applyPublicData(doc) {
-    if (!signedIn() || !editorActive || memberSession()) return;
+    if (!signedIn() || (!editorActive && !memberCanEdit())) return;
     Object.assign(state,window.RidePublicBoard.toState(doc));
     visibleActivities = mergeHistoricalActivities(state.activities, historicalActivities);
     boardLoaded = true;
@@ -615,6 +617,7 @@
 
   function openMemberBoard() {
     let loading = false;
+    let editable;
     async function refresh() {
       if (loading || locked || document.hidden) return;
       loading = true;
@@ -622,6 +625,27 @@
         if (!accounts.username()) {
           await accounts.restore();
           initializeTools();
+        }
+        if (memberCanEdit()) {
+          if (editable) return editable.refresh();
+          const transport = {
+            canEdit:()=>signedIn() && memberCanEdit(),
+            async read() {
+              const {board,revision} = await accounts.readEditableBoard();
+              if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid calendar revision.");
+              return {value:board ?? window.RidePublicBoard.fromState({
+                workouts:[],activities:[],wellness:[],settings:{ftp:null},nutrition:{days:{}}
+              }), sha:revision};
+            },
+            async write(revision,doc) {
+              const saved = await accounts.writeBoard(revision,doc);
+              if (!Number.isSafeInteger(saved.revision) || saved.revision <= revision) throw new Error("Calendar save was not confirmed.");
+              return saved.revision;
+            }
+          };
+          editable = window.RidePublicBoard.create({editor:transport,onData:applyPublicData,onStatus:showBoardStatus});
+          board = editable;
+          return editable.init();
         }
         const result = await accounts.readBoard();
         if (!signedIn()) return;

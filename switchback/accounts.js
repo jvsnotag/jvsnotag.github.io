@@ -39,7 +39,8 @@
       }
       if (res.status === 401 || res.status === 403) throw new Error("Sign-in or access was denied.");
       if (res.status === 429) throw new Error("Too many attempts. Try again later.");
-      if (!res.ok) throw new Error(res.status === 400 ? "Check your entries and try again." : "The account service could not complete the request. Try again.");
+      if (!res.ok) throw Object.assign(new Error(res.status === 400 ? "Check your entries and try again." :
+        "The account service could not complete the request. Try again."),{status:res.status});
       if (res.status === 204) return null;
       try { return await res.json(); }
       catch { throw new Error("The account service returned an unreadable response. Try again."); }
@@ -193,7 +194,9 @@
       };
     }
     return {restore, logout, openLogin, openMember, hasSession:()=>Boolean(token), username:()=>username,
-      readOnlyOwner:()=>readOnlyOwner, readBoard:()=>request("board")};
+      readOnlyOwner:()=>readOnlyOwner, readBoard:()=>request("board"),
+      readEditableBoard:()=>request("editable-board"),
+      writeBoard:(revision,board)=>request("editable-board",{method:"PUT",body:{revision,board}})};
   }
   root.SwitchbackAccounts = {create};
 })(window);
