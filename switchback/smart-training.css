@@ -1,0 +1,16 @@
+#smart-training .rail-heading .icon-button { width: 2rem; height: 2rem; }
+#smart-summary, #smart-review p, #smart-access-note { color: var(--muted); font-size: .9rem; line-height: 1.45; margin: .6rem 0; }
+.smart-tools { display: flex; gap: .5rem; flex-wrap: wrap; }
+#smart-load-signal { border-inline-start: 3px solid #ab7e20; padding-inline-start: .65rem; margin: .75rem 0; font-size: .9rem; line-height: 1.45; }
+#smart-training .button { margin: .25rem 0; }
+#smart-review { border-block: 1px solid var(--line); padding-block: .4rem; margin-block: .7rem; }
+#smart-review .button { margin-right: .35rem; }
+#smart-dialog { width: min(29rem, 93vw); max-height: 90vh; overflow: auto; }
+#smart-fields { padding: 0; margin: 0; border: 0; }
+.smart-zones { margin: .5rem 0; font-size: .9rem; }
+.smart-zones summary { cursor: pointer; }
+#smart-zone-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(10rem,1fr)); gap: .5rem .75rem; margin-top: .6rem; }
+.smart-option { display: flex; align-items: flex-start; gap: .75rem; border-bottom: 1px solid var(--line); padding: .75rem 0; cursor: pointer; }
+.smart-option input { flex: 0 0 auto; margin: .22rem 0 0; accent-color: #245943; }
+.smart-option strong,.smart-option small { display: block; }
+.smart-option small { margin-top: .2rem; color: var(--muted); font-size: .89rem; line-height: 1.4; }

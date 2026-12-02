@@ -1,0 +1,15 @@
+.builder-days { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0 .5rem; padding: 0; border: 0; }
+.builder-days legend { margin: 0 0 .4rem; padding: 0; color: var(--muted); font-size: .875rem; font-weight: 600; }
+.builder-days label { display: inline-flex; align-items: center; gap: .3rem; padding: .4rem .5rem; border: 1px solid var(--line); border-radius: .4rem; cursor: pointer; font-size: .875rem; }
+.builder-days label:has(:checked) { border-color: #8aa48d; background: #f0f6eb; }
+.builder-days input { margin: 0; }
+.builder-scroll { overflow: auto; max-height: 42vh; margin: .9rem 0; border: 1px solid var(--line); border-radius: .5rem; }
+.builder-scroll table { width: 100%; border-collapse: collapse; }
+.builder-scroll thead { position: sticky; top: 0; }
+.builder-scroll th, .builder-scroll td { text-align: left; padding: .55rem .6rem; font-size: .875rem; }
+.builder-scroll tbody th { background: transparent; color: inherit; font-weight: 500; }
+.builder-week { padding: .25rem 0; color: var(--pine); background: transparent; border: 0; text-align: left; text-decoration: underline; text-underline-offset: .15em; }
+.builder-sessions { list-style: none; padding: 0; margin: 0; }
+.builder-sessions li { display: grid; grid-template-columns: 2.2rem 1fr auto; align-items: baseline; gap: .4rem; padding: .3rem 0; }
+.builder-sessions span { color: var(--muted); }
+.builder-error { color: #8b3631; }

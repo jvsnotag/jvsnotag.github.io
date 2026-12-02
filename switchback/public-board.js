@@ -1,0 +1,400 @@
+/* Schema and revision-aware transport for an authenticated rider dashboard. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) {
+    module.exports = factory(root, require("./zwift.js"));
+  } else root.RidePublicBoard = factory(root, root.RideZwift);
+})(typeof window === "undefined" ? globalThis : window, function (root, zwift) {
+  "use strict";
+  const LIMIT = 8 * 1024 * 1024;
+  const metricFields = ["minutes","km","np","avgPower","kcal","activeKcal","tss"];
+  const privateText = /(?:https?:\/\/|www\.|file:\/\/|github_pat_|\bgh[pousr]_[a-z0-9]{12,}|\bGCDC_|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:Bearer|ApiKey)\s+\S{8,}|[a-z]:[\\/]|\\\\[\w.-]+\\)/i;
+  const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const bad = what => { throw new Error("The dashboard has an invalid " + what + "."); };
+  const copy = value => JSON.parse(JSON.stringify(value));
+  const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
+
+  const types = new Set(["endurance", "threshold", "vo2", "tempo", "recovery", "rest", "race", "strength"]);
+
+  const badPlan = () => new Error("The schedule contains an invalid workout.");
+
+  const approaches = new Set(["Conservative","Moderate","Balanced","Demanding","Aggressive"]);
+  const adaptiveFlags = ["extension","fatigueDetection","workoutSwap","followUp"];
+
+  function safeLabel(value, limit = 240) {
+    return typeof value === "string" && value.trim().length > 0 && value.length <= limit && !privateText.test(value);
+  }
+
+  function adaptiveSettings(raw) {
+    if (!object(raw)) bad("smart training settings");
+    const result = {};
+    if (raw.approach !== undefined) {
+      if (!approaches.has(raw.approach)) bad("training approach");
+      result.approach = raw.approach;
+    }
+    if (raw.zoneApproaches != null) {
+      if (!object(raw.zoneApproaches)) bad("approach by workout type");
+      result.zoneApproaches = {};
+      for (const [zone, approach] of Object.entries(raw.zoneApproaches)) {
+        if (!["endurance","tempo","threshold","vo2"].includes(zone) || !approaches.has(approach)) bad("approach by workout type");
+        result.zoneApproaches[zone] = approach;
+      }
+    }
+    for (const flag of adaptiveFlags) if (raw[flag] !== undefined) {
+      if (typeof raw[flag] !== "boolean") bad("smart training preference");
+      result[flag] = raw[flag];
+    }
+    return result;
+  }
+
+  function planSettings(raw) {
+    if (!object(raw) || !safeLabel(raw.eventName,80) || !["gravel","endurance","threshold"].includes(raw.goal) ||
+        !number(raw.weeklyHours) || raw.weeklyHours < 1 || raw.weeklyHours > 25 ||
+        !Array.isArray(raw.weekdays) || !raw.weekdays.length || raw.weekdays.length > 7 ||
+        raw.weekdays.some(d => !Number.isInteger(d) || d < 0 || d > 6) ||
+        new Set(raw.weekdays).size !== raw.weekdays.length) bad("training plan settings");
+    const startDate = date(raw.startDate), eventDate = date(raw.eventDate);
+    if (startDate > eventDate) bad("training plan dates");
+    return {startDate,eventDate,goal:raw.goal,eventName:raw.eventName,weekdays:[...raw.weekdays].sort((a,b)=>a-b),weeklyHours:raw.weeklyHours};
+  }
+
+  function adaptation(raw) {
+    if (!object(raw) || !safeLabel(raw.reason,600) || !["reduce","easy","rest","extend"].includes(raw.level)) throw badPlan();
+    const base = raw.base;
+    if (!object(base) || !types.has(base.type) || !safeLabel(base.title) || !number(base.minutes)) throw badPlan();
+    const baseline = {type:base.type,title:base.title,minutes:base.minutes};
+    for (const key of ["ifactor","tss"]) if (base[key] != null) {
+      if (!number(base[key])) throw badPlan();
+      baseline[key] = base[key];
+    }
+    if (base.notes != null) {
+      if (typeof base.notes !== "string" || base.notes.length > 4000 || privateText.test(base.notes)) throw badPlan();
+      baseline.notes = base.notes;
+    }
+    return {base:baseline,reason:raw.reason,level:raw.level};
+  }
+
+  function followUp(raw) {
+    if (!object(raw) || !["replace","keep"].includes(raw.choice) || !Array.isArray(raw.activityIds) ||
+        !raw.activityIds.length || raw.activityIds.length > 100 || raw.activityIds.some(id => !safeLabel(id))) throw badPlan();
+    return {choice:raw.choice,activityIds:[...new Set(raw.activityIds)].sort()};
+  }
+
+  function projectWorkouts(workouts) {
+    if (!Array.isArray(workouts)) throw badPlan();
+    const ids = new Set();
+    return workouts.map(w => {
+      if (!w || typeof w.id !== "string" || !w.id || ids.has(w.id) ||
+          typeof w.title !== "string" || !w.title || !types.has(w.type) ||
+          typeof w.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(w.date) || !number(w.minutes)) throw badPlan();
+      const date = new Date(w.date + "T00:00:00Z");
+      if (!Number.isFinite(+date) || date.toISOString().slice(0, 10) !== w.date) throw badPlan();
+      ids.add(w.id);
+      const row = {id:w.id, date:w.date, title:w.title, type:w.type, minutes:w.minutes};
+      if (w.type === "race") {
+        for (const key of ["venue", "goalTime"]) {
+          if (w[key] == null) continue;
+          if (typeof w[key] !== "string") throw badPlan();
+          row[key] = w[key];
+        }
+      }
+      for (const key of ["ifactor", "tss", "maxMinutes", "notes", "phase", "fixed", "done", "estimated", "pinned"]) {
+        if (w[key] == null) continue;
+        const valid = ["ifactor", "tss", "maxMinutes"].includes(key) ? number(w[key]) :
+          ["notes", "phase"].includes(key) ? typeof w[key] === "string" : typeof w[key] === "boolean";
+        if (!valid) throw badPlan();
+        row[key] = w[key];
+      }
+      if (w.adaptive != null) row.adaptive = adaptation(w.adaptive);
+      if (w.followUp != null) row.followUp = followUp(w.followUp);
+      return row;
+    });
+  }
+
+  const strings = ["id","title","sport","activityType","source","tssSource","startLocal","startTime"];
+  const metrics = ["minutes","km","np","avgPower","kcal","activeKcal","tss"];
+  const measures = ["weightKg","hrv","restingHR","sleepMinutes"];
+  const number = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+  const badTraining = () => { throw new Error("Training history contains an unsupported record. The shared file was left intact."); };
+
+  function string(value) {
+    if (typeof value !== "string" || !value.trim() ||
+        /github_pat_|\bgh[pousr]_[A-Za-z0-9]{16,}|\b(?:Bearer|ApiKey)\s+\S{12,}/i.test(value)) badTraining();
+    return value;
+  }
+  function date(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) badTraining();
+    const instant = new Date(value + "T00:00:00Z");
+    if (!Number.isFinite(+instant) || instant.toISOString().slice(0,10) !== value) badTraining();
+    return value;
+  }
+  function knownKeys(row, fields) {
+    if (Object.keys(row).some(key => !fields.includes(key))) badTraining();
+  }
+  function activity(row, strict) {
+    if (!object(row)) badTraining();
+    if (strict) knownKeys(row, ["date","aliases",...strings,...metrics]);
+    const result = {date:date(row.date),id:string(row.id),title:string(row.title)};
+    if (!number(row.minutes)) badTraining();
+    for (const key of strings) if (row[key] != null && row[key] !== "") result[key] = string(row[key]);
+    for (const key of metrics) {
+      const value = key === "avgPower" && !strict ? row.avgPower ?? row.avgWatts : row[key];
+      if (value == null) continue;
+      if (!number(value)) badTraining();
+      result[key] = value;
+    }
+    if (row.aliases != null) {
+      if (!Array.isArray(row.aliases)) badTraining();
+      const aliases = [...new Set(row.aliases.map(string))].filter(id => id !== row.id).sort();
+      if (aliases.length) result.aliases = aliases;
+    }
+    return result;
+  }
+  function wellness(row, strict) {
+    if (!object(row)) badTraining();
+    if (strict) knownKeys(row, ["date","weightTime",...measures]);
+    const result = {date:date(row.date)};
+    for (const key of measures) {
+      if (row[key] == null) continue;
+      if (!number(row[key])) badTraining();
+      result[key] = row[key];
+    }
+    if (row.weightTime != null) {
+      if (!Number.isFinite(Date.parse(string(row.weightTime)))) badTraining();
+      result.weightTime = row.weightTime;
+    }
+    return result;
+  }
+  function rows(input, normalize, key, strict) {
+    if (!Array.isArray(input)) badTraining();
+    const ids = new Set();
+    const result = input.map(raw => {
+      const row = normalize(raw, strict);
+      if (ids.has(row[key])) badTraining();
+      ids.add(row[key]);
+      return row;
+    });
+    return result.sort((a,b) => compare(a.date,b.date) || compare(a[key],b[key]));
+  }
+  function trainingSnapshot(source, strict = false) {
+    if (!object(source)) badTraining();
+    if (strict) {
+      knownKeys(source, ["version","activities","wellness","ftp"]);
+      if (source.version !== 1 || !Object.hasOwn(source, "ftp")) badTraining();
+    }
+    const ftp = source.ftp ?? null;
+    if (ftp !== null && !(number(ftp) && ftp > 0)) badTraining();
+    return {version:1, activities:rows(source.activities,activity,"id",strict),
+      wellness:rows(source.wellness,wellness,"date",strict), ftp};
+  }
+
+  function fields(row, keys) {
+    const result = {};
+    for (const key of keys) if (Object.hasOwn(row,key)) result[key] = row[key];
+    return result;
+  }
+  function publicText(row, required = []) {
+    for (const [key,value] of Object.entries(row)) {
+      if (typeof value !== "string" || !privateText.test(value)) continue;
+      if (required.includes(key)) bad("public " + key);
+      delete row[key];
+    }
+    return row;
+  }
+  function targets(source, keys) {
+    if (!object(source)) bad("settings object");
+    const result = publicText(fields(source, keys));
+    for (const [key,value] of Object.entries(result)) {
+      if (value === null) continue;
+      if (key === "proteinTargetG") {
+        if (typeof value !== "string" || value.length > 30) bad("protein target");
+      } else if (key === "includeActiveCalories") {
+        if (typeof value !== "boolean") bad("calorie preference");
+      } else if (typeof value !== "number" || !Number.isFinite(value) || value < 0) bad("nutrition value");
+    }
+    return result;
+  }
+  function fromState(state) {
+    if (!object(state) || !Array.isArray(state.activities) || !Array.isArray(state.wellness)) bad("training record");
+    const workouts = projectWorkouts(state.workouts).map(w => publicText(w, ["id","title"]));
+    workouts.sort((a,b) => compare(a.date,b.date) || compare(a.id,b.id));
+    const activities = state.activities.map(a => {
+      if (!object(a)) bad("activity");
+      return publicText(fields(a, ["date","id","title","sport","source","tssSource",...metricFields]), ["id","title"]);
+    });
+    const wellness = state.wellness.map(w => {
+      if (!object(w)) bad("wellness row");
+      return fields(w, ["date","weightKg","restingHR","hrv","sleepMinutes"]);
+    });
+    const settings = targets(state.settings || {}, ["weightGoalLb","proteinTargetG"]);
+    if (state.settings?.adaptive != null) settings.adaptive = adaptiveSettings(state.settings.adaptive);
+    if (state.settings?.plan != null) settings.plan = planSettings(state.settings.plan);
+    const food = state.nutrition || {};
+    const nutrition = {days:{}, ...targets(food, ["baseKcal","includeActiveCalories","weightGoalLb","proteinTargetG"])};
+    const days = food.days ?? {};
+    if (!object(days)) bad("nutrition calendar");
+    for (const date of Object.keys(days).sort()) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) bad("nutrition date");
+      const day = new Date(date + "T00:00:00Z");
+      if (!Number.isFinite(+day) || day.toISOString().slice(0,10) !== date) bad("nutrition date");
+      nutrition.days[date] = targets(days[date], ["intakeKcal","proteinG"]);
+    }
+    const training = trainingSnapshot({activities,wellness,ftp:state.settings?.ftp ?? null});
+    return {version:1, workouts, zwift:zwift.packagePlan(workouts), training, nutrition, settings};
+  }
+  function same(a,b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object" ||
+        Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b,key) && same(a[key],b[key]));
+  }
+  function stateFields(doc) {
+    return {workouts:doc.workouts,activities:doc.training.activities,wellness:doc.training.wellness,
+      settings:{...doc.settings,ftp:doc.training.ftp},nutrition:doc.nutrition};
+  }
+  function validateDocument(doc) {
+    if (!object(doc) || doc.version !== 1 || !object(doc.training) || !object(doc.settings) || !object(doc.nutrition)) bad("document");
+    trainingSnapshot(doc.training, true);
+    if (!same(doc, fromState(stateFields(doc)))) bad("field or derived workout file");
+    if (new TextEncoder().encode(JSON.stringify(doc)).length > LIMIT) bad("document size");
+    return true;
+  }
+  function toState(doc) {
+    validateDocument(doc);
+    return copy(stateFields(doc));
+  }
+  function isHosted() {
+    const location = root.location;
+    return location?.protocol === "https:" && location.hostname === "jvsnotag.github.io" &&
+      (location.pathname === "/switchback" || location.pathname.startsWith("/switchback/"));
+  }
+
+  function create({editor, onData, onStatus = () => {}}) {
+    let base = null, draft = null, conflict = null;
+    let active = false, generation = 0, chain = Promise.resolve(), refreshing = null;
+    let status = {state:"locked",message:"Sign in to open your dashboard.",loaded:false,dirty:false};
+    const owner = () => !!editor?.canEdit();
+    function show(state, message) {
+      status = {state,message,loaded:!!base,dirty:!!draft};
+      onStatus({...status});
+    }
+    function checked(value, sha = null) {
+      validateDocument(value);
+      const doc = fromState(stateFields(value));
+      return {doc,text:JSON.stringify(doc),sha};
+    }
+    function apply(record, force = false) {
+      const changed = record?.text !== base?.text;
+      base = record;
+      draft = conflict = null;
+      if (record && (force || changed)) onData(copy(record.doc));
+      show(record ? "ready" : "missing", record ? "Your dashboard is up to date." : "Your dashboard is unavailable.");
+    }
+    async function fromApi() {
+      const file = await editor.read();
+      return file ? checked(file.value,file.sha) : null;
+    }
+    function markConflict(remote, message) {
+      conflict={sha:remote?.sha ?? null, text:remote?.text ?? null, draft:draft.text};
+      show("conflict", message || "Your saved dashboard changed. Choose which version to keep.");
+      return false;
+    }
+    async function reconcile(epoch, choice) {
+      if (!owner() || epoch !== generation) return false;
+      const remote = await fromApi();
+      if (!owner() || epoch !== generation) return false;
+      if (!draft) {
+        apply(remote);
+        return !!base;
+      }
+      if (draft.text === remote?.text) { apply(remote); return true; }
+      if (choice) {
+        if (choice.sha !== (remote?.sha ?? null) || choice.draft !== draft.text || choice.text !== (remote?.text ?? null)) {
+          return markConflict(remote,"The dashboard changed again. Review the two versions before choosing.");
+        }
+        if (choice.which === "cloud") { apply(remote,true); return !!base; }
+      } else if (conflict) {
+        show("conflict","Your saved dashboard and draft differ. Choose which version to keep.");
+        return false;
+      } else if (!base || remote?.text !== base.text) return markConflict(remote);
+
+      const saving=draft;
+      show("saving","Saving changes.");
+      let sha;
+      try { sha=await editor.write(remote?.sha ?? null, copy(saving.doc)); }
+      catch (error) {
+        if (!owner() || epoch !== generation) return false;
+        if (![409,412,422].includes(error.status)) throw error;
+        const current=await fromApi();
+        if (!owner() || epoch !== generation) return false;
+        if (current?.text===draft.text) {apply(current);return true;}
+        return markConflict(current);
+      }
+      if (!owner() || epoch!==generation) return false;
+      base={...saving,sha}; conflict=null;
+      if (saving===draft) draft=null;
+      show(draft ? "pending" : "ready",draft ? "A newer edit is waiting to save." : "Changes saved.");
+      return true;
+    }
+    function queue(choice) {
+      const epoch=generation;
+      const execute=async () => {
+        if(epoch!==generation) return false;
+        try { return await reconcile(epoch,choice); }
+        catch {
+          if(epoch===generation) {
+            if(draft) show("pending","Changes are waiting in this tab. Keep it open to retry saving.");
+            else show("error","Could not load your dashboard. Refresh to try again.");
+          }
+          return false;
+        }
+      };
+      chain=chain.then(execute,execute);
+      return chain;
+    }
+    function refresh() {
+      if (!owner()) return Promise.resolve(false);
+      if (!refreshing) {
+        const request=queue();
+        refreshing=request;
+        request.finally(()=>{if(refreshing===request)refreshing=null;});
+      }
+      return refreshing;
+    }
+    function save(doc) {
+      if (!owner() || !base) return Promise.resolve(false);
+      try { draft=checked(doc); }
+      catch {
+        show("error","This change contains unsupported data and could not be saved.");
+        return Promise.resolve(false);
+      }
+      show(conflict?"conflict":"pending",conflict?"Choose which version to keep.":"Changes are waiting to save.");
+      return queue();
+    }
+    function resolve(which) {
+      if(!owner() || !conflict || !["cloud","local"].includes(which)) return Promise.resolve(false);
+      return queue({...conflict,which});
+    }
+    function discard() {
+      generation++;
+      base=draft=conflict=refreshing=null;
+      chain=Promise.resolve();
+      if (owner()) return refresh();
+      show("locked","Sign in to open your dashboard.");
+      return Promise.resolve(false);
+    }
+    function init() {
+      if(!active) {
+        active=true;
+        const visible=()=>{if(!root.document.hidden)return refresh();};
+        root.addEventListener("focus",visible);root.addEventListener("online",visible);
+        root.document.addEventListener("visibilitychange",visible);root.setInterval(visible,60000);
+        show(owner() ? "loading" : "locked", owner() ? "Loading your dashboard." : "Sign in to open your dashboard.");
+      }
+      return refresh();
+    }
+    return {init,refresh,save,resolve,discard,status:()=>({...status})};
+  }
+  return {create,isHosted,fromState,toState,validateDocument};
+});

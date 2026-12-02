@@ -1,0 +1,9 @@
+.account-provider {
+  margin: 0 0 1rem;
+  padding: .8rem 1rem 1rem;
+  border: 1px solid var(--line, #d5dfd5);
+  border-radius: .6rem;
+}
+.account-provider legend { padding: 0 .4rem; font-weight: 650; }
+.account-provider p { color: var(--muted); }
+.account-provider [data-remove] { display: flex; align-items: center; gap: .4rem; margin-top: .7rem; }

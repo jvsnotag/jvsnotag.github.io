@@ -1,0 +1,321 @@
+/* Same daily load model for calendar edits and the unattended Garmin publisher. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.RideAdaptive = factory();
+})(typeof globalThis === "undefined" ? this : globalThis, function () {
+  "use strict";
+
+  const DAY = 86400000;
+  const DOSE = ["title", "type", "minutes", "ifactor", "tss", "notes"];
+  const QUALITY = new Set(["threshold", "tempo", "vo2"]);
+  const BIKE = new Set([...QUALITY, "endurance", "recovery"]);
+  const ZONE_APPROACHES = new Set([...QUALITY, "endurance"]);
+  const LEVELS = ["normal", "reduce", "easy", "rest"];
+  const defaults = Object.freeze({approach:"Balanced", extension:true, fatigueDetection:true, workoutSwap:true, followUp:true});
+  const APPROACH = {conservative: 0.84, moderate: 0.92, balanced: 1, demanding: 1.08, aggressive: 1.16};
+  const STEADY = "Steady, conversational riding on a flat route or with an easy Zwift group.";
+  const RECOVERY = "Keep the pedals turning easily and skip the surges. Full rest is an option.";
+  const round = n => Math.round(n * 10) / 10;
+  const cap = (n, min, max) => Math.max(min, Math.min(max, n));
+  const positive = n => typeof n === "number" && Number.isFinite(n) && n > 0;
+  const dayNumber = date => Date.parse(date + "T00:00:00Z") / DAY;
+
+  // The fallback weights compare accumulated work. They are estimates, especially
+  // for sports without a power meter, and are never written into an actual ride.
+  function activityLoad(activity, ftp) {
+    if (Number.isFinite(activity.tss) && activity.tss >= 0) return activity.tss;
+    if (!positive(activity.minutes)) return 0;
+    const sport = String(activity.sport || "").toLowerCase();
+    const cycling = /cycl|bik/.test(sport);
+    let effort = /walk|yoga/.test(sport) ? 0.35 : /run|hiit/.test(sport) ? 0.72 : 0.55;
+    if (cycling) {
+      const power = positive(activity.np) ? activity.np : activity.avgPower;
+      effort = positive(power) && positive(ftp) ? cap(power / ftp, 0, 1.8) : 0.62;
+    }
+    return round(activity.minutes / 60 * effort ** 2 * 100);
+  }
+
+  function dose(row) {
+    const result = {};
+    for (const key of DOSE) if (row[key] != null) result[key] = row[key];
+    return result;
+  }
+
+  function planLoad(w) {
+    if (w.type === "rest") return 0;
+    if (Number.isFinite(w.tss) && w.tss >= 0) return w.tss;
+    const typical = {endurance:0.65, recovery:0.5, threshold:0.82, tempo:0.78, vo2:0.84, strength:0.55, race:0.82};
+    return round(w.minutes / 60 * (w.ifactor || typical[w.type] || 0.6) ** 2 * 100);
+  }
+
+  function median(values) {
+    values.sort((a, b) => a - b);
+    const mid = Math.floor(values.length / 2);
+    return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+  }
+
+  function wellnessFlags(rows, date) {
+    const current = rows.find(w => w.date === date);
+    if (!current) return [];
+    const end = dayNumber(date);
+    const history = rows.filter(w => {
+      const age = end - dayNumber(w.date);
+      return age >= 1 && age <= 28;
+    });
+    const flags = [];
+    for (const [key, label, low, high] of [
+      ["hrv", "HRV", 0.78, Infinity], ["sleepMinutes", "sleep", 0.72, Infinity],
+      ["restingHR", "resting HR", 0, 1.12]
+    ]) {
+      const past = history.map(w => w[key]).filter(positive);
+      if (past.length < 7 || !positive(current[key])) continue;
+      const ratio = current[key] / median(past);
+      if (ratio < low || ratio > high) flags.push(label);
+    }
+    return flags;
+  }
+
+  function estimateDay(rows, ftp) {
+    let load = 0, hard = false;
+    for (const row of rows) {
+      const stress = activityLoad(row, ftp);
+      load += stress;
+      const minutes = row.minutes;
+      // Inferred IF is meaningful only with explicit load or cycling power.
+      const measured = Number.isFinite(row.tss) || (/cycl|bik/i.test(row.sport) && positive(ftp) && (positive(row.np) || positive(row.avgPower)));
+      if (measured && minutes >= 35 && stress / (minutes / 60 * 100) >= 0.82 ** 2) hard = true;
+    }
+    return {load, hard};
+  }
+
+  function decision(history, day, approach, wellness, returning) {
+    const {acute, chronic, lastHard, priorLoad, activeDays} = history;
+    const hardLimit = cap(chronic * 2, 85, 125) * approach;
+    const previous = history.lastDay === day - 1 ? priorLoad : 0;
+    const yesterday = day - lastHard === 1 || previous >= hardLimit;
+    const hardPair = yesterday && history.hardStreak >= 2 && previous >= hardLimit * 0.8 &&
+      previous + history.twoDaysAgo >= 1.85 * hardLimit;
+    if (previous >= hardLimit * 1.8 || hardPair) {
+      return {level:"rest", reason:`The prior day carried ${Math.round(previous)} load points. Leave a full day to recover.`};
+    }
+    if (activeDays >= 8 && acute >= chronic * 1.55 * approach && acute - chronic > 19 * approach) {
+      return {level:"easy", reason:`Recent load is ${Math.round(acute)} points/day against a longer-term average of ${Math.round(chronic)}. Keep the effort easy.`};
+    }
+    if (yesterday) {
+      return {level:"easy", reason:`A demanding session falls on the previous day (${Math.round(previous)} load points). Space out the harder efforts.`};
+    }
+    if (wellness.length >= 2) {
+      return {level:"reduce", reason:`Today's ${wellness.join(" and ")} differ from your four-week baseline. Reduce the planned dose.`};
+    }
+    if (activeDays >= 8 && acute >= chronic * 1.28 * approach && acute - chronic > 11 * approach) {
+      return {level:"reduce", reason:`The recent average is ${Math.round(acute)} load points/day versus ${Math.round(chronic)} longer term. Shorten this session.`};
+    }
+    if (returning) return {level:"reduce", reason:"Your recent riding history includes a break of at least a week. Ease back into the first sessions."};
+    return {level:"normal", reason:"Recent load and workout spacing allow the planned session."};
+  }
+
+  function reducedDose(base, level) {
+    if (level === "rest") return {title:"Rest day", type:"rest", minutes:0, ifactor:0, tss:0, notes:"A day off the bike. Leave the time open for recovery."};
+    const minutes = base.minutes;
+    if (level === "easy") {
+      const quality = QUALITY.has(base.type);
+      // Preserve short, easy recovery prescriptions and the athlete's original cues.
+      if (!quality && minutes <= 60 && base.ifactor <= 0.67) return null;
+      const recovery = (base.ifactor || 0.65) <= 0.55;
+      const length = Math.min(minutes, Math.max(10, Math.round(minutes * 0.65 / 5) * 5), recovery ? 45 : 60);
+      return {title:recovery ? "Recovery spin" : "Easy endurance", type:recovery ? "recovery" : "endurance",
+        minutes:length, ifactor:Math.min(base.ifactor || 0.65, recovery ? 0.5 : 0.59), notes:recovery ? RECOVERY : STEADY};
+    }
+    if (base.type === "recovery" || minutes <= 30) return null;
+    const length = Math.min(minutes, Math.max(25, Math.round(minutes * 0.80 / 5) * 5));
+    if (QUALITY.has(base.type)) {
+      // Always produce intervals accepted by the Zwift exporter, including when
+      // the original plan describes watt targets with typographic dashes.
+      const m = /(\d+)\s*[x×]\s*(\d+)\s*min\s+(?:at|around)\s+(?:(\d+)\s*[-–]\s*(\d+)% FTP|tempo|threshold)/i.exec(base.notes || "");
+      const defaultRange = {threshold:[90, 95], tempo:[78, 84], vo2:[108, 112]}[base.type];
+      const low = m?.[3] ? Number(m[3]) : defaultRange[0];
+      const high = m?.[4] ? Number(m[4]) : defaultRange[1];
+      const reps = Math.min(5, Math.max(1, (m ? Number(m[1]) : 3) - 1));
+      const gap = 3;
+      const effort = Math.min(m ? Number(m[2]) : base.type === "vo2" ? 3 : 8,
+        Math.floor((length - 10 - (reps - 1) * gap) / reps));
+      if (effort >= 1) {
+        return {title:`Shorter ${base.type === "vo2" ? "VO2 max" : base.type} · ${reps} × ${effort} min`,
+          type:base.type, minutes:length, ifactor:Math.min(base.ifactor || 0.78, 0.77),
+          notes:`Ride ${reps} x ${effort} min at ${low}-${high}% FTP, with ${gap} min easy between efforts.`};
+      }
+    }
+    return {title:"Short endurance", type:"endurance", minutes:length,
+      ifactor:Math.min(base.ifactor || 0.65, 0.65), notes:STEADY};
+  }
+
+  function canExtend(row, base, recentRides, day, history, maxMinutes) {
+    if (base.type !== "endurance" || /recover|taper|race prep/i.test(row.phase || "") ||
+        base.minutes < 45 || base.minutes >= Math.min(180, maxMinutes) || history.lastHard >= day - 2) return false;
+    // Evidence must come from completed cycling, never another projected workout.
+    return recentRides.filter(ride => day - ride.day >= 1 && day - ride.day <= 28 &&
+      ride.minutes >= base.minutes + 10 && ride.effort >= 0.55 && ride.effort < 0.8).length >= 3;
+  }
+
+  function materialize(row, base, changed, level, reason) {
+    const next = {...row};
+    for (const field of DOSE) delete next[field];
+    delete next.adaptive;
+    Object.assign(next, changed || base);
+    if (changed) {
+      next.tss = planLoad(changed);
+      next.adaptive = {base, level, reason};
+    }
+    return next;
+  }
+
+  function matchesFollowUp(row, actuals) {
+    const follow = row.followUp;
+    if (follow?.choice !== "keep" || !Array.isArray(follow.activityIds) || actuals.length !== follow.activityIds.length) return false;
+    const ids = new Set(follow.activityIds);
+    return actuals.every(a => ids.has(a.id));
+  }
+
+  function replan(workouts, options = {}) {
+    options = {...defaults, ...options};
+    const {today, ftp, activities = [], wellness = [], pinnedIds = []} = options;
+    const start = dayNumber(today);
+    if (!Number.isInteger(start) || new Date(start * DAY).toISOString().slice(0, 10) !== today) {
+      throw new Error("Adaptive planning needs a valid local calendar date.");
+    }
+    const pinned = new Set(pinnedIds);
+    const approachKey = String(options.approach || "").toLowerCase();
+    const approach = Object.hasOwn(APPROACH, approachKey) ? APPROACH[approachKey] : 1;
+    const history = {acute:0, chronic:0, lastHard:-Infinity, hardStreak:0, priorLoad:0, twoDaysAgo:0, activeDays:0, lastDay:start - 112};
+    const dates = new Map();
+    function on(date) {
+      if (!dates.has(date)) dates.set(date, {planned:[], actuals:[]});
+      return dates.get(date);
+    }
+    on(today);
+    const recentRides = [];
+    const seen = new Set();
+    for (const a of activities) {
+      const day = dayNumber(a.date);
+      if (day < start - 112 || day > start || !Number.isInteger(day) || (a.id && seen.has(a.id))) continue;
+      if (a.id) seen.add(a.id);
+      on(a.date).actuals.push(a);
+      if (/cycl|bik/i.test(a.sport) && positive(a.minutes)) {
+        const measured = Number.isFinite(a.tss) || (positive(ftp) && (positive(a.np) || positive(a.avgPower)));
+        recentRides.push({day, minutes:a.minutes, effort:measured ? Math.sqrt(activityLoad(a, ftp) / (a.minutes / 60 * 100)) : 0});
+      }
+    }
+    const output = workouts.slice(), changes = [], days = {};
+    workouts.forEach((w, i) => {
+      if (dayNumber(w.date) >= start - 112) on(w.date).planned.push(i);
+    });
+    const flags = options.fatigueDetection === false ? [] : wellnessFlags(wellness, today);
+    const rideDays = [...new Set(recentRides.map(r => r.day))].sort((a, b) => a - b);
+    const lastRide = rideDays.at(-1);
+    // If a ride has just ended a break, continue easing in for up to two days.
+    const previousRide = rideDays.at(-2);
+    const returnFromBreak = rideDays.length >= 3 && (
+      start - lastRide >= 7 || (start - lastRide <= 2 && lastRide - previousRide >= 7));
+    const isPinned = w => w.pinned || w.fixed || w.done || pinned.has(w.id) || w.type === "race";
+    // Reserve the rest of the week's planned minutes before considering an
+    // extension. Completed dates use their real durations, including other sports.
+    const weekOf = day => day - ((day + 3) % 7 + 7) % 7;
+    const weekMinutes = new Map();
+    const hasBudget = positive(options.weeklyHours);
+    if (hasBudget) for (const [date, {actuals, planned}] of dates) {
+      const day = dayNumber(date), week = weekOf(day);
+      let minutes = actuals.reduce((sum, a) => sum + (a.minutes || 0), 0);
+      for (const i of planned) {
+        const w = workouts[i];
+        if ((day < start && !w.done) || (actuals.length && !(day >= start && !w.done && matchesFollowUp(w, actuals)))) continue;
+        minutes += (isPinned(w) || day < start ? w : w.adaptive?.base || w).minutes;
+      }
+      weekMinutes.set(week, (weekMinutes.get(week) || 0) + minutes);
+    }
+    for (const date of [...dates.keys()].sort()) {
+      const day = dayNumber(date);
+      const gap = Math.max(0, day - history.lastDay - 1);
+      history.acute *= (6 / 7) ** gap;
+      history.chronic *= (41 / 42) ** gap;
+      const {actuals, planned} = dates.get(date);
+      const currentFlags = date === today ? flags : [];
+      const returning = day >= start && day <= start + 2 && returnFromBreak;
+      const signals = options.fatigueDetection === false ? {level:"normal", reason:"Fatigue detection is turned off."} :
+        decision(history, day, approach, currentFlags, returning);
+      if (day >= start) days[date] = {...signals, acute:round(history.acute), chronic:round(history.chronic)};
+      let dayLevel = -1;
+      let {load, hard} = estimateDay(actuals, ftp);
+      const hardLimit = cap(history.chronic * 2, 85, 125) * approach;
+      const ordered = planned.slice().sort((i, j) => Number(isPinned(workouts[j])) - Number(isPinned(workouts[i])) ||
+        String(workouts[i].id).localeCompare(String(workouts[j].id)));
+      for (const i of ordered) {
+        const w = workouts[i];
+        // A recorded date contributes the actual activity once. Only an explicit
+        // follow-up for this exact set of activities adds another planned ride.
+        if (actuals.length && !(day >= start && !w.done && matchesFollowUp(w, actuals))) continue;
+        if (day < start && !w.done) continue;
+        let result = w;
+        const base = w.adaptive?.base || dose(w);
+        if (day >= start && !isPinned(w) && BIKE.has(base.type)) {
+          let level = signals.level, reason = signals.reason;
+          const zoneKey = String(options.zoneApproaches?.[base.type] || "").toLowerCase();
+          const zoneApproach = ZONE_APPROACHES.has(base.type) && Object.hasOwn(APPROACH, zoneKey) ? APPROACH[zoneKey] : approach;
+          if (options.fatigueDetection !== false && zoneApproach !== approach) {
+            const zone = decision(history, day, zoneApproach, currentFlags, returning);
+            // A personal preference cannot cancel an overall easy/rest signal.
+            if (LEVELS.indexOf(signals.level) < 2 || LEVELS.indexOf(zone.level) > LEVELS.indexOf(signals.level)) {
+              level = zone.level;
+              reason = zone.reason;
+            }
+          }
+          const zoneLimit = hardLimit * Math.min(1, zoneApproach / approach);
+          if (options.fatigueDetection !== false && (hard || load >= zoneLimit) && LEVELS.indexOf(level) < 2) {
+            level = "easy";
+            reason = `Another session on this date already accounts for ${Math.round(load)} load points. Keep the additional ride easy.`;
+          }
+          if (LEVELS.indexOf(level) > dayLevel) {
+            days[date] = {...days[date], level, reason};
+            dayLevel = LEVELS.indexOf(level);
+          }
+          let changed = level !== "normal" && options.workoutSwap !== false ? reducedDose(base, level) : null;
+          const week = weekOf(day);
+          const weeklyHeadroom = hasBudget ? Math.max(0, Math.floor(options.weeklyHours * 60 - weekMinutes.get(week))) : Infinity;
+          const maxMinutes = Math.min(positive(options.maxMinutes) ? options.maxMinutes : Infinity,
+            positive(w.maxMinutes) ? w.maxMinutes : Infinity, base.minutes + weeklyHeadroom);
+          if (!changed && level === "normal" && options.extension === true &&
+              canExtend(w, base, recentRides, day, history, maxMinutes)) {
+            const newMinutes = Math.min(base.minutes + 10, maxMinutes);
+            level = "extend";
+            reason = "Three comparable endurance rides in the past four weeks exceeded this duration.";
+            changed = {title:"Extended endurance", type:"endurance", minutes:newMinutes, ifactor:base.ifactor || 0.65, notes:STEADY};
+          }
+          if (changed || w.adaptive) {
+            result = materialize(w, base, changed, level, reason);
+            if (DOSE.some(key => w[key] !== result[key])) {
+              changes.push({id:w.id, date:w.date, fromTitle:w.title, toTitle:result.title, fromMinutes:w.minutes,
+                toMinutes:result.minutes, reason:changed ? reason : "Recent load allows the original prescription again."});
+            }
+            output[i] = result;
+          }
+          if (hasBudget) weekMinutes.set(week, weekMinutes.get(week) + result.minutes - base.minutes);
+        }
+        const stress = planLoad(result);
+        load += stress;
+        hard ||= QUALITY.has(result.type) || result.type === "race" || (result.type === "strength" && result.minutes >= 45);
+      }
+      hard ||= load >= hardLimit || (history.lastHard === day - 1 && load >= 0.85 * hardLimit);
+      history.acute += (load - history.acute) / 7;
+      history.chronic += (load - history.chronic) / 42;
+      if (hard) {
+        history.hardStreak = history.lastHard === day - 1 ? history.hardStreak + 1 : 1;
+        history.lastHard = day;
+      }
+      if (actuals.length && load > 0) history.activeDays++;
+      history.twoDaysAgo = gap === 0 ? history.priorLoad : 0;
+      history.priorLoad = load;
+      history.lastDay = day;
+    }
+    return {workouts:output, changes, days};
+  }
+  return {replan, activityLoad, defaults};
+});

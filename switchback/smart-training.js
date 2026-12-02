@@ -1,0 +1,123 @@
+(() => {
+  "use strict";
+
+  const defaults = window.RideAdaptive.defaults;
+  const byId = id => document.getElementById(id);
+  const host = () => window.RideTrainingHost;
+  const form = byId("smart-form");
+  const dialog = byId("smart-dialog");
+  const flags = ["fatigueDetection","workoutSwap","extension","followUp"];
+  const zones = {endurance:"Endurance",tempo:"Tempo",threshold:"Threshold / sweet spot",vo2:"VO₂ max"};
+  for (const [zone, name] of Object.entries(zones)) {
+    const label = document.createElement("label");
+    label.className = "field";
+    label.textContent = name;
+    const select = form.elements.approach.cloneNode(true);
+    select.name = "zone-" + zone;
+    select.prepend(new Option("Use overall approach",""));
+    label.append(select);
+    byId("smart-zone-fields").append(label);
+  }
+  let visibleDay;
+  let openedSettings;
+  let cachedForecast;
+
+  function openSettings() {
+    if (!host()) return;
+    const state = host().getState();
+    const settings = {...defaults,...state.settings.adaptive};
+    openedSettings = JSON.stringify(state.settings.adaptive || {});
+    form.elements.approach.value = settings.approach;
+    for (const key of flags) form.elements[key].checked = settings[key];
+    for (const zone of Object.keys(zones)) form.elements["zone-" + zone].value = settings.zoneApproaches?.[zone] || "";
+    const editable = host().canEdit();
+    byId("smart-fields").disabled = !editable;
+    form.elements.workoutSwap.disabled = !settings.fatigueDetection;
+    byId("smart-save").hidden = !editable;
+    byId("smart-access-note").textContent = editable ? "" : "Sign in as editor to change preferences.";
+    dialog.showModal();
+  }
+
+  form.elements.fatigueDetection.addEventListener("change", () => {
+    form.elements.workoutSwap.disabled = !form.elements.fatigueDetection.checked;
+  });
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    if (!host()?.canEdit()) return dialog.close();
+    if (openedSettings !== JSON.stringify(host().getState().settings.adaptive || {})) {
+      dialog.close();
+      openSettings();
+      byId("smart-access-note").textContent = "Preferences changed on another device. Review the current settings.";
+      return;
+    }
+    const settings = {approach:form.elements.approach.value,zoneApproaches:{}};
+    for (const key of flags) settings[key] = form.elements[key].checked;
+    for (const zone of Object.keys(zones)) {
+      const value = form.elements["zone-" + zone].value;
+      if (value) settings.zoneApproaches[zone] = value;
+    }
+    if (host().applySettings(settings) !== false) dialog.close();
+  });
+  byId("smart-close").addEventListener("click", () => dialog.close());
+  byId("smart-open").addEventListener("click", openSettings);
+
+  function pendingReview(state, today, recordedIds) {
+    return state.workouts.find(w => {
+      if (w.date !== today || w.done || w.fixed || ["race","rest"].includes(w.type)) return false;
+      const reviewed = w.followUp?.activityIds || [];
+      return !recordedIds.every(id => reviewed.includes(id)) || reviewed.length !== recordedIds.length;
+    });
+  }
+
+  function render(today, selected = today) {
+    if (!host()) return;
+    visibleDay = today;
+    const state = host().getState();
+    const settings = {...defaults,...state.settings.adaptive};
+    const since = window.RidePlanner.addDays(today, -6);
+    const week = state.activities.filter(a => a.date >= since && a.date <= today);
+    const load = week.reduce((sum, a) => sum + window.RideAdaptive.activityLoad(a, state.settings.ftp), 0);
+    byId("smart-summary").textContent = settings.approach + " approach · " + Math.round(load) +
+      " estimated load over the last 7 days (" + week.length + (week.length === 1 ? " activity)." : " activities).");
+    const signal = byId("smart-load-signal");
+    signal.hidden = true;
+    if (selected >= today && settings.fatigueDetection) {
+      const inputs = [today,state.workouts,state.activities,state.wellness,state.settings.adaptive,state.settings.ftp,state.settings.plan];
+      if (!cachedForecast || !inputs.every((v,i) => v === cachedForecast.inputs[i])) {
+        cachedForecast = {inputs,days:host().replan(state.workouts).days};
+      }
+      const day = cachedForecast.days[selected];
+      if (day && day.level !== "normal") {
+        const labels = {reduce:"Shorter session",easy:"Easy riding",rest:"Rest recommended"};
+        const dateLabel = new Date(selected + "T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"});
+        signal.textContent = dateLabel + " · " + labels[day.level] + ". " + day.reason;
+        signal.hidden = false;
+      }
+    }
+    const panel = byId("smart-review");
+    panel.replaceChildren();
+    panel.hidden = true;
+    const recorded = week.filter(a => a.date === today);
+    if (!settings.followUp || !recorded.length || !host().canEdit()) return;
+    const ids = recorded.map(a => a.id).sort();
+    const pending = pendingReview(state, today, ids);
+    if (!pending) return;
+    panel.hidden = false;
+    const prompt = document.createElement("p");
+    prompt.textContent = "You logged " + (recorded.length === 1 ? recorded[0].title : recorded.length + " activities") +
+      " today. Did that replace “" + pending.title + "”?";
+    panel.append(prompt);
+    for (const [choice, label] of [["replace","It replaced the workout"],["keep","Still riding this workout"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button";
+      button.textContent = label;
+      button.onclick = () => {
+        if (visibleDay === today && host().canEdit()) host().setFollowUp(pending.id, choice, ids);
+      };
+      panel.append(button);
+    }
+  }
+
+  window.RideSmartTraining = {render};
+})();

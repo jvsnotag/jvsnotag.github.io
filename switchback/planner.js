@@ -1,0 +1,154 @@
+(function (root, factory) {
+  const planner = factory();
+  if (typeof module === "object" && module.exports) module.exports = planner;
+  if (root) root.RidePlanner = planner;
+})(typeof window === "undefined" ? undefined : window, function () {
+  "use strict";
+
+  const DAY = 86400000;
+  const isoPattern = /^\d{4}-\d{2}-\d{2}$/;
+
+  function isDate(value) {
+    if (typeof value !== "string" || !isoPattern.test(value)) return false;
+    const date = new Date(value + "T00:00:00Z");
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
+  }
+
+  function stamp(date) { return Date.parse(date + "T00:00:00Z"); }
+  function addDays(date, n) { return new Date(stamp(date) + n * DAY).toISOString().slice(0, 10); }
+  function daysBetween(a, b) { return Math.round((stamp(b) - stamp(a)) / DAY); }
+  function monday(date) { return addDays(date, -((new Date(stamp(date)).getUTCDay() + 6) % 7)); }
+
+  function stress(workout) {
+    if (Number.isFinite(workout.tss) && workout.tss >= 0) return workout.tss;
+    if (workout.type === "rest" || !(workout.minutes > 0) || !(workout.ifactor > 0)) return 0;
+    return Math.round(workout.minutes / 60 * workout.ifactor ** 2 * 1000) / 10;
+  }
+
+  function session(title, type, minutes, ifactor, notes) {
+    return {title, type, minutes, ifactor, notes};
+  }
+
+  const rest = () => session("Rest day", "rest", 0, 0, "A day off the bike. Leave the time open for recovery.");
+  const easy = (minutes) => session("Recovery spin", "recovery", minutes, 0.50, "Keep the pedals turning easily and skip the surges. Full rest is an option.");
+  const aerobic = (minutes, intensity = 0.65) => session("Aerobic endurance", "endurance", minutes, intensity, "Steady, conversational riding on a flat route or with an easy Zwift group.");
+
+  function proposedWeek(week) {
+    if (week === 19) {
+      return [
+        rest(), session("Race tune-up", "tempo", 50, 0.74, "After warming up, ride 2 × 6 min at tempo with easy pedaling between efforts."),
+        aerobic(50), rest(), session("Pre-race openers", "endurance", 30, 0.60, "Spin easily with three short, relaxed accelerations, allowing full recovery."),
+        session("Gravel century", "race", 360, 0.70, "Example goal event. Duration and training load are planning estimates."),
+        rest()
+      ];
+    }
+    if (week === 18) {
+      return [
+        rest(), session("Threshold tune-up", "threshold", 60, 0.80, "Ride 2 × 8 min around threshold with 5 min easy between efforts."),
+        aerobic(65), session("Tempo intervals", "tempo", 60, 0.76, "Ride 2 × 12 min at tempo. Keep the remainder easy."),
+        easy(30), session("Weekend endurance", "endurance", 125, 0.67, "Ride steady endurance, keeping climbs controlled."), aerobic(60)
+      ];
+    }
+    if (week % 4 === 3) {
+      return [rest(), aerobic(65), easy(40), session("Steady tempo", "tempo", 65, 0.73, "Two short tempo efforts within a mostly easy ride."), rest(), aerobic(115, 0.66), aerobic(65)];
+    }
+    const cycle = week % 4;
+    const stage = week < 8 ? 0 : week < 16 ? 1 : 2;
+    const tuesday = stage === 0
+      ? session("Sweet spot intervals", "threshold", 80 + cycle * 5, 0.82, "Start with 3 × 10 min at 88–92% FTP, with 5 min easy between efforts. Keep the warm-up and cool-down easy.")
+      : stage === 1 && cycle === 1
+        ? session("VO₂ max intervals", "vo2", 75, 0.84, "Ride 5 × 3 min at 110–115% FTP with 3 min easy between efforts. Warm up and cool down gradually.")
+        : session("Threshold intervals", "threshold", 85, 0.84, "Ride 3 × 10 min at 95–100% FTP, with 5 min easy between efforts.");
+    const thursday = stage === 2
+      ? session("Gravel tempo", "tempo", 85, 0.80, "Ride 3 × 15 min at tempo on rolling terrain with 6 min easy between efforts.")
+      : session("Tempo intervals", "tempo", 80 + cycle * 5, 0.78, "Ride 2 × 18 min at 80–88% FTP. Pedal easily for 6 min between efforts.");
+    const longMinutes = 180 + cycle * 15 + stage * 15;
+    const long = session("Long endurance ride", "endurance", longMinutes, 0.68, "Sustain conversational endurance on rolling terrain. Use the ride to practice your race fueling routine.");
+    return [rest(), tuesday, aerobic(95, 0.67), thursday, easy(40), long, aerobic(85, 0.65)];
+  }
+
+  // The local starter is a generic 20-week Monday-to-Sunday schedule.
+  // Existing signed-in calendars come from the rider's authenticated board.
+  function generatePlan(start = monday(new Date().toISOString().slice(0,10)), end, race = {}) {
+    if (!isDate(start)) return [];
+    const first = monday(start);
+    const raceDay = addDays(first, 19 * 7 + 5);
+    const finalDay = addDays(raceDay, 1);
+    if (end === undefined) end = finalDay;
+    if (!isDate(end) || end < start) return [];
+    const workouts = [];
+    const last = end < finalDay ? end : finalDay;
+    let cachedWeek = -1;
+    let sessions;
+    for (let date = start; date <= last; date = addDays(date, 1)) {
+      const index = daysBetween(first, date);
+      const week = Math.floor(index / 7);
+      if (week !== cachedWeek) { sessions = proposedWeek(week); cachedWeek = week; }
+      const phase = week >= 18 ? "Taper" : week % 4 === 3 ? "Recovery" : week < 8 ? "Base" : week < 16 ? "Build" : "Race preparation";
+      const workout = {...sessions[index % 7], id: "plan-" + date, date, phase, fixed: date === raceDay, estimated: true};
+      if (date === raceDay && race) {
+        for (const key of ["title", "notes", "venue", "goalTime"]) {
+          if (typeof race[key] === "string" && race[key]) workout[key] = race[key];
+        }
+        for (const key of ["minutes", "ifactor"]) {
+          if (Number.isFinite(race[key]) && race[key] >= 0) workout[key] = race[key];
+        }
+      }
+      workouts.push(workout);
+    }
+    return workouts;
+  }
+
+  // Rest and short recovery spins end a run of training days. Long endurance,
+  // strength and quality intervals each need a lighter day before the next one.
+  function kind(item) {
+    if (!item) return "empty";
+    if (item.type === "rest" || (item.type === "recovery" && item.minutes <= 60)) return "rest";
+    if (["race", "strength", "vo2", "threshold", "tempo"].includes(item.type) ||
+      item.minutes >= 150 || item.ifactor >= 0.80) return "hard";
+    return "easy";
+  }
+
+  // Only the source and destination exchange slots. The shared load model
+  // decides which prescriptions need to change throughout the remaining plan.
+  function reschedule(workouts, id, targetDate, today, options = {}) {
+    const fail = error => ({workouts, changes: [], error});
+    if (!Array.isArray(workouts) || !isDate(targetDate) || !isDate(today)) return fail("Choose a valid calendar date.");
+    const selected = workouts.find(item => item.id === id);
+    if (!selected) return fail("This workout is no longer on the calendar.");
+    const locked = item => item.done || item.fixed || item.type === "race";
+    if (selected.date < today || locked(selected)) return fail("Completed, past and fixed workouts stay on their scheduled dates.");
+    if (targetDate < today) return fail("Choose today or a future date.");
+    if (options.endDate && targetDate > options.endDate) return fail("Choose a date within the plan.");
+    if (selected.date === targetDate) return {workouts, changes: []};
+    const blocked = new Set([...(options.blockedDates || []), ...(options.recordedWorkouts || []).map(w => w.date)]);
+    if (blocked.has(targetDate) || blocked.has(selected.date)) return fail("A recorded activity locks one of these dates.");
+    const races = workouts.filter(item => item.type === "race");
+    if (races.some(race => selected.date < race.date ? targetDate >= race.date : targetDate <= race.date)) {
+      return fail("Keep this workout on the same side of race day.");
+    }
+    const occupants = workouts.filter(item => item.date === targetDate);
+    if (occupants.length > 1 || occupants.some(w => locked(w) || w.pinned)) {
+      return fail("That date contains a fixed session or several workouts. Choose a different day.");
+    }
+    const occupant = occupants[0];
+    if (occupant && workouts.some(w => w.date === selected.date && w.id !== id)) {
+      return fail("The other workout needs an open slot on the original day. Choose an empty date.");
+    }
+    const nearRace = day => races.some(race => race.date > day && daysBetween(day, race.date) <= 2);
+    if ((kind(selected) === "hard" && nearRace(targetDate)) ||
+        (occupant && kind(occupant) === "hard" && nearRace(selected.date))) {
+      return fail("Keep the two days before your race open for easy riding and rest.");
+    }
+    const changes = [{id, from:selected.date, to:targetDate, reason:"Moved by you"}];
+    if (occupant) changes.push({id:occupant.id, from:targetDate, to:selected.date, reason:"Takes the slot freed by your move"});
+    const revised = workouts.map(w => {
+      if (w.id === id) return {...w, date:targetDate, pinned:true};
+      if (w === occupant) return {...w, date:selected.date};
+      return w;
+    }).sort((a,b) => a.date.localeCompare(b.date));
+    return {workouts:revised, changes};
+  }
+
+  return {addDays, stress, generatePlan, reschedule};
+});

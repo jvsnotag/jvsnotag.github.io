@@ -1,0 +1,10 @@
+.workout-picker { padding: 1.4rem; }
+.workout-picker .field { margin-top: 0; }
+.workout-picker input,.workout-picker select { width: 100%; }
+.workout-choice { margin-top: 1.2rem; padding: 1rem; background: var(--bg, #f3f6f1); border-radius: .65rem; }
+.workout-choice:has([data-title]:empty) { display: none; }
+.workout-choice h3 { margin: 0 0 .4rem; font-size: 1.15rem; }
+.workout-choice p { margin: .55rem 0 0; }
+.workout-choice [data-metrics] { color: var(--pine); font-weight: 650; }
+.workout-context,.workout-picker [data-message] { font-size: .9rem; margin: .75rem 0 0; }
+.workout-picker p:empty { display: none; }
