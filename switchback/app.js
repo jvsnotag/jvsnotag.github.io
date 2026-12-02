@@ -23,7 +23,7 @@
     nutrition: { days: {} }, seeded: false
   };
   let view = "calendar";
-  let period = window.matchMedia("(max-width: 680px)").matches ? "week" : "month";
+  let period = "week";
   let selected = today;
   let undoMove = null;
   let notificationTimer;
@@ -267,36 +267,79 @@
     return state.workouts.some(w => w.plannedRide) ?
       window.RideAdaptive.matchPlannedRides(state.workouts, state.activities) : new Map();
   }
-  function planCard(w) {
+  function weekMetrics(metrics) {
+    const items = metrics.filter(([,value]) => value != null);
+    if (!items.length) return "";
+    return '<span class="week-metrics">'+items.map(([label,value]) =>
+      '<span class="week-metric"><span>'+escape(label)+'</span><strong>'+escape(value)+'</strong></span>'
+    ).join("")+'</span>';
+  }
+  function planCard(w, detailed) {
     const movable=canMove(w), t=typeNames[w.type]?w.type:"endurance";
     const label=(w.plannedRide ? timeLabel(w.plannedRide.startTime)+" · " : "") + (w.title || typeNames[t]), recorded=replaced(w)?"Replaced by recorded ride":w.done?"Completed":"Planned";
     const status=replaced(w)?"Replaced by recorded ride":w.pinned?"Pinned":w.adaptive?"Adapted":"";
     const marker=status?'<span class="adaptation-marker">'+escape(status)+'</span>':"";
+    if (detailed) {
+      const metrics = t==="rest" ? "" : weekMetrics([
+        ["Duration",duration(w.minutes)], ["Est. stress",number(P.stress(w),1)+" TSS"],
+        ["Intensity",w.ifactor>0 ? number(w.ifactor,2)+" IF" : null],
+        ["Est. normalized power",w.ifactor>0 && state.settings.ftp>0 && t!=="strength" ?
+          number(w.ifactor*state.settings.ftp)+" W" : null]
+      ]);
+      const note = [w.notes,w.adaptive?.reason].filter(Boolean).join(" ");
+      return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+
+        '" data-type="'+t+'" draggable="'+movable+'"><span class="week-workout-heading"><span class="workout-title">'+
+        escape(label)+'</span><span class="workout-meta">'+escape([recorded,typeNames[t],status].filter(Boolean).join(" · "))+
+        '</span></span>'+metrics+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
+    }
     const meta=t==="rest"?"":duration(w.minutes)+' · '+number(P.stress(w))+' TSS';
     return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+meta+'</span>':'')+profile(t)+'</button>';
   }
-  function actualCard(a, planned, startTime) {
+  function actualCard(a, planned, startTime, detailed) {
+    if (detailed) {
+      const time = startTime || window.RideAdaptive.recordedRideStart(a)?.time;
+      const context = ["Recorded",time && timeLabel(time)+" ET",a.source].filter(Boolean).join(" · ");
+      const metrics = weekMetrics([
+        ["Duration",known(a.minutes)?duration(a.minutes):null],
+        ["Distance",known(a.km)?number(a.km*0.621371,1)+" mi":null],
+        ["Training stress",known(a.tss)?number(a.tss,1)+" TSS":null],
+        ["Avg. power",known(a.avgPower)?number(a.avgPower)+" W":null],
+        ["Normalized power",known(a.np)?number(a.np)+" W":null],
+        ["Energy",known(a.kcal)?number(a.kcal)+" kcal":null]
+      ]);
+      return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+
+        '"><span class="week-workout-heading"><span class="workout-title">'+icon("check")+escape(planned?.title || a.title)+
+        '</span><span class="workout-meta">'+escape(context)+'</span></span>'+metrics+'</button>';
+    }
     const label = planned ? timeLabel(startTime) + " · " + planned.title : a.title;
     return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+duration(a.minutes)+(known(a.tss)?' · '+number(a.tss)+' TSS':'')+'</span></button>';
   }
   function drawCalendar(matches, recordedStarts) {
     const date=asDate(selected), first=localKey(new Date(date.getFullYear(),date.getMonth(),1));
-    const start=period==="week"?monday(selected):monday(first);
+    const detailed=period==="week";
+    const start=detailed?monday(selected):monday(first);
     const last=localKey(new Date(date.getFullYear(),date.getMonth()+1,0));
-    const end=period==="week"?P.addDays(start,6):P.addDays(monday(last),6);
+    const end=detailed?P.addDays(start,6):P.addDays(monday(last),6);
     $("#calendar-title").textContent=period==="month"?fmt(selected,{month:"long",year:"numeric"}):short(start)+' – '+short(end)+', '+asDate(end).getFullYear();
     const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], plans=byDate(state.workouts),
       acts=byDate(recordsForView(), a => recordedStarts.get(a.id)?.date || a.date);
-    let html=days.map(d=>'<div class="weekday">'+d+'</div>').join("");
+    let html=detailed?"":days.map(d=>'<div class="weekday">'+d+'</div>').join("");
     for(let d=start;d<=end;d=P.addDays(d,1)){
       const outside=period==="month" && d.slice(0,7)!==selected.slice(0,7);
       const wo=plans.get(d)||[], actual=acts.get(d)||[];
       const cards = actual.map(a => {
-        const start = recordedStarts.get(a.id);
-        return {time:start?.time || "", html:actualCard(a, start?.plan, start?.time)};
-      }).concat(wo.filter(w => !matches.has(w.id) && !replaced(w)).map(w => ({time:w.plannedRide?.startTime || "", html:planCard(w)})));
+        const recorded = recordedStarts.get(a.id);
+        const time = recorded?.time || (detailed ? window.RideAdaptive.recordedRideStart(a)?.time : "");
+        return {time:time || "", html:actualCard(a, recorded?.plan, time, detailed)};
+      }).concat(wo.filter(w => !matches.has(w.id) && !replaced(w)).map(w => ({time:w.plannedRide?.startTime || "", html:planCard(w,detailed)})));
       cards.sort((a,b) => a.time.localeCompare(b.time));
-      html+='<div class="day'+(outside?' is-outside':'')+(d===today?' is-today':'')+(d===selected?' is-selected':'')+'" data-date="'+d+'"><div class="day-head"><button type="button" class="day-number" data-select="'+d+'" aria-label="View '+weekday(d)+'"'+(d===today?' aria-current="date"':'')+'>'+asDate(d).getDate()+'</button>'+(d===today?'<span class="day-tag">Today</span>':'')+'</div>'+cards.map(card => card.html).join('')+'</div>';
+      const header = detailed ? weekday(d) : asDate(d).getDate();
+      const sessions = cards.map(card => card.html).join("");
+      html+='<div class="day'+(outside?' is-outside':'')+(d===today?' is-today':'')+(d===selected?' is-selected':'')+
+        '" data-date="'+d+'"><div class="day-head"><button type="button" class="day-number" data-select="'+d+
+        '" aria-label="View '+weekday(d)+'"'+(d===today?' aria-current="date"':'')+'>'+escape(header)+'</button>'+
+        (d===today?'<span class="day-tag">Today</span>':'')+'</div>'+
+        (detailed ? '<div class="week-sessions">'+(sessions || '<span class="week-empty">No sessions</span>')+'</div>' : sessions)+'</div>';
     }
     $("#calendar-grid").innerHTML=html;
     $("#calendar-grid").classList.toggle("week-view",period==="week");
