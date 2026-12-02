@@ -105,6 +105,7 @@
       if (row.plannedRide != null) errorAt(plain(row.plannedRide) && row.fixed === true && row.minutes > 0 &&
         !["rest","strength","race"].includes(row.type) && typeof row.plannedRide.startTime === "string" &&
         /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.plannedRide.startTime), at + " planned ride");
+      window.RidePublicBoard.planWorkoutFields(row);
       const kind = row.plannedRide?.kind;
       if (kind !== undefined) errorAt(typeof kind === "string" && Object.hasOwn(window.RidePlanner.rideTypes, kind) &&
         window.RidePlanner.rideTypes[kind].zone === row.type, at + " ride type");
@@ -123,6 +124,8 @@
     }, "date");
     errorAt(plain(data.settings) && (data.settings.ftp == null ||
       (finite(data.settings.ftp) && data.settings.ftp > 0)), "FTP");
+    if (data.settings.plan != null) data.settings.plan = window.RidePublicBoard.planSettings(data.settings.plan);
+    if (data.settings.plans != null) data.settings.plans = window.RidePublicBoard.seasonPlans(data.settings.plans);
     errorAt(plain(data.nutrition) && plain(data.nutrition.days), "nutrition");
     checkOptionalNumbers(data.nutrition, ["baseKcal","weightGoalLb"], "nutrition");
     checkOptionalNumbers(data.settings, ["weightGoalLb"], "settings");

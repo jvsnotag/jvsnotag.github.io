@@ -142,7 +142,7 @@
     if (!selected) return fail("This workout is no longer on the calendar.");
     if (!canReschedule(selected, today, options.matches) || options.recordedWorkouts?.some(w => w.id === id)) return fail("This session is complete, in the past, or fixed on the calendar.");
     if (targetDate < today) return fail("Choose today or a future date.");
-    if (options.endDate && targetDate > options.endDate) return fail("Choose a date within the plan.");
+    if ((options.startDate && targetDate < options.startDate) || (options.endDate && targetDate > options.endDate)) return fail("Choose a date within the plan.");
     if (selected.date === targetDate) return {workouts, changes: []};
     const blocked = new Set(options.blockedDates);
     if (blocked.has(targetDate) || blocked.has(selected.date)) return fail("One of these dates is unavailable.");
@@ -153,11 +153,14 @@
     if (selected.plannedRide && workouts.some(w => w.date === targetDate && w.plannedRide?.startTime === selected.plannedRide.startTime)) {
       return fail("A planned ride already starts at this time. Edit the ride to choose another start time.");
     }
-    const nearRace = races.some(race => race.date > targetDate && daysBetween(targetDate, race.date) <= 2);
+    const nearRace = options.preRace ?? races.some(race => {
+      const windowDays = race.eventPriority === "C" ? 0 : race.eventPriority === "B" ? 1 : 2;
+      return race.date > targetDate && daysBetween(targetDate,race.date) <= windowDays;
+    });
     const pinPrescription = options.pinPrescription ?? Boolean(selected.pinned);
     const plannedDose = pinPrescription ? selected : selected.adaptive?.base || selected;
     if (kind(plannedDose) === "hard" && nearRace) {
-      return fail("Keep the two days before your race open for easy riding and rest.");
+      return fail("Keep this pre-race day open for easy riding and rest.");
     }
     const changes = [{id, from:selected.date, to:targetDate, reason:"Moved by you"}];
     const moved = {...selected, date:targetDate};

@@ -26,7 +26,7 @@
     if (Number.isFinite(activity.tss) && activity.tss >= 0) return activity.tss;
     if (!positive(activity.minutes)) return 0;
     const sport = String(activity.sport || "").toLowerCase();
-    const cycling = /cycl|bik/.test(sport);
+    const cycling = isRecordedRide(activity);
     let effort = /walk|yoga/.test(sport) ? 0.35 : /run|hiit/.test(sport) ? 0.72 : 0.55;
     if (cycling) {
       const power = positive(activity.np) ? activity.np : activity.avgPower;
@@ -83,7 +83,7 @@
       load += stress;
       const minutes = row.minutes;
       // Inferred IF is meaningful only with explicit load or cycling power.
-      const measured = Number.isFinite(row.tss) || (/cycl|bik/i.test(row.sport) && positive(ftp) && (positive(row.np) || positive(row.avgPower)));
+      const measured = Number.isFinite(row.tss) || (isRecordedRide(row) && positive(ftp) && (positive(row.np) || positive(row.avgPower)));
       if (measured && minutes >= 35 && stress / (minutes / 60 * 100) >= 0.82 ** 2) hard = true;
     }
     return {load, hard};
@@ -172,9 +172,10 @@
 
   function matchesFollowUp(row, actuals) {
     const follow = row.followUp;
-    if (follow?.choice !== "keep" || !Array.isArray(follow.activityIds) || actuals.length !== follow.activityIds.length) return false;
+    if (follow?.choice !== "keep" || !Array.isArray(follow.activityIds)) return false;
+    const eligible = ridePrescription(row) ? actuals.filter(isRecordedRide) : actuals;
     const ids = new Set(follow.activityIds);
-    return actuals.every(a => ids.has(a.id));
+    return eligible.length > 0 && eligible.every(a => ids.has(a.id));
   }
 
   const easternClock = new Intl.DateTimeFormat("en-CA", {
@@ -263,9 +264,74 @@
     return matches;
   }
 
-  function unlinkedActivities(rows, matches) {
-    const linkedIds = new Set(Array.from(matches.values(), a => a.id));
+  function ridePrescription(workout) {
+    const type = workout.adaptive?.base?.type || workout.type;
+    return BIKE.has(type) || type === "race";
+  }
+
+  function recordingsMayReplace(workout, rows) {
+    return ridePrescription(workout) ? rows.some(isRecordedRide) : rows.length > 0;
+  }
+
+  function claimedRecordings(rows, matches, workouts) {
+    const ids = new Set(Array.from(matches.values(), a => a.id));
+    const reviewedDates = new Map();
+    for (const w of workouts) {
+      if (w.followUp?.choice !== "replace") continue;
+      for (const id of w.followUp.activityIds) {
+        if (!reviewedDates.has(id)) reviewedDates.set(id,new Set());
+        reviewedDates.get(id).add(w.date);
+      }
+    }
+    if (reviewedDates.size) for (const a of rows) {
+      const reviewed = reviewedDates.get(a.id);
+      if (reviewed?.has(recordedRideStart(a)?.date || a.date)) ids.add(a.id);
+    }
+    return ids;
+  }
+
+  function unlinkedActivities(rows, matches, workouts = []) {
+    const linkedIds = claimedRecordings(rows, matches, workouts);
     return rows.filter(a => !linkedIds.has(a.id));
+  }
+
+  // During a builder preview the draft takes precedence over its saved version.
+  function seasonPlans(settings) {
+    const plans = settings.plans || [];
+    return settings.plan ? [settings.plan, ...plans.filter(p => p.id !== settings.plan.id)] : plans;
+  }
+
+  function planForDate(plans, date) {
+    return plans.find(plan => plan.startDate <= date && date <= plan.eventDate);
+  }
+
+  function dayAvailability(plan, date) {
+    if (plan?.timeOff?.some(span => span.startDate <= date && date <= span.endDate)) {
+      return {minutes:0, timeOff:true};
+    }
+    if (!plan?.schedule) return null;
+    const weekday = new Date(date + "T00:00:00Z").getUTCDay();
+    return plan.schedule.find(slot => slot.day === weekday) || {minutes:0};
+  }
+
+  function preparationDays(workouts, plans) {
+    const days = new Map();
+    for (const race of workouts) {
+      if (race.type !== "race") continue;
+      const plan = planForDate(plans, race.date);
+      const event = plan?.events?.find(e => e.id === race.eventId || e.id === race.id ||
+        (e.date === race.date && e.name === race.title));
+      // A legacy race without priorities is the calendar's goal. In a new plan
+      // a calendar race explicitly left out of the event list gets no taper.
+      const priority = event?.priority || race.eventPriority || (plan?.events ? "C" : "A");
+      const recoveryDays = priority === "A" ? 2 : priority === "B" ? 1 : 0;
+      const raceDay = dayNumber(race.date);
+      for (let before = 1; before <= recoveryDays; before++) {
+        const date = raceDay - before;
+        if (!days.has(date) || days.get(date).before > before) days.set(date, {before, title:race.title});
+      }
+    }
+    return days;
   }
 
   function replan(workouts, options = {}) {
@@ -276,8 +342,8 @@
       throw new Error("Adaptive planning needs a valid local calendar date.");
     }
     const pinned = new Set(pinnedIds);
-    const approachKey = String(options.approach || "").toLowerCase();
-    const approach = Object.hasOwn(APPROACH, approachKey) ? APPROACH[approachKey] : 1;
+    const plans = seasonPlans(options);
+    const racePrep = preparationDays(workouts, plans);
     const history = {acute:0, chronic:0, lastHard:-Infinity, hardStreak:0, priorLoad:0, twoDaysAgo:0, activeDays:0, lastDay:start - 112};
     const dates = new Map();
     function on(date) {
@@ -286,22 +352,20 @@
     }
     on(today);
     const matches = matchPlannedRides(workouts, activities);
-    // Count a matched recording on its Eastern start date even if an import stored
-    // its UTC calendar date. Other historical activities retain their original dates.
-    const matchedDates = new Map(Array.from(matches.values(), a => [
-      a.id, recordedRideStart(a).date
-    ]));
+    // An import may store the UTC date. Count confirmed matches on the local
+    // date where the rider scheduled them; other history retains its saved date.
+    const claimedIds = claimedRecordings(activities, matches, workouts);
     const recentRides = [];
     const seen = new Set();
     for (const a of activities) {
-      const date = matchedDates.get(a.id) || a.date;
+      const date = (claimedIds.has(a.id) && recordedRideStart(a)?.date) || a.date;
       const day = dayNumber(date);
       if (day < start - 112 || day > start || !Number.isInteger(day) || (a.id && seen.has(a.id))) continue;
       if (a.id) seen.add(a.id);
       const bucket = on(date);
       bucket.actuals.push(a);
-      if (!matchedDates.has(a.id)) bucket.unlinked.push(a);
-      if (/cycl|bik/i.test(a.sport) && positive(a.minutes)) {
+      if (!claimedIds.has(a.id)) bucket.unlinked.push(a);
+      if (isRecordedRide(a) && positive(a.minutes)) {
         const measured = Number.isFinite(a.tss) || (positive(ftp) && (positive(a.np) || positive(a.avgPower)));
         recentRides.push({day, minutes:a.minutes, effort:measured ? Math.sqrt(activityLoad(a, ftp) / (a.minutes / 60 * 100)) : 0});
       }
@@ -321,9 +385,9 @@
       if (w.followUp?.choice === "replace") return false;
       if (day < start && !w.done) return false;
       if (w.plannedRide) return !seen.has(matches.get(w.id)?.id);
-      return !unlinked.length || (day >= start && !w.done && matchesFollowUp(w, unlinked));
+      return !recordingsMayReplace(w, unlinked) || (day >= start && !w.done && matchesFollowUp(w, unlinked));
     }
-    const isPinned = w => !!w.plannedRide || w.pinned || w.fixed || w.done || pinned.has(w.id) || w.type === "race";
+    const isPinned = w => !!w.plannedRide || w.pinned || w.fixed || w.done || w.estimated === false || pinned.has(w.id) || w.type === "race";
     // Reserve fixed commitments first, then evaluate intervals before optional endurance.
     // Use the baseline so recalculating an already adapted day gives the same order.
     const priority = w => isPinned(w) ? 2 : Number(QUALITY.has(w.adaptive?.base?.type || w.type));
@@ -331,8 +395,8 @@
     // extension. Completed dates use their real durations, including other sports.
     const weekOf = day => day - ((day + 3) % 7 + 7) % 7;
     const weekMinutes = new Map();
-    const hasBudget = positive(options.weeklyHours);
-    if (hasBudget) for (const [date, {actuals, planned, unlinked}] of dates) {
+    const dayMinutes = new Map();
+    for (const [date, {actuals, planned, unlinked}] of dates) {
       const day = dayNumber(date), week = weekOf(day);
       let minutes = actuals.reduce((sum, a) => sum + (a.minutes || 0), 0);
       for (const i of planned) {
@@ -340,6 +404,7 @@
         if (!includePrescription(w, day, unlinked)) continue;
         minutes += (isPinned(w) || day < start ? w : w.adaptive?.base || w).minutes;
       }
+      dayMinutes.set(day, minutes);
       weekMinutes.set(week, (weekMinutes.get(week) || 0) + minutes);
     }
     for (const date of [...dates.keys()].sort()) {
@@ -348,6 +413,13 @@
       history.acute *= (6 / 7) ** gap;
       history.chronic *= (41 / 42) ** gap;
       const {actuals, planned, unlinked} = dates.get(date);
+      const plan = planForDate(plans, date);
+      const approachKey = String(plan?.approach || options.approach).toLowerCase();
+      const approach = Object.hasOwn(APPROACH, approachKey) ? APPROACH[approachKey] : 1;
+      const hours = plan?.weeklyHours ?? (plans.length ? null : options.weeklyHours);
+      const weekLimit = positive(hours) ? hours * 60 : Infinity;
+      const dailyLimit = dayAvailability(plan, date)?.minutes ?? Infinity;
+      const race = racePrep.get(day);
       const currentFlags = date === today ? flags : [];
       const returning = day >= start && day <= start + 2 && returnFromBreak;
       const signals = options.fatigueDetection === false ? {level:"normal", reason:"Fatigue detection is turned off."} :
@@ -380,16 +452,21 @@
             level = "easy";
             reason = `Another session on this date already accounts for ${Math.round(load)} load points. Keep the additional ride easy.`;
           }
+          if (race && options.fatigueDetection !== false && LEVELS.indexOf(level) < 2 &&
+              (QUALITY.has(base.type) || base.minutes > 60)) {
+            level = "easy";
+            reason = `Keep the ride easy with ${race.title} ${race.before === 1 ? "tomorrow" : "in two days"}.`;
+          }
           if (LEVELS.indexOf(level) > dayLevel) {
             days[date] = {...days[date], level, reason};
             dayLevel = LEVELS.indexOf(level);
           }
           let changed = level !== "normal" && options.workoutSwap !== false ? reducedDose(base, level) : null;
           const week = weekOf(day);
-          const weeklyHeadroom = hasBudget ? Math.max(0, Math.floor(options.weeklyHours * 60 - weekMinutes.get(week))) : Infinity;
-          const maxMinutes = Math.min(positive(options.maxMinutes) ? options.maxMinutes : Infinity,
-            positive(w.maxMinutes) ? w.maxMinutes : Infinity, base.minutes + weeklyHeadroom);
-          if (!changed && level === "normal" && options.extension === true &&
+          const headroom = Math.max(0, Math.floor(Math.min(weekLimit - weekMinutes.get(week), dailyLimit - dayMinutes.get(day))));
+          const maxMinutes = Math.min(180, positive(options.maxMinutes) ? options.maxMinutes : Infinity,
+            positive(w.maxMinutes) ? w.maxMinutes : Infinity, base.minutes + headroom);
+          if (!race && !changed && level === "normal" && options.extension === true &&
               canExtend(w, base, recentRides, day, history, maxMinutes)) {
             const newMinutes = Math.min(base.minutes + 10, maxMinutes);
             level = "extend";
@@ -404,7 +481,9 @@
             }
             output[i] = result;
           }
-          if (hasBudget) weekMinutes.set(week, weekMinutes.get(week) + result.minutes - base.minutes);
+          const delta = result.minutes - base.minutes;
+          weekMinutes.set(week, weekMinutes.get(week) + delta);
+          dayMinutes.set(day, dayMinutes.get(day) + delta);
         }
         const stress = planLoad(result);
         load += stress;
@@ -424,5 +503,5 @@
     }
     return {workouts:output, changes, days};
   }
-  return {replan, matchPlannedRides, unlinkedActivities, recordedRideStart, isRecordedRide, activityLoad, wellnessSignals, defaults};
+  return {replan, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, isRecordedRide, activityLoad, wellnessSignals, defaults};
 });

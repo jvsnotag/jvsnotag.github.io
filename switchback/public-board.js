@@ -46,15 +46,131 @@
     return result;
   }
 
+  const rideModes = new Set(["indoor","outdoor","solo","group","zwift-race"]);
+  const priorities = new Set(["A","B","C"]);
+  const planKey = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value) && safeLabel(value);
+  const integerIn = (value,min,max) => Number.isInteger(value) && value >= min && value <= max;
+
+  function planWorkoutFields(raw) {
+    const fields = {};
+    for (const key of ["planId","eventId"]) if (raw[key] !== undefined) {
+      if (!planKey(raw[key])) throw badPlan();
+      fields[key] = raw[key];
+    }
+    if (raw.rideMode !== undefined) {
+      if (!rideModes.has(raw.rideMode)) throw badPlan();
+      fields.rideMode = raw.rideMode;
+    }
+    if (raw.eventPriority !== undefined) {
+      if (!priorities.has(raw.eventPriority) || raw.type !== "race") throw badPlan();
+      fields.eventPriority = raw.eventPriority;
+    }
+    return fields;
+  }
+
+  function weeklySchedule(schedule) {
+    if (!Array.isArray(schedule) || schedule.length < 1 || schedule.length > 7) bad("weekly schedule");
+    const days = new Set();
+    return schedule.map(s => {
+      if (!object(s) || !integerIn(s.day,0,6) || days.has(s.day) || !integerIn(s.minutes,15,600) ||
+          !rideModes.has(s.mode) || !["endurance","long","quality"].includes(s.role)) bad("weekly workout");
+      days.add(s.day);
+      return {day:s.day,minutes:s.minutes,mode:s.mode,role:s.role};
+    });
+  }
+
   function planSettings(raw) {
-    if (!object(raw) || !safeLabel(raw.eventName,80) || !["gravel","endurance","threshold"].includes(raw.goal) ||
+    if (!object(raw) || !safeLabel(raw.eventName,80) || !["gravel","endurance","threshold","vo2","maintain"].includes(raw.goal) ||
         !number(raw.weeklyHours) || raw.weeklyHours < 1 || raw.weeklyHours > 25 ||
         !Array.isArray(raw.weekdays) || !raw.weekdays.length || raw.weekdays.length > 7 ||
         raw.weekdays.some(d => !Number.isInteger(d) || d < 0 || d > 6) ||
         new Set(raw.weekdays).size !== raw.weekdays.length) bad("training plan settings");
     const startDate = date(raw.startDate), eventDate = date(raw.eventDate);
     if (startDate > eventDate) bad("training plan dates");
-    return {startDate,eventDate,goal:raw.goal,eventName:raw.eventName,weekdays:[...raw.weekdays].sort((a,b)=>a-b),weeklyHours:raw.weeklyHours};
+    const plan = {startDate,eventDate,goal:raw.goal,eventName:raw.eventName,
+      weekdays:[...raw.weekdays].sort((a,b)=>a-b),weeklyHours:raw.weeklyHours};
+    // Older saved plans contain only the fields above. Keep their serialized form intact.
+    if (raw.id !== undefined) {
+      if (!planKey(raw.id)) bad("training plan ID");
+      plan.id = raw.id;
+    }
+    if (raw.name !== undefined) {
+      if (!safeLabel(raw.name,80)) bad("training plan name");
+      plan.name = raw.name;
+    }
+    if (raw.mode !== undefined) {
+      if (!["event","fitness"].includes(raw.mode)) bad("training plan mode");
+      plan.mode = raw.mode;
+    }
+    if (raw.phase !== undefined) {
+      if (raw.mode !== "fitness" || !["Base","Build","Specialty"].includes(raw.phase)) bad("standalone training phase");
+      plan.phase = raw.phase;
+    }
+    if (raw.discipline !== undefined) {
+      if (!["road","gravel","mtb","cyclocross","indoor"].includes(raw.discipline)) bad("training discipline");
+      plan.discipline = raw.discipline;
+    }
+    if (raw.approach !== undefined) {
+      if (!approaches.has(raw.approach)) bad("training approach");
+      plan.approach = raw.approach;
+    }
+    if (raw.eventMinutes !== undefined) {
+      if (!integerIn(raw.eventMinutes,raw.mode === "fitness" ? 0 : 1,2880)) bad("goal event duration");
+      plan.eventMinutes = raw.eventMinutes;
+    }
+    if (raw.events !== undefined) {
+      if (!Array.isArray(raw.events) || raw.events.length > 40) bad("training events");
+      const ids = new Set();
+      plan.events = raw.events.map(e => {
+        if (!object(e) || !planKey(e.id) || ids.has(e.id) || !safeLabel(e.name,80) ||
+            !priorities.has(e.priority) || !integerIn(e.minutes,1,2880)) bad("training event");
+        const when = date(e.date);
+        if (when < startDate || when > eventDate) bad("training event date");
+        ids.add(e.id);
+        const event = {id:e.id,name:e.name,date:when,minutes:e.minutes,priority:e.priority};
+        for (const [key,limit] of [["goalTime",80],["venue",160]]) {
+          if (e[key] === undefined) continue;
+          if (e[key] !== "" && !safeLabel(e[key],limit)) bad("training event " + key);
+          event[key] = e[key];
+        }
+        return event;
+      });
+    }
+    if (raw.schedule !== undefined) {
+      plan.schedule = weeklySchedule(raw.schedule);
+      if (plan.schedule.length !== plan.weekdays.length || plan.schedule.some(s => !plan.weekdays.includes(s.day)))
+        bad("available riding days");
+    }
+    if (raw.recommendedWeek !== undefined) {
+      const week = raw.recommendedWeek;
+      if (!object(week) || !number(week.weeklyHours) || week.weeklyHours < 1 || week.weeklyHours > 25)
+        bad("recommended weekly training time");
+      plan.recommendedWeek = {weeklyHours:week.weeklyHours,schedule:weeklySchedule(week.schedule)};
+    }
+    if (raw.timeOff !== undefined) {
+      if (!Array.isArray(raw.timeOff) || raw.timeOff.length > 40) bad("time off");
+      plan.timeOff = raw.timeOff.map(period => {
+        if (!object(period)) bad("time off");
+        const from = date(period.startDate), to = date(period.endDate);
+        if (from > to || from < startDate || to > eventDate) bad("time off dates");
+        return {startDate:from,endDate:to};
+      });
+    }
+    return plan;
+  }
+
+  function seasonPlans(raw) {
+    if (!Array.isArray(raw) || raw.length > 40) bad("saved training plans");
+    const plans = raw.map(planSettings);
+    const ids = new Set();
+    let previousEnd = "";
+    for (const plan of [...plans].sort((a,b) => compare(a.startDate,b.startDate))) {
+      if (!plan.id || ids.has(plan.id)) bad("saved training plan ID");
+      if (plan.startDate <= previousEnd) bad("overlapping training plan dates");
+      ids.add(plan.id);
+      previousEnd = plan.eventDate;
+    }
+    return plans;
   }
 
   function adaptation(raw) {
@@ -89,7 +205,7 @@
       const date = new Date(w.date + "T00:00:00Z");
       if (!Number.isFinite(+date) || date.toISOString().slice(0, 10) !== w.date) throw badPlan();
       ids.add(w.id);
-      const row = {id:w.id, date:w.date, title:w.title, type:w.type, minutes:w.minutes};
+      const row = {id:w.id, date:w.date, title:w.title, type:w.type, minutes:w.minutes, ...planWorkoutFields(w)};
       if (w.type === "race") {
         for (const key of ["venue", "goalTime"]) {
           if (w[key] == null) continue;
@@ -240,6 +356,7 @@
     const settings = targets(state.settings || {}, ["weightGoalLb","proteinTargetG"]);
     if (state.settings?.adaptive != null) settings.adaptive = adaptiveSettings(state.settings.adaptive);
     if (state.settings?.plan != null) settings.plan = planSettings(state.settings.plan);
+    if (state.settings?.plans != null) settings.plans = seasonPlans(state.settings.plans);
     const food = state.nutrition || {};
     const nutrition = {days:{}, ...targets(food, ["baseKcal","includeActiveCalories","weightGoalLb","proteinTargetG"])};
     const days = food.days ?? {};
@@ -407,5 +524,5 @@
     }
     return {init,refresh,save,resolve,discard,status:()=>({...status})};
   }
-  return {create,isHosted,fromState,toState,validateDocument};
+  return {create,isHosted,fromState,toState,validateDocument,planSettings,seasonPlans,planWorkoutFields};
 });

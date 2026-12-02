@@ -23,8 +23,8 @@
     return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && dayOffset(s,0) === s;
   }
   function prescription(type,minutes,difficulty) {
-    if (!Object.hasOwn(zones,type) || !Number.isInteger(minutes) || minutes < 20 || minutes > 360 || ![0,1,2].includes(difficulty)) {
-      throw new Error("Choose a cycling focus and between 20 and 360 minutes.");
+    if (!Object.hasOwn(zones,type) || !Number.isInteger(minutes) || minutes < 15 || minutes > 360 || ![0,1,2].includes(difficulty)) {
+      throw new Error("Choose a cycling focus and between 15 and 360 minutes.");
     }
     if (steadyNotes[type]) {
       const ifactor = (type === "recovery" ? [.45,.50,.55] : [.60,.65,.70])[difficulty];
@@ -55,14 +55,18 @@
     while (ids.has(id)) id = stem+'-'+ ++ordinal;
     return id;
   }
-  function recommendedFocus(state,date,previous,phase,adaptive) {
+  function recommendedFocus(state,date,previous,phase,adaptive,plan,availability) {
     if (previous?.type==='rest') return 'recovery';
-    if (Object.hasOwn(zones,previous?.type)) return previous.type;
     const recent = state.activities.filter(a=>a.date>=dayOffset(date,-7) && a.date<date);
-    if (recent.some(a=>a.date===dayOffset(date,-1) && (adaptive.activityLoad(a,state.settings?.ftp)>=85 || a.minutes>=150))) return 'recovery';
+    const yesterday = dayOffset(date,-1);
+    const priorLoad = recent.filter(a=>a.date===yesterday).reduce((sum,a)=>sum + adaptive.activityLoad(a,state.settings?.ftp),0);
+    if (priorLoad >= 85) return 'recovery';
+    if (Object.hasOwn(zones,previous?.type)) return previous.type;
     const quality = new Set(['race','vo2','tempo','threshold']);
     const nearSession = state.workouts.some(w=>w.date>=dayOffset(date,-2) && w.date<=dayOffset(date,2) && (quality.has(w.type)||w.minutes>=150));
-    if (nearSession || recent.length<2 || /recover|taper/i.test(phase)) return 'endurance';
+    const rideDays = new Set(recent.filter(adaptive.isRecordedRide).map(a=>a.date));
+    if (nearSession || rideDays.size<2 || /recover|taper/i.test(phase) || (availability && availability.role !== 'quality')) return 'endurance';
+    if (availability?.role === 'quality' && plan?.goal === 'vo2') return 'vo2';
     if (/build/i.test(phase)) return 'threshold';
     if (/race prep|specialty/i.test(phase)) return 'tempo';
     return 'endurance';
@@ -73,25 +77,36 @@
     const occupying = state.workouts.filter(w=>w.date===date);
     const previous = workoutId ? occupying.find(w=>w.id===workoutId) : occupying[0];
     if (workoutId && !previous) throw new Error("The selected workout moved. Reopen it on the calendar.");
-    const protectedDay = previous && (previous.fixed || previous.done || previous.type === 'race' || previous.type==='strength');
-    const blocked = occupying.length>1 ? "This date already has multiple sessions." : protectedDay ? "This date has a fixed, completed, or non-cycling session." :
-      state.activities.some(a=>a.date===date) ? "This date already has a recorded activity." :
-      previous?.type==='rest' ? "Your plan reserves this date for rest." : "";
+    const plan = adaptive.planForDate(adaptive.seasonPlans(state.settings || {}),date);
+    const availability = adaptive.dayAvailability(plan,date);
+    const protectedDay = previous && (previous.fixed || previous.done || previous.pinned || previous.estimated===false ||
+      previous.followUp?.choice==='replace' || previous.type === 'race' || previous.type==='strength');
+    const blocked = occupying.length>1 ? "This date already has multiple sessions." : protectedDay ? "This date has a protected session." :
+      state.activities.some(a=>a.date===date && adaptive.isRecordedRide(a)) ? "This date already has a recorded ride." :
+      availability?.timeOff ? "Your plan reserves this date for time off." :
+      previous?.type==='rest' || (!previous && availability?.minutes===0) ? "Your plan reserves this date for rest." : "";
     const evidence = weekEvidence(state.activities,date,today,state.settings?.ftp,adaptive);
     const phase = previous?.phase || state.workouts.filter(w=>w.date>=dayOffset(date,-6) && w.date<=date && w.phase)
       .sort((a,b)=>b.date.localeCompare(a.date))[0]?.phase || "";
-    const type = focus==='auto' ? recommendedFocus(state,date,previous,phase,adaptive) : focus;
-    const recipe = prescription(type,Number(minutes),Number(difficulty));
+    const type = focus==='auto' ? recommendedFocus(state,date,previous,phase,adaptive,plan,availability) : focus;
+    const requested = Number(minutes);
+    if (!Number.isInteger(requested) || requested < 15 || requested > 360) throw new Error("Choose between 15 and 360 minutes.");
+    // Moving an existing ride onto a rest day is an explicit calendar edit. Its
+    // own ceiling still applies if no weekly slot is available on the new day.
+    const ceiling = availability?.minutes || (previous?.planId && previous.maxMinutes) || 360;
+    const recipe = prescription(type,Math.min(requested,ceiling),Number(difficulty));
     // Replacing an alternate establishes a fresh baseline for future Garmin updates.
     const workout = {id:previous?.id || nextId(state.workouts,date),date,...recipe,maxMinutes:recipe.minutes,estimated:true};
     if (phase) workout.phase = phase;
-    if (previous?.pinned) workout.pinned = true;
+    if (previous?.planId) workout.planId = previous.planId;
+    if (previous?.rideMode) workout.rideMode = previous.rideMode;
     const list = state.workouts.filter(w=>w.id!==previous?.id).concat(workout).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
-    const result = adaptive.replan(list,{...state.settings?.adaptive,today,ftp:state.settings?.ftp,weeklyHours:state.settings?.plan?.weeklyHours,
+    const result = adaptive.replan(list,{...state.settings?.adaptive,today,ftp:state.settings?.ftp,plan:state.settings?.plan,plans:state.settings?.plans,
       activities:state.activities,wellness:state.wellness || []});
     const selected = result.workouts.find(w=>w.id===workout.id);
     const changedElsewhere = result.changes.filter(change=>change.id!==workout.id);
-    return {workout:selected,previous,workouts:result.workouts,blocked,evidence,changedElsewhere,day:result.days[date]};
+    const durationNote = recipe.minutes < requested ? `Your available time limits this ride to ${recipe.minutes} minutes.` : "";
+    return {workout:selected,previous,workouts:result.workouts,blocked,evidence,changedElsewhere,day:result.days[date],durationNote};
   }
 
   function profile(workout) {
@@ -131,7 +146,7 @@
     // All interpolated options and UI markup are application-owned constants.
     dialog.innerHTML = `<div class="dialog-head"><h2 id="workout-picker-title">${workoutId?'Find an alternate':'Create workout'}</h2><button class="icon-button" data-close aria-label="Close">×</button></div>
       <div class="field-grid"><label class="field">Workout date<input data-date type="date"></label>
-      <label class="field">Available minutes<input data-minutes type="number" min="20" max="360" step="1"></label>
+      <label class="field">Available minutes<input data-minutes type="number" min="15" max="360" step="1"></label>
       <label class="field">Focus<select data-focus><option value="auto">Use plan and recent rides</option>${Object.entries(zones).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>
       <label class="field">Difficulty<select data-dose>${difficultyNames.map((label,i)=>`<option value="${i}">${label}</option>`).join('')}</select></label></div>
       <section class="workout-choice" aria-live="polite"><h3 data-title></h3><div data-metrics></div><p data-notes></p><p data-why></p></section>
@@ -139,7 +154,7 @@
       <div class="dialog-actions"><button class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div>`;
     const el = key=>dialog.querySelector(`[data-${key}]`);
     el('date').min=today; el('date').value=initial?.date || date; el('date').disabled=!!workoutId;
-    el('minutes').value=Math.max(20,Math.min(360,Math.round(initial?.minutes || minutes)));
+    el('minutes').value=Math.max(15,Math.min(360,Math.round(initial?.minutes || minutes)));
     el('focus').value=focus;
     el('dose').value='1';
     let shown = null;
@@ -153,7 +168,7 @@
         el('title').textContent=workout.title;
         el('metrics').textContent=`${workout.minutes} min · ${stress} estimated TSS`;
         el('notes').textContent=workout.notes || '';
-        el('why').textContent=workout.adaptive?.reason || day?.reason || '';
+        el('why').textContent=[shown.durationNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(' ');
         el('week').textContent=`${evidence.count} recorded ${evidence.count===1?'activity':'activities'} and ${evidence.load} estimated load points in the seven days through ${evidence.end}.`;
         const other = changedElsewhere.length;
         const replacement = previous ? `Replaces ${previous.title} (${previous.minutes} min).` : `Adds a workout on ${workout.date}.`;

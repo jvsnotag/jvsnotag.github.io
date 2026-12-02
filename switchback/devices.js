@@ -9,9 +9,14 @@
 
   function exportsBetween(start, end) {
     const matches = window.RideAdaptive.matchPlannedRides(state.workouts, state.activities);
-    const remaining = window.RideAdaptive.unlinkedActivities(state.activities, matches);
-    const ridden = new Set(remaining.filter(a => a.sport === "cycling").map(a => a.date));
-    const planned = state.workouts.filter(w => w && !w.done && (!ridden.has(w.date) || w.followUp?.choice === "keep"));
+    const remaining = window.RideAdaptive.unlinkedActivities(state.activities, matches, state.workouts);
+    const ridesByDate = new Map();
+    for (const a of remaining.filter(window.RideAdaptive.isRecordedRide)) {
+      if (!ridesByDate.has(a.date)) ridesByDate.set(a.date, []);
+      ridesByDate.get(a.date).push(a);
+    }
+    const planned = state.workouts.filter(w => w && !w.done &&
+      (!ridesByDate.has(w.date) || window.RideAdaptive.matchesFollowUp(w,ridesByDate.get(w.date))));
     return window.RideZwift.upcoming(planned, start, end);
   }
 

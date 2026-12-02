@@ -22,11 +22,20 @@
   let openedSettings;
   let cachedForecast;
 
+  function effectiveSettings(state,today) {
+    const active = window.RideAdaptive.planForDate(window.RideAdaptive.seasonPlans(state.settings),today);
+    return {...defaults,...state.settings.adaptive,...(active?.approach ? {approach:active.approach} : {})};
+  }
+
+  function settingsSnapshot(state) {
+    return JSON.stringify([state.settings.adaptive, state.settings.plan, state.settings.plans]);
+  }
+
   function openSettings() {
     if (!host()) return;
     const state = host().getState();
-    const settings = {...defaults,...state.settings.adaptive};
-    openedSettings = JSON.stringify(state.settings.adaptive || {});
+    const settings = effectiveSettings(state,host().today);
+    openedSettings = settingsSnapshot(state);
     form.elements.approach.value = settings.approach;
     for (const key of flags) form.elements[key].checked = settings[key];
     for (const zone of Object.keys(zones)) form.elements["zone-" + zone].value = settings.zoneApproaches?.[zone] || "";
@@ -44,7 +53,7 @@
   form.addEventListener("submit", e => {
     e.preventDefault();
     if (!host()?.canEdit()) return dialog.close();
-    if (openedSettings !== JSON.stringify(host().getState().settings.adaptive || {})) {
+    if (openedSettings !== settingsSnapshot(host().getState())) {
       dialog.close();
       openSettings();
       byId("smart-access-note").textContent = "Preferences changed on another device. Review the current settings.";
@@ -61,12 +70,11 @@
   byId("smart-close").addEventListener("click", () => dialog.close());
   byId("smart-open").addEventListener("click", openSettings);
 
-  function pendingReview(state, selected, today, recordedIds) {
+  function pendingReview(state, selected, today, recordings) {
     return state.workouts.find(w => {
       if (w.date !== selected || !host().canReviewReplacement(w)) return false;
       if (selected < today || w.followUp?.choice !== "keep") return true;
-      const reviewed = w.followUp?.activityIds || [];
-      return !recordedIds.every(id => reviewed.includes(id)) || reviewed.length !== recordedIds.length;
+      return !window.RideAdaptive.matchesFollowUp(w,recordings);
     });
   }
 
@@ -74,7 +82,7 @@
     if (!host()) return;
     visibleDay = selected;
     const state = host().getState();
-    const settings = {...defaults,...state.settings.adaptive};
+    const settings = effectiveSettings(state,today);
     const since = window.RidePlanner.addDays(today, -6);
     const week = state.activities.filter(a => a.date >= since && a.date <= today);
     const load = week.reduce((sum, a) => sum + window.RideAdaptive.activityLoad(a, state.settings.ftp), 0);
@@ -84,7 +92,7 @@
     const signal = byId("smart-load-signal");
     signal.hidden = true;
     if (selected >= today && settings.fatigueDetection) {
-      const inputs = [today,state.workouts,state.activities,state.wellness,state.settings.adaptive,state.settings.ftp,state.settings.plan];
+      const inputs = [today,state.workouts,state.activities,state.wellness,state.settings.adaptive,state.settings.ftp,state.settings.plan,state.settings.plans];
       if (!cachedForecast || !inputs.every((v,i) => v === cachedForecast.inputs[i])) {
         cachedForecast = {inputs,days:host().replan(state.workouts).days};
       }
@@ -103,9 +111,10 @@
     const matches = plannedMatches || window.RideAdaptive.matchPlannedRides(state.workouts,state.activities);
     const candidates = host().replacementRides(selected,matches);
     if (!candidates.length) return;
-    const recorded = window.RideAdaptive.unlinkedActivities(state.activities.filter(a => a.date === selected), matches);
+    const recorded = window.RideAdaptive.unlinkedActivities(state.activities.filter(a => a.date === selected), matches, state.workouts)
+      .filter(window.RideAdaptive.isRecordedRide);
     const ids = recorded.map(a => String(a.id)).sort();
-    const pending = pendingReview(state, selected, today, ids);
+    const pending = pendingReview(state, selected, today, recorded);
     if (!pending) return;
     panel.hidden = false;
     const prompt = document.createElement("p");

@@ -40,6 +40,7 @@
   let accountPageController;
   let period = "month";
   let selected = today;
+  let selectedPlanId = "";
   let undoMove = null;
   let notificationTimer;
   let dragId = "";
@@ -96,7 +97,8 @@
   }
   function replan(workouts, options = {}) {
     return window.RideAdaptive.replan(workouts,{
-      ...window.RideAdaptive.defaults, weeklyHours:state.settings.plan?.weeklyHours,
+      ...window.RideAdaptive.defaults, plan:state.settings.plan, plans:state.settings.plans,
+      weeklyHours:state.settings.plans?.length ? undefined : state.settings.plan?.weeklyHours,
       ...state.settings.adaptive, ...options,
       today, activities:state.activities, wellness:state.wellness, ftp:state.settings.ftp
     });
@@ -452,20 +454,131 @@
     if ($("#suggestion-message").hidden) window.RideWorkoutTools.renderSuggestions(cards,minutes,api);
     else cards.textContent="";
   }
-  function renderPlanSummary() {
-    const plan=state.settings.plan;
-    const event=goalEvent();
-    const details=[];
-    if (event) details.push(["Goal event",event.title+" · "+weekday(event.date)]);
-    if (plan) {
-      const weekdays=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-      details.push(["Weekly training time",number(plan.weeklyHours,2)+" hours"],
-        ["Riding days",plan.weekdays.map(day=>weekdays[day]).join(", ")]);
+  const fullPlanDate = date => fmt(date,{month:"short",day:"numeric",year:"numeric"});
+  const daysApart = (start,end) => Math.round((Date.parse(end)-Date.parse(start))/86400000);
+  const planCalendarLink = (date,label) => '<a href="#calendar" data-nav="calendar" data-plan-week="'+
+    escape(date)+'">'+label+'</a>';
+
+  function planTimeline(weeks,plan) {
+    if (!weeks.length) return '<p class="plan-empty">No scheduled weeks in this date range.</p>';
+    const phases=[];
+    for (const week of weeks) {
+      const name=week.phase || "Scheduled";
+      const previous=phases.at(-1);
+      if (previous && previous.name===name && P.addDays(previous.weeks.at(-1).date,7)===week.date) previous.weeks.push(week);
+      else phases.push({name,weeks:[week]});
     }
-    $("#plan-summary").innerHTML=details.length
-      ? '<h2 id="plan-heading">Your training plan</h2>'+metricRows(details)
-      : '<h2 id="plan-heading">Build toward an event</h2><p>Choose your goal, riding days, and weekly hours. Preview each week before adding the plan to your calendar.</p>';
-    $("#plan-builder-open").textContent=plan ? "Revise plan" : "Build a plan";
+    return '<ol class="plan-phases">'+phases.map(block=>{
+      const first=block.weeks[0].date, last=block.weeks.at(-1).date;
+      const start=first<plan.startDate ? plan.startDate : first;
+      const end=P.addDays(last,6)>plan.eventDate ? plan.eventDate : P.addDays(last,6);
+      const current=today>=start && today<=end;
+      const dates=short(start)+' – '+short(end);
+      const links=block.weeks.map(row=>{
+        const n=1+Math.round(daysApart(monday(plan.startDate),row.date)/7);
+        return '<li>'+planCalendarLink(row.date,'<span>Week '+n+' · '+escape(short(row.date))+'</span><span>'+
+          escape(duration(row.minutes))+' · '+number(row.load)+' TSS '+icon("chevron-right")+'</span>')+'</li>';
+      }).join("");
+      return '<li><details'+(current?' open':'')+'><summary><strong>'+escape(block.name)+'</strong>'+
+        (current?' <span class="plan-this-week">Current phase</span>':'')+
+        '<small>'+escape(dates)+'</small></summary><ul>'+links+'</ul></details></li>';
+    }).join("")+'</ol>';
+  }
+
+  function planEvents(plan,rows) {
+    if (!plan.events.length) return "";
+    const events=[...plan.events].sort((a,b)=>a.date.localeCompare(b.date));
+    return '<section class="workspace-card"><h3>Plan events</h3><ul class="plan-rows">'+events.map(event=>{
+      const ride=rows.find(w=>w.type==="race" && ((w.eventId && w.eventId===event.id) || (w.date===event.date && w.title===event.name)));
+      const detail=[fullPlanDate(event.date),ride?.venue,ride?.goalTime].filter(Boolean).join(" · ");
+      const label='<span class="event-priority" aria-label="'+escape(event.priority)+' priority">'+escape(event.priority)+'</span>'+
+        '<span class="plan-row-text"><strong>'+escape(event.name)+'</strong><small>'+escape(detail)+'</small></span>'+icon("chevron-right");
+      return '<li>'+(ride ? '<button type="button" data-workout="'+escape(ride.id)+'">'+label+'</button>' :
+        planCalendarLink(event.date,label))+'</li>';
+    }).join("")+'</ul></section>';
+  }
+
+  function renderPlanSummary() {
+    const plans=window.RidePlanBuilder.listPlans(state,today);
+    const plan=plans.find(item=>item.id===selectedPlanId) || window.RidePlanBuilder.primaryPlan(plans,today);
+    const summary=$("#plan-summary");
+    const newButton=canEdit() ? '<button type="button" id="plan-builder-new" class="button" data-plan-mode="new">Build another plan</button>' : "";
+    if (!plan) {
+      summary.innerHTML='<section class="workspace-card plan-empty-state"><h2>Build your training plan</h2>'+
+        '<p>Choose an event or fitness goal, set your riding week, and preview the workouts on your calendar.</p>'+
+        (canEdit()?'<button type="button" id="plan-builder-open" class="button primary" data-plan-mode="new">Build a plan</button>':'')+'</section>';
+      return;
+    }
+    const switcher=plans.length>1 ? '<label class="plan-picker">View plan<select id="plan-picker">'+plans.map(item=>{
+      const status=item.startDate>today ? "Upcoming" : item.eventDate<today ? "Past" : "Current";
+      return '<option value="'+escape(item.id)+'"'+(item.id===plan.id?' selected':'')+'>'+escape(item.name)+' · '+status+'</option>';
+    }).join("")+'</select></label>' : "";
+    const rows=state.workouts.filter(w=>w.date>=plan.startDate && w.date<=plan.eventDate)
+      .sort((a,b)=>a.date.localeCompare(b.date) || (a.plannedRide?.startTime || "").localeCompare(b.plannedRide?.startTime || "") ||
+        a.id.localeCompare(b.id));
+    const planRows=rows.filter(w=>w.planId===plan.id || (/^(plan|builder)-/.test(w.id) && !w.planId));
+    const weeks=window.RidePlanBuilder.weekRows(planRows,plan.startDate,plan.eventDate);
+    const weekTotal=1+Math.round(daysApart(monday(plan.startDate),monday(plan.eventDate))/7);
+    const weekNumber=1+Math.round(daysApart(monday(plan.startDate),monday(today))/7);
+    const scheduled=today<plan.startDate, finished=today>plan.eventDate;
+    const reference=scheduled ? plan.startDate : finished ? plan.eventDate : today;
+    const week=weeks.find(w=>w.date===monday(reference));
+    const progress=scheduled ? 'Starts '+weekday(plan.startDate) : finished ? 'Plan ended' :
+      'Week '+weekNumber+' of '+weekTotal;
+    const status=scheduled ? "Upcoming plan" : finished ? "Past plan" : "Current plan";
+    const weekdays=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+    const days=[1,2,3,4,5,6,0].filter(d=>plan.weekdays.includes(d)).map(d=>weekdays[d]).join(", ");
+    const durationLabel=plan.source==="calendar" ? "Typical riding week" : "Weekly availability";
+    const goal=plan.mode==="fitness" ? '<div><dt>Training goal</dt><dd>'+escape(window.RidePlanBuilder.goals[plan.goal])+'</dd></div>' : "";
+    const schedule='<dl class="plan-at-a-glance">'+goal+'<div><dt>'+durationLabel+'</dt><dd>'+escape(duration(plan.weeklyHours*60))+
+      '</dd></div><div><dt>Riding days</dt><dd>'+escape(days)+'</dd></div>'+
+      (plan.source==="calendar"?'':'<div><dt>Approach</dt><dd>'+escape(plan.approach)+'</dd></div>')+'</dl>';
+    const editButton=canEdit() && !finished ? '<button type="button" id="plan-builder-open" data-plan-mode="edit" data-plan-id="'+
+      escape(plan.id)+'" class="button primary">Edit plan</button>' : "";
+    const removeButton=editButton ? '<button type="button" data-remove-plan="'+escape(plan.id)+'" class="plan-remove">Remove plan</button>' : "";
+    const controls=editButton || newButton ? '<div class="page-actions">'+editButton+newButton+'</div>' : "";
+    const matches=plannedMatches();
+    const rides=rows.filter(w=>w.date>=today && !w.done && w.type!=="rest" && w.type!=="race" && !replaced(w) && !matches.has(w.id)).slice(0,4);
+    const upcoming=rides.length ? '<ul class="plan-rows">'+rides.map(w=>{
+      const info=[weekday(w.date),duration(w.minutes),w.adaptive?.reason ? "Adapted" : ""].filter(Boolean).join(" · ");
+      return '<li><button type="button" data-workout="'+escape(w.id)+'"><span class="plan-workout-icon" data-type="'+escape(w.type)+'">'+icon("bike")+'</span>'+
+        '<span class="plan-row-text"><strong>'+escape(w.title)+'</strong><small>'+escape(info)+'</small></span>'+icon("chevron-right")+'</button></li>';
+    }).join("")+'</ul>' : '<p class="plan-empty">No upcoming workouts in this plan window.</p>';
+    summary.innerHTML=switcher+'<section class="workspace-card plan-cover"><div class="plan-cover-head"><div><p class="plan-status">'+
+      icon("layers")+status+'</p><h2 id="plan-heading">'+escape(plan.name)+'</h2><p class="plan-dates">'+
+      escape(fullPlanDate(plan.startDate))+' – '+escape(fullPlanDate(plan.eventDate))+'</p></div>'+controls+'</div>'+
+      '<div class="plan-progress"><strong>'+escape(progress)+'</strong>'+
+      (week?.phase ? '<span>'+escape(week.phase)+'</span>' : '')+
+      '<progress aria-label="Elapsed plan weeks" value="'+(scheduled?0:finished?weekTotal:weekNumber)+'" max="'+weekTotal+'"></progress></div>'+
+      '<div class="plan-cover-footer">'+schedule+removeButton+'</div></section><div class="plan-dashboard-grid"><section class="workspace-card"><div class="plan-panel-head"><h3>Upcoming workouts</h3>'+
+      planCalendarLink(reference,"View week")+'</div>'+upcoming+'</section>'+planEvents(plan,rows)+'</div>'+
+      '<section class="workspace-card plan-timeline"><h3>Phase timeline</h3>'+planTimeline(weeks,plan)+'</section>';
+  }
+  function reviewPlanRemoval(planId) {
+    if (!canEdit()) return;
+    const plan=window.RidePlanBuilder.listPlans(state,today).find(item=>item.id===planId);
+    if (!plan || plan.eventDate<today) return;
+    const expectedWorkouts=state.workouts, expectedActivities=state.activities, expectedWellness=state.wellness;
+    const originalSettings=JSON.stringify(state.settings), originalDate=today;
+    let result;
+    try { result=window.RidePlanBuilder.removalPreview(state,planId,today); }
+    catch (error) { notify(error.message); return; }
+    modal(modalHead("Training plans","Remove "+plan.name+"?")+'<div class="dialog-body">'+
+      '<p>Removing this plan clears its eligible scheduled workouts and rest days from today onward.</p>'+
+      metricRows([["Entries to remove",result.removed],["Past or protected entries kept",result.kept],["Plan events kept",result.eventsKept]])+
+      '<p class="muted">Recorded rides, past workouts, and protected sessions stay on your calendar.</p>'+
+      '<div class="dialog-actions"><button type="button" data-close class="button">Cancel</button>'+
+      '<button type="button" class="button danger" id="confirm-plan-removal">Remove plan</button></div></div>');
+    $("#confirm-plan-removal").onclick=()=>{
+      if (!canEdit()) return;
+      if (trainingDate()!==originalDate || state.workouts!==expectedWorkouts || state.activities!==expectedActivities ||
+          state.wellness!==expectedWellness || JSON.stringify(state.settings)!==originalSettings) {
+        close(); notify("Your calendar changed. Review the removal again."); return;
+      }
+      if (applyPlan({workouts:result.workouts,settings:result.settings,expectedWorkouts,expectedActivities,expectedWellness})) {
+        close(); notify("Plan removed.");
+      }
+    };
   }
   function clearAccountPage() {
     if (!accountPageController) return;
@@ -499,7 +612,6 @@
     $("#working-ftp-value").textContent=state.settings.ftp>0 ? number(state.settings.ftp)+" W" : "Set your FTP to see workout targets in watts.";
     $("#calendar-actions").hidden=!calendar || waiting;
     $("#planned-ride-open").hidden=!editing;
-    $("#plan-builder-open").hidden=!editing;
     $("#calendar-instructions").textContent=canEdit()
       ? "Select a ride for details. Drag it or use its date picker to move it."
       : "Select a ride to see its details.";
@@ -512,8 +624,12 @@
     $("#page-title").textContent=data ? "Training Data" : pageTitles[view];
     const event=calendar ? goalEvent() : null;
     const subtitle=$("#page-subtitle");
-    subtitle.textContent=event ? event.title+" · "+fmt(event.date,{month:"short",day:"numeric",year:"numeric"}) : "";
-    subtitle.hidden=!event;
+    const calendarPlan=calendar && !waiting ? window.RidePlanBuilder.currentPlan(state,today) : null;
+    if (calendarPlan && calendarPlan.eventDate>=today) {
+      subtitle.innerHTML='<a href="#training-plans" data-nav="plans" data-plan-id="'+escape(calendarPlan.id)+'">'+
+        escape(calendarPlan.name)+'</a> · Through '+escape(fullPlanDate(calendarPlan.eventDate));
+    } else subtitle.textContent=event ? event.title+" · "+fullPlanDate(event.date) : "";
+    subtitle.hidden=(!calendarPlan || calendarPlan.eventDate<today) && !event;
     $("#calendar-view").hidden=waiting || !calendar;
     $("#workouts-view").hidden=waiting || !workouts;
     $("#plans-view").hidden=waiting || view!=="plans";
@@ -565,8 +681,10 @@
   }
   function metricRows(rows) { return rows.map(([k,v])=>'<div class="info-row"><span>'+escape(k)+'</span><strong>'+escape(v)+'</strong></div>').join(""); }
   function moveForm(w) {
-    const end=w.plannedRide ? null : planEnd();
-    return '<form id="move-session" data-id="'+escape(w.id)+'"><label class="field">Move to a different day<input type="date" name="target" required min="'+today+'"'+
+    const plan=workoutPlan(w);
+    const start=plan?.startDate>today ? plan.startDate : today;
+    const end=plan?.eventDate;
+    return '<form id="move-session" data-id="'+escape(w.id)+'"><label class="field">Move to a different day<input type="date" name="target" required min="'+start+'"'+
       (end ? ' max="'+end+'"' : '')+' value="'+w.date+'"></label><div class="dialog-actions"><button class="button primary" type="submit">Preview move</button></div></form>';
   }
   function planDetails(id) {
@@ -584,33 +702,42 @@
       return;
     }
     const metrics=w.type==="rest"?[]:[["Planned duration",duration(w.minutes)],["Estimated stress",number(P.stress(w),1)+" TSS"]];
+    const rideFormats={indoor:"Indoor workout", outdoor:"Outdoor workout", solo:"Solo ride", group:"Group ride", "zwift-race":"Zwift race"};
+    if (w.rideMode && w.type!=="rest") metrics.push(["Ride format",rideFormats[w.rideMode] || w.rideMode]);
     if(w.ifactor>0 && w.type!=="race" && w.type!=="strength") {
       if(state.settings.ftp>0) metrics.push(["Estimated normalized power",number(w.ifactor*state.settings.ftp)+" W · IF "+number(w.ifactor,2)]);
       else metrics.push(["Intensity factor",number(w.ifactor,2)]);
     }
     const tag=replaced(w)?"Replaced by recorded ride":w.fixed||w.type==="race"?"Fixed event":w.done?"Completed":w.phase||"Scheduled session";
     const unlock=w.pinned && canMove(w)?'<button type="button" class="button" data-unpin="'+escape(id)+'">Allow automatic changes</button>':"";
-    const alternate=canMove(w) && ["endurance","recovery","tempo","threshold","vo2"].includes(w.type)?'<button type="button" class="button" data-alternate="'+escape(id)+'">Find an alternate</button>':"";
+    const alternate=canMove(w) && !w.fixed && !w.pinned && ["endurance","recovery","tempo","threshold","vo2"].includes(w.type)?'<button type="button" class="button" data-alternate="'+escape(id)+'">Find an alternate</button>':"";
     const recorded = canReviewReplacement(w) ? replacementRides(w.date) : [];
     const review = recorded.length ?
       '<form id="replace-recorded-workout"><label class="field">Recorded ride<select name="recording">'+recorded.map(a =>
         '<option value="'+escape(a.id)+'">'+escape(a.title+' · '+duration(a.minutes))+'</option>').join("")+
       '</select></label><button class="button" type="submit">Replace with recorded ride</button></form>' : "";
+    const eventPlan=w.type==="race" && w.date>=today && canEdit() &&
+      window.RidePlanBuilder.listPlans(state,today).find(plan=>plan.mode==="event" &&
+        w.date>=plan.startDate && w.date<=plan.eventDate);
+    const included=eventPlan && eventPlan.events.some(event=>event.date===w.date && (event.name===w.title || event.id===w.eventId));
+    const editEvent=eventPlan ? '<button type="button" class="button" data-plan-mode="edit" data-plan-step="events" data-plan-id="'+
+      escape(eventPlan.id)+'">'+(included ? "Edit plan events" : "Include in plan")+'</button>' : "";
     const download=(devicesReady || (hosted && boardLoaded)) && window.RideDevices.canDownload(id)
       ? '<button type="button" class="button" data-zwift-download="'+escape(id)+'">Download Zwift workout (.zwo)</button>' : '';
     modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+'<p class="session-notes">'+escape(w.notes||"")+'</p>'+
-      adaptationDetails(w)+'<div class="prescription-actions">'+download+alternate+unlock+'</div>'+review+(!canEdit()?'':canMove(w)?moveForm(w):notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout."))+'</div>');
+      adaptationDetails(w)+'<div class="prescription-actions">'+download+alternate+unlock+editEvent+'</div>'+review+(!canEdit()||editEvent?'':canMove(w)?moveForm(w):notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout."))+'</div>');
     $("#replace-recorded-workout")?.addEventListener("submit", event => {
       event.preventDefault();
       if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
       else notify("Your calendar changed. Open the workout again.");
     });
   }
-  function planEnd() {
-    const end=state.settings.plan?.eventDate;
-    return end ? state.workouts.reduce((last,w)=>w.date > last ? w.date : last,end) : null;
+  function workoutPlan(w) {
+    if (w.plannedRide || (!w.planId && !/^(plan|builder)-/.test(w.id))) return null;
+    const plans=window.RidePlanBuilder.listPlans(state,today);
+    return plans.find(plan=>w.planId ? w.planId===plan.id : w.date>=plan.startDate && w.date<=plan.eventDate);
   }
-  function applyPlan({workouts,settings={},expectedWorkouts,expectedActivities,expectedWellness}) {
+  function applyPlan({workouts,settings={},editedPlanId,expectedWorkouts,expectedActivities,expectedWellness}) {
     if (!canEdit() || (expectedWorkouts && expectedWorkouts!==state.workouts) ||
         (expectedActivities && expectedActivities!==state.activities) ||
         (expectedWellness && expectedWellness!==state.wellness)) return false;
@@ -619,13 +746,20 @@
     state.settings={...state.settings,...settings};
     if (!save()) {state.workouts=previousWorkouts;state.settings=previousSettings;return false;}
     undoMove=null;
+    if (editedPlanId) selectedPlanId=editedPlanId;
     render();
     return true;
   }
   function applySettings(adaptive) {
     if (!canEdit()) return false;
     adaptive={...state.settings.adaptive,...adaptive};
-    return applyPlan({workouts:replan(state.workouts,adaptive).workouts,settings:{adaptive}});
+    const settings={adaptive};
+    const current=state.settings.plans?.find(plan=>plan.startDate<=today && today<=plan.eventDate);
+    if (current && current.approach!==adaptive.approach) {
+      settings.plans=state.settings.plans.map(plan=>plan.id===current.id ? {...plan,approach:adaptive.approach} : plan);
+      settings.plan={...current,approach:adaptive.approach};
+    }
+    return applyPlan({workouts:replan(state.workouts,{...adaptive,...settings}).workouts,settings});
   }
   function canReviewReplacement(w) {
     return canEdit() && w.date<=today && !w.done && !w.fixed && !w.plannedRide && !replaced(w) &&
@@ -633,7 +767,7 @@
   }
   function replacementRides(date, matches=plannedMatches()) {
     const adaptive=window.RideAdaptive;
-    return adaptive.unlinkedActivities(recordsForView(),matches).filter(a =>
+    return adaptive.unlinkedActivities(recordsForView(),matches,state.workouts).filter(a =>
       adaptive.isRecordedRide(a) && (adaptive.recordedRideStart(a)?.date || a.date)===date &&
       !state.workouts.some(w => replaced(w) && w.followUp.activityIds.includes(String(a.id))));
   }
@@ -646,7 +780,7 @@
       if (ids.length!==1 || !replacementRides(workout.date).some(a=>String(a.id)===ids[0])) return false;
     } else {
       if (workout.date!==today) return false;
-      const recorded=window.RideAdaptive.unlinkedActivities(state.activities.filter(a=>a.date===today),plannedMatches());
+      const recorded=window.RideAdaptive.unlinkedActivities(state.activities.filter(a=>a.date===today && window.RideAdaptive.isRecordedRide(a)),plannedMatches(),state.workouts);
       const actual=new Set(recorded.map(a=>String(a.id)));
       if (!ids.length || ids.length!==actual.size || ids.some(activityId=>!actual.has(activityId))) return false;
     }
@@ -661,8 +795,12 @@
     const settings=JSON.stringify(state.settings), previewDate=today;
     const keepDose=pinPrescription ?? Boolean(w.pinned);
     const matches=plannedMatches();
-    const additionalTo=window.RideAdaptive.unlinkedActivities(activities.filter(a=>a.date===target),matches).map(a=>String(a.id));
-    const moved=P.reschedule(original,id,target,today,{endDate:w.plannedRide ? null : planEnd(),matches,additionalTo,pinPrescription:keepDose});
+    const additionalTo=window.RideAdaptive.unlinkedActivities(activities.filter(a=>a.date===target && window.RideAdaptive.isRecordedRide(a)),matches,state.workouts).map(a=>String(a.id));
+    const plan=workoutPlan(w);
+    const prep=window.RideAdaptive.preparationDays(original,window.RideAdaptive.seasonPlans(state.settings));
+    const preRace=prep.has(Date.parse(target+"T00:00:00Z")/86400000);
+    const moved=P.reschedule(original,id,target,today,{startDate:plan?.startDate,endDate:plan?.eventDate,preRace,
+      matches,additionalTo,pinPrescription:keepDose});
     if(moved.error){modal(modalHead("Schedule adjustment","Move unavailable")+'<div class="dialog-body">'+notice(moved.error)+'<div class="dialog-actions"><button class="button" data-workout="'+escape(id)+'">Choose another date</button><button class="button primary" data-close>Close</button></div></div>');return;}
     const projected=replan(moved.workouts);
     const byId=new Map(projected.workouts.map(row=>[row.id,row]));
@@ -891,6 +1029,12 @@
   const menu=$("#workspace-menu");
   const setMenu=open=>menu.setAttribute("aria-expanded",String(open));
   $("#suggestion-duration").addEventListener("input",renderSuggestions);
+  $("#plan-summary").addEventListener("change",event=>{
+    if (event.target.id!=="plan-picker") return;
+    selectedPlanId=event.target.value;
+    renderPlanSummary();
+    $("#plan-picker")?.focus();
+  });
   document.addEventListener("keydown",event=>{
     if (event.key==="Escape" && menu.getAttribute("aria-expanded")==="true") {
       setMenu(false);
@@ -916,6 +1060,8 @@
     if(b.dataset.nav){
       if (b.tagName==="A" && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
       e.preventDefault();
+      if (b.dataset.planWeek) {selected=b.dataset.planWeek;period="week";}
+      if (b.dataset.nav==="plans" && b.dataset.planId) selectedPlanId=b.dataset.planId;
       setMenu(false);
       const section=b.dataset.section || "";
       const hash="#"+(section || pagePaths[b.dataset.nav]);
@@ -945,7 +1091,8 @@
     if(b.dataset.zwiftDownload && (devicesReady || (hosted && boardLoaded))){window.RideDevices.download(b.dataset.zwiftDownload);return;}
     if(b.dataset.action==="ftp" && canEdit()){ftpDetails();return;}
     if (b.id==="planned-ride-open" && canEdit()) {plannedRideEditor(null);return;}
-    if (b.id==="plan-builder-open" && canEdit()) {window.RidePlanBuilder.open(state,api);return;}
+    if (b.dataset.removePlan && canEdit()) {reviewPlanRemoval(b.dataset.removePlan);return;}
+    if (b.dataset.planMode && canEdit()) {window.RidePlanBuilder.open(state,api,{mode:b.dataset.planMode,planId:b.dataset.planId,step:b.dataset.planStep});return;}
     if (b.id==="workout-tools-open" || b.dataset.suggestedFocus) {openWorkoutTools(undefined,b.dataset.suggestedFocus);return;}
     if (b.dataset.alternate && canEdit()) {openWorkoutTools(b.dataset.alternate);return;}
     if (b.dataset.unpin && canEdit()) {
@@ -1047,7 +1194,7 @@
     Object.assign(state,{version:1,workouts:[],...D.initial(),settings:{ftp:null},nutrition:{days:{}}});
     visibleActivities=state.activities;
     savedWorkouts=state.workouts; savedActivities=state.activities; savedWellness=state.wellness;
-    undoMove=null; boardLoaded=false; boardWritable=false; dragId="";
+    undoMove=null; boardLoaded=false; boardWritable=false; dragId=""; selectedPlanId="";
     for (const selector of ["#calendar-grid","#today-panel","#secondary-view","#dialog-content",
       "#smart-summary","#smart-review","#smart-load-signal","#page-subtitle","#public-board-status","#plan-summary","#workout-suggestions","#working-ftp-value"]) {
       $(selector).textContent="";

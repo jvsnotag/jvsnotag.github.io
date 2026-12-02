@@ -12,6 +12,7 @@
     ["Ride steady endurance, keeping climbs controlled.", "endurance"]
   ]);
   const freeRideNotes = new Map([
+    ["Join a Zwift race that fits the scheduled time. Allow time to warm up and cool down. Race effort and load are estimates.", "threshold"],
     ["Two short tempo efforts within a mostly easy ride.", "tempo"],
     ["Spin easily with three short, relaxed accelerations, allowing full recovery.", "endurance"]
   ]);
@@ -151,12 +152,16 @@
 
   function buildWorkout(workout) { return makeFile(workout, new Set()); }
 
+  function scheduledForZwift(workout) {
+    return !workout.plannedRide && (workout.rideMode == null || workout.rideMode === "indoor");
+  }
+
   function upcoming(workouts, fromDate, throughDate) {
     if (!validDate(fromDate) || (throughDate != null && (!validDate(throughDate) || throughDate < fromDate))) {
       throw new Error("Choose a valid export date range.");
     }
     const files = [], skipped = [], usedNames = new Set();
-    const scheduled = workouts.filter(w => w && !w.plannedRide && !w.done && w.followUp?.choice !== "replace" && typeof w.date === "string" &&
+    const scheduled = workouts.filter(w => w && scheduledForZwift(w) && !w.done && w.followUp?.choice !== "replace" && typeof w.date === "string" &&
       w.date >= fromDate && (throughDate == null || w.date <= throughDate)).sort((a, b) =>
       a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
     for (const workout of scheduled) {
@@ -172,5 +177,5 @@
     return {version: 1, files: files.map(({id, date, filename, xml}) => ({id, date, filename, xml}))};
   }
 
-  return {buildWorkout, upcoming, packagePlan, powerProfile};
+  return {buildWorkout, upcoming, packagePlan, powerProfile, scheduledForZwift};
 });
