@@ -532,13 +532,14 @@
     const updated=state.workouts.map(w=>w===workout ? {...w,followUp:{choice,activityIds:ids}} : w);
     return applyPlan({workouts:replan(updated).workouts});
   }
-  function previewMove(id,target) {
+  function previewMove(id,target,pinPrescription) {
     const w=state.workouts.find(x=>x.id===id); if(!w)return;
     if(!canMove(w)){notify("This session is locked in place.");return;}
     if(target===w.date){notify("Choose a different date for this session.");return;}
     const original=state.workouts, activities=state.activities, wellness=state.wellness;
     const settings=JSON.stringify(state.settings), previewDate=today;
-    const moved=P.reschedule(original,id,target,today,{endDate:planEnd(),blockedDates:activities.map(a=>a.date)});
+    const keepDose=pinPrescription ?? Boolean(w.pinned);
+    const moved=P.reschedule(original,id,target,today,{endDate:planEnd(),blockedDates:activities.map(a=>a.date),pinPrescription:keepDose});
     if(moved.error){modal(modalHead("Schedule adjustment","Move unavailable")+'<div class="dialog-body">'+notice(moved.error)+'<div class="dialog-actions"><button class="button" data-workout="'+escape(id)+'">Choose another date</button><button class="button primary" data-close>Close</button></div></div>');return;}
     const projected=replan(moved.workouts);
     const byId=new Map(projected.workouts.map(row=>[row.id,row]));
@@ -552,15 +553,20 @@
     }).join("");
     const noChange=state.settings.adaptive?.workoutSwap===false || state.settings.adaptive?.fatigueDetection===false ?
       "No additional prescriptions changed. Automatic fatigue-based workout swaps are off." :
-      "Your other prescriptions fit the projected load and recovery spacing.";
+      "The projected load and recovery spacing allow the eligible workouts to stay as scheduled.";
     const explanation=adjustments ? '<ul class="changes-list prescription-changes">'+adjustments+'</ul>' :
       '<p class="muted">'+noChange+'</p>';
     const destination = original.filter(row => row.date === target && !replaced(row) && row.type !== "rest");
     const sameDay = destination.length ? '<p>Already scheduled for '+escape(short(target))+' · '+escape(destination.map(row => row.title).join(", "))+
       '. Eligible workouts can adapt to the combined load.</p>' : "";
-    modal(modalHead("Move workout","Review training changes")+'<div class="dialog-body"><p>Move <strong>'+escape(w.title)+'</strong> to '+escape(weekday(target))+' at its current prescription.</p>'+sameDay+'<ul class="changes-list">'+dates+
+    const pinControl='<label><input type="checkbox" id="move-pin"'+(keepDose?' checked':'')+'> Keep this workout at its current prescription</label>';
+    modal(modalHead("Move workout","Review training changes")+'<div class="dialog-body"><p>Move <strong>'+escape(w.title)+'</strong> to '+escape(weekday(target))+'.</p>'+pinControl+sameDay+'<ul class="changes-list">'+dates+
       '</ul><h3 class="adaptation-subtitle">Workout adjustments ('+projected.changes.length+')</h3>'+explanation+
       '<div class="dialog-actions"><button class="button" data-close>Cancel</button><button class="button primary" id="apply-move">Apply changes</button></div></div>');
+    $("#move-pin").addEventListener("change",e=>{
+      previewMove(id,target,e.target.checked);
+      $("#move-pin")?.focus();
+    });
     $("#apply-move").addEventListener("click",()=>{
       if (!canEdit()) {close();return;}
       if (previewDate!==trainingDate() || settings!==JSON.stringify(state.settings) ||

@@ -324,6 +324,9 @@
       return !unlinked.length || (day >= start && !w.done && matchesFollowUp(w, unlinked));
     }
     const isPinned = w => !!w.plannedRide || w.pinned || w.fixed || w.done || pinned.has(w.id) || w.type === "race";
+    // Reserve fixed commitments first, then evaluate intervals before optional endurance.
+    // Use the baseline so recalculating an already adapted day gives the same order.
+    const priority = w => isPinned(w) ? 2 : Number(QUALITY.has(w.adaptive?.base?.type || w.type));
     // Reserve the rest of the week's planned minutes before considering an
     // extension. Completed dates use their real durations, including other sports.
     const weekOf = day => day - ((day + 3) % 7 + 7) % 7;
@@ -353,7 +356,7 @@
       let dayLevel = -1;
       let {load, hard} = estimateDay(actuals, ftp);
       const hardLimit = cap(history.chronic * 2, 85, 125) * approach;
-      const ordered = planned.slice().sort((i, j) => Number(isPinned(workouts[j])) - Number(isPinned(workouts[i])) ||
+      const ordered = planned.slice().sort((i, j) => priority(workouts[j]) - priority(workouts[i]) ||
         String(workouts[i].id).localeCompare(String(workouts[j].id)));
       for (const i of ordered) {
         const w = workouts[i];
