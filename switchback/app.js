@@ -148,9 +148,21 @@
   function sum(rows,get) { return rows.reduce((total,row) => total+(Number(get(row))||0),0); }
   function ofWeek(matches, recordedStarts) {
     const a = monday(selected), b=P.addDays(a,6);
-    return state.workouts.filter(w=>!replaced(w)).map(w => {
-      const actual = matches.get(w.id);
-      return actual ? {...w, date:recordedStarts.get(actual.id).date, minutes:actual.minutes, tss:window.RideAdaptive.activityLoad(actual,state.settings.ftp)} : w;
+    const activities = new Map(recordsForView().map(activity => [String(activity.id),activity]));
+    const counted = new Set(Array.from(matches.values(), activity => String(activity.id)));
+    function actualWorkout(workout, activity) {
+      return {...workout, date:recordedStarts.get(activity.id)?.date ||
+        window.RideAdaptive.recordedRideStart(activity)?.date || activity.date,
+        minutes:activity.minutes, tss:window.RideAdaptive.activityLoad(activity,state.settings.ftp)};
+    }
+    return state.workouts.flatMap(w => {
+      if (!replaced(w)) return matches.has(w.id) ? [actualWorkout(w, matches.get(w.id))] : [w];
+      return w.followUp.activityIds.flatMap(id => {
+        const actual=activities.get(id);
+        if (!actual || counted.has(id)) return [];
+        counted.add(id);
+        return [actualWorkout(w,actual)];
+      });
     }).filter(w=>w.date>=a && w.date<=b);
   }
   function byDate(list, dateOf = row => row.date) {
@@ -280,7 +292,7 @@
       const cards = actual.map(a => {
         const start = recordedStarts.get(a.id);
         return {time:start?.time || "", html:actualCard(a, start?.plan, start?.time)};
-      }).concat(wo.filter(w => !matches.has(w.id)).map(w => ({time:w.plannedRide?.startTime || "", html:planCard(w)})));
+      }).concat(wo.filter(w => !matches.has(w.id) && !replaced(w)).map(w => ({time:w.plannedRide?.startTime || "", html:planCard(w)})));
       cards.sort((a,b) => a.time.localeCompare(b.time));
       html+='<div class="day'+(outside?' is-outside':'')+(d===today?' is-today':'')+(d===selected?' is-selected':'')+'" data-date="'+d+'"><div class="day-head"><button type="button" class="day-number" data-select="'+d+'" aria-label="View '+weekday(d)+'"'+(d===today?' aria-current="date"':'')+'>'+asDate(d).getDate()+'</button>'+(d===today?'<span class="day-tag">Today</span>':'')+'</div>'+cards.map(card => card.html).join('')+'</div>';
     }
@@ -300,7 +312,7 @@
     const max=Math.max(1,...cols.map(c=>c.load));
     const h=cols.map(c=>'<div class="chart-day" title="'+escape(weekday(c.d)+": "+number(c.load)+" planned TSS")+'"><div class="chart-track"><i class="chart-stick" data-type="'+(c.rows[0]?.type||"rest")+'" style="height:'+Math.max(2,Math.round(c.load/max*49))+'px"></i></div><small>'+fmt(c.d,{weekday:"narrow"})+'</small></div>').join("");
     $("#week-summary").innerHTML='<div class="rail-heading"><h2>Week overview</h2>'+icon("chart")+'</div><div class="week-dates">'+weekday(start)+' – '+short(P.addDays(start,6))+'</div><div class="week-chart" aria-label="Daily planned training stress">'+h+'</div><div class="week-totals"><div><b>'+week.filter(w=>w.minutes>0).length+'</b><span>Sessions</span></div><div><b>'+duration(sum(week,w=>w.minutes))+'</b><span>Volume</span></div><div><b>'+number(sum(week,P.stress))+'</b><span>Est. TSS</span></div></div>';
-    const plans=state.workouts.filter(w => w.date===selected && !matches.has(w.id));
+    const plans=state.workouts.filter(w => w.date===selected && !matches.has(w.id) && !replaced(w));
     const timed=plans.filter(w=>w.plannedRide).sort((a,b)=>a.plannedRide.startTime.localeCompare(b.plannedRide.startTime))[0];
     const w=timed || plans[0];
     const a=!timed && recordsForView().find(row=>(recordedStarts.get(row.id)?.date || row.date)===selected);
@@ -384,11 +396,21 @@
     const tag=replaced(w)?"Replaced by recorded ride":w.fixed||w.type==="race"?"Fixed event":w.done?"Completed":w.phase||"Scheduled session";
     const unlock=w.pinned && canMove(w)?'<button type="button" class="button" data-unpin="'+escape(id)+'">Allow automatic changes</button>':"";
     const alternate=canMove(w) && ["endurance","recovery","tempo","threshold","vo2"].includes(w.type)?'<button type="button" class="button" data-alternate="'+escape(id)+'">Find an alternate</button>':"";
+    const recorded = canReviewReplacement(w) ? replacementRides(w.date) : [];
+    const review = recorded.length ?
+      '<form id="replace-recorded-workout"><label class="field">Recorded ride<select name="recording">'+recorded.map(a =>
+        '<option value="'+escape(a.id)+'">'+escape(a.title+' · '+duration(a.minutes))+'</option>').join("")+
+      '</select></label><button class="button" type="submit">Replace with recorded ride</button></form>' : "";
     const lastDate=planEnd();
     const download=(devicesReady || (hosted && boardLoaded)) && window.RideDevices.canDownload(id)
       ? '<button type="button" class="button" data-zwift-download="'+escape(id)+'">Download Zwift workout (.zwo)</button>' : '';
     modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+'<p class="session-notes">'+escape(w.notes||"")+'</p>'+
-      adaptationDetails(w)+'<div class="prescription-actions">'+download+alternate+unlock+'</div>'+(!canEdit()?'':canMove(w)?'<form id="move-session" data-id="'+escape(id)+'"><label class="field">Move to a different day<input type="date" name="target" required min="'+today+'" max="'+lastDate+'" value="'+w.date+'"></label><div class="dialog-actions"><button class="button" data-close type="button">Close</button><button class="button primary" type="submit">Preview move</button></div></form>':notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.date<today?"Historical plan · "+(w.done?"completed":"completion unconfirmed"):"This day has recorded training and is locked."))+'</div>');
+      adaptationDetails(w)+'<div class="prescription-actions">'+download+alternate+unlock+'</div>'+review+(review || !canEdit()?'':canMove(w)?'<form id="move-session" data-id="'+escape(id)+'"><label class="field">Move to a different day<input type="date" name="target" required min="'+today+'" max="'+lastDate+'" value="'+w.date+'"></label><div class="dialog-actions"><button class="button" data-close type="button">Close</button><button class="button primary" type="submit">Preview move</button></div></form>':notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.date<today?"Historical plan · "+(w.done?"completed":"completion unconfirmed"):"This day has recorded training and is locked."))+'</div>');
+    $("#replace-recorded-workout")?.addEventListener("submit", event => {
+      event.preventDefault();
+      if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
+      else notify("Your calendar changed. Open the workout again.");
+    });
   }
   function planEnd() {
     return state.workouts.reduce((end,w)=>w.date > end ? w.date : end,today);
@@ -410,14 +432,29 @@
     adaptive={...state.settings.adaptive,...adaptive};
     return applyPlan({workouts:replan(state.workouts,adaptive).workouts,settings:{adaptive}});
   }
+  function canReviewReplacement(w) {
+    return canEdit() && w.date<=today && !w.done && !w.fixed && !w.plannedRide && !replaced(w) &&
+      ["recovery","endurance","tempo","threshold","vo2"].includes(w.type);
+  }
+  function replacementRides(date, matches=plannedMatches()) {
+    const adaptive=window.RideAdaptive;
+    return adaptive.unlinkedActivities(recordsForView(),matches).filter(a =>
+      adaptive.isRecordedRide(a) && (adaptive.recordedRideStart(a)?.date || a.date)===date &&
+      !state.workouts.some(w => replaced(w) && w.followUp.activityIds.includes(String(a.id))));
+  }
   function setFollowUp(id,choice,activityIds) {
-    if (!canEdit() || !["replace","keep"].includes(choice) || !Array.isArray(activityIds) || !activityIds.length) return false;
-    const workout=state.workouts.find(w=>w.id===id && w.date===today && !w.done && !w.fixed && w.type!=="race" && w.type!=="rest");
-    if (!workout) return false;
-    const recorded=window.RideAdaptive.unlinkedActivities(state.activities.filter(a=>a.date===today),plannedMatches());
-    const actual=new Set(recorded.map(a=>String(a.id)));
+    if (!Array.isArray(activityIds) || !["replace","keep"].includes(choice)) return false;
+    const workout=state.workouts.find(w=>w.id===id);
+    if (!workout || !canReviewReplacement(workout) || today!==trainingDate()) return false;
     const ids=[...new Set(activityIds.map(String))].sort();
-    if (today!==trainingDate() || ids.length!==actual.size || ids.some(activityId=>!actual.has(activityId))) return false;
+    if (choice==="replace") {
+      if (ids.length!==1 || !replacementRides(workout.date).some(a=>String(a.id)===ids[0])) return false;
+    } else {
+      if (workout.date!==today) return false;
+      const recorded=window.RideAdaptive.unlinkedActivities(state.activities.filter(a=>a.date===today),plannedMatches());
+      const actual=new Set(recorded.map(a=>String(a.id)));
+      if (!ids.length || ids.length!==actual.size || ids.some(activityId=>!actual.has(activityId))) return false;
+    }
     const updated=state.workouts.map(w=>w===workout ? {...w,followUp:{choice,activityIds:ids}} : w);
     return applyPlan({workouts:replan(updated).workouts});
   }
@@ -566,7 +603,7 @@
     else window.RideConnect.open();
   }
   const api={save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
-  window.RideTrainingHost={...api,get today(){return today;},getState:()=>state,applySettings,setFollowUp};
+  window.RideTrainingHost={...api,get today(){return today;},getState:()=>state,applySettings,setFollowUp,canReviewReplacement,replacementRides};
   function openWorkoutTools(workoutId) {
     close();
     window.RideWorkoutTools.open({getState:()=>state,today,canEdit,workoutId,apply:workouts=>applyPlan({workouts})});

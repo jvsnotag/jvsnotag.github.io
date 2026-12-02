@@ -61,9 +61,10 @@
   byId("smart-close").addEventListener("click", () => dialog.close());
   byId("smart-open").addEventListener("click", openSettings);
 
-  function pendingReview(state, today, recordedIds) {
+  function pendingReview(state, selected, today, recordedIds) {
     return state.workouts.find(w => {
-      if (w.date !== today || w.done || w.fixed || ["race","rest"].includes(w.type)) return false;
+      if (w.date !== selected || !host().canReviewReplacement(w)) return false;
+      if (selected < today || w.followUp?.choice !== "keep") return true;
       const reviewed = w.followUp?.activityIds || [];
       return !recordedIds.every(id => reviewed.includes(id)) || reviewed.length !== recordedIds.length;
     });
@@ -71,7 +72,7 @@
 
   function render(today, selected = today, plannedMatches) {
     if (!host()) return;
-    visibleDay = today;
+    visibleDay = selected;
     const state = host().getState();
     const settings = {...defaults,...state.settings.adaptive};
     const since = window.RidePlanner.addDays(today, -6);
@@ -99,23 +100,29 @@
     panel.hidden = true;
     if (!settings.followUp || !host().canEdit()) return;
     const matches = plannedMatches || window.RideAdaptive.matchPlannedRides(state.workouts,state.activities);
-    const recorded = window.RideAdaptive.unlinkedActivities(week.filter(a => a.date === today), matches);
-    if (!recorded.length) return;
-    const ids = recorded.map(a => a.id).sort();
-    const pending = pendingReview(state, today, ids);
+    const candidates = host().replacementRides(selected,matches);
+    if (!candidates.length) return;
+    const recorded = window.RideAdaptive.unlinkedActivities(state.activities.filter(a => a.date === selected), matches);
+    const ids = recorded.map(a => String(a.id)).sort();
+    const pending = pendingReview(state, selected, today, ids);
     if (!pending) return;
     panel.hidden = false;
     const prompt = document.createElement("p");
-    prompt.textContent = "You logged " + (recorded.length === 1 ? recorded[0].title : recorded.length + " activities") +
-      " today. Did that replace “" + pending.title + "”?";
+    prompt.textContent = candidates.length === 1 ?
+      'Did “' + candidates[0].title + '” replace “' + pending.title + '”?' :
+      'Choose which recording replaced “' + pending.title + '”.';
     panel.append(prompt);
-    for (const [choice, label] of [["replace","It replaced the workout"],["keep","Still riding this workout"]]) {
+    const actions = candidates.length === 1 ?
+      [["replace","It replaced the workout",[String(candidates[0].id)]]] :
+      candidates.map(a => ["replace",a.title,[String(a.id)]]);
+    if (selected === today && ids.length) actions.push(["keep","Still riding this workout",ids]);
+    for (const [choice, label, activityIds] of actions) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "button";
       button.textContent = label;
       button.onclick = () => {
-        if (visibleDay === today && host().canEdit()) host().setFollowUp(pending.id, choice, ids);
+        if (visibleDay === selected && host().canEdit()) host().setFollowUp(pending.id, choice, activityIds);
       };
       panel.append(button);
     }

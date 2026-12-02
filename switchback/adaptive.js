@@ -317,6 +317,7 @@
     const returnFromBreak = rideDays.length >= 3 && (
       start - lastRide >= 7 || (start - lastRide <= 2 && lastRide - previousRide >= 7));
     function includePrescription(w, day, unlinked) {
+      if (w.followUp?.choice === "replace") return false;
       if (day < start && !w.done) return false;
       if (w.plannedRide) return !seen.has(matches.get(w.id)?.id);
       return !unlinked.length || (day >= start && !w.done && matchesFollowUp(w, unlinked));
@@ -419,5 +420,5 @@
     }
     return {workouts:output, changes, days};
   }
-  return {replan, matchPlannedRides, unlinkedActivities, recordedRideStart, activityLoad, defaults};
+  return {replan, matchPlannedRides, unlinkedActivities, recordedRideStart, isRecordedRide, activityLoad, defaults};
 });
