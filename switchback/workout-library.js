@@ -230,31 +230,44 @@
     if (!Array.isArray(raw) || raw.length > 600) throw Error("Invalid ride reviews.");
     const ids = new Set();
     return raw.map(row => {
-      const {activityId,date,focus,outcome,rating,reason,minutes,workSeconds} = row || {};
+      const {activityId,date,focus,outcome,rating,reason,minutes,workSeconds,interval} = row || {};
       if (typeof activityId !== "string" || !activityId.trim() || activityId.length > 240 || ids.has(activityId) ||
           typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
           !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date ||
           !Object.hasOwn(reviewFocuses,focus) || !Object.hasOwn(outcomes,outcome) ||
           !Object.hasOwn(ratings,rating) || (reason && !Object.hasOwn(reasons,reason)) ||
           !integer(minutes,1,1440) || (workSeconds !== undefined && !integer(workSeconds,1,21600))) throw Error("Invalid ride review.");
+      if (interval !== undefined && (!object(interval) || !workSeconds || !integer(interval.seconds,30,1800) ||
+          !integer(interval.recovery,15,900) || !validPower(interval.power))) throw Error("Invalid reviewed interval.");
       ids.add(activityId);
-      return {activityId,date,focus,outcome,rating,reason:reason || "",minutes,...(workSeconds ? {workSeconds} : {})};
+      return {activityId,date,focus,outcome,rating,reason:reason || "",minutes,...(workSeconds ? {workSeconds} : {}),
+        ...(interval ? {interval:{seconds:interval.seconds,recovery:interval.recovery,power:interval.power}} : {})};
     }).sort((a,b)=>a.date.localeCompare(b.date) || a.activityId.localeCompare(b.activityId));
   }
 
   function progression(rows,focus,asOf) {
-    const first = Date.parse(asOf) - 42*86400000;
-    const comparable = reviews(rows).filter(row => row.focus===focus && row.date<=asOf &&
-      Date.parse(row.date)>=first && row.outcome!=="unstructured" &&
+    const recent = reviews(rows).filter(row => row.focus===focus && row.date<=asOf &&
+      Date.parse(row.date)>=Date.parse(asOf)-42*86400000 && (row.outcome==="completed" || (row.outcome==="shortened" && row.reason==="targets")) &&
       (focus==="endurance" || row.workSeconds) &&
       (!row.reason || row.reason==="targets"));
-    const latest = comparable.at(-1);
+    const latest = recent.at(-1);
     if (!latest) return {direction:0, explanation:"Start with a baseline. Review a comparable ride to personalize the next one."};
-    const direction = latest.reason==="targets" || latest.rating==="maximal" ? -1 :
-      latest.outcome==="completed" && ["easy","moderate"].includes(latest.rating) ? 1 : 0;
-    return {direction, latest, explanation:direction<0 ? "Your last comparable ride was too demanding. Start with less work." :
-      direction>0 ? "You handled your last comparable ride well. A small progression is available if time and recovery allow." :
-      "Repeat a comparable dose based on your last reviewed ride."};
+    const daysSince = (Date.parse(asOf)-Date.parse(latest.date))/86400000;
+    const comfortable = row=>row.outcome==="completed" && !row.reason && ["easy","moderate"].includes(row.rating);
+    const dose = row=>focus==="endurance" ? row.minutes : row.workSeconds;
+    const comparable = row=>dose(row)>=dose(latest)*0.8 &&
+      (!row.interval || !latest.interval || (Math.abs(row.interval.power-latest.interval.power)<=3 &&
+        Math.abs(row.interval.seconds-latest.interval.seconds)<=latest.interval.seconds*0.25 &&
+        Math.abs(row.interval.recovery-latest.interval.recovery)<=latest.interval.recovery*0.25));
+    const prior = recent.slice(0,-1).findLast(row=>row.date!==latest.date && comparable(row) &&
+      Date.parse(row.date)>=Date.parse(asOf)-21*86400000);
+    const direction = latest.reason==="targets" || latest.rating==="maximal" || daysSince>21 ? -1 :
+      daysSince<=14 && comfortable(latest) && prior && comfortable(prior) ? 1 : 0;
+    const explanation = daysSince>21 ? "It has been over three weeks since a comparable review. Resume with less work." :
+      direction<0 ? "Your last comparable ride was too demanding. Start with less work." :
+      direction>0 ? "Two recent comparable rides felt manageable. A small progression is available if time and recovery allow." :
+      "Repeat a comparable dose. Two recent manageable rides can support a progression.";
+    return {direction, latest, explanation};
   }
 
   function generate({focus,minutes,effort=1,progress}) {
@@ -265,8 +278,10 @@
     const direction = latest ? progress.direction : 0;
     if (["recovery","endurance"].includes(focus)) {
       const power = focus==="recovery" ? [45,50,55][effort] : [60,65,70][effort];
-      const length = focus==="endurance" && latest && effort!==2 ?
-        Math.min(minutes,Math.max(15,latest.minutes+(direction>0?10:direction<0?-10:0)-(effort===0?10:0)))*60 : total;
+      const target = latest && latest.minutes + Math.round(latest.minutes *
+        (direction>0?0.1:direction<0?-0.15:0));
+      const length = focus==="endurance" && latest ?
+        Math.min(minutes,Math.max(15,target-(effort===0?10:0)))*60 : total;
       return validateTemplate({id:"generated-"+focus,name:focuses[focus]+" ride",focus,
         description:"Keep the effort steady through the main block.",
         steps:[warm(300,40,power),steady(length-600,power),cool(300,power,40)]});
@@ -274,17 +289,31 @@
     const protocols = {tempo:[480,83,120],sweetSpot:[480,90,180],threshold:[360,97,180],overUnder:[60,105,120,92],
       vo2:[180,112,180],anaerobic:[60,130,180],sprint:[15,165,165],climbing:[360,91,180]};
     const [work,power,recovery,under] = protocols[focus];
+    const previous = latest?.interval;
+    // Retain established interval format when it belongs to the requested zone.
+    const keepFormat = previous && ((focus==="threshold" && previous.power>=92 && previous.power<=105) ||
+      (focus==="vo2" && previous.power>=105 && previous.power<=125));
     const warmSeconds = Math.min(600, Math.floor(total/3));
     const coolSeconds = Math.min(300, Math.floor(total/5));
     const budget = total-warmSeconds-coolSeconds;
-    const segment = Math.min(work, Math.max(30, budget-recovery));
-    const maxRepeats = Math.max(1, Math.floor(budget/(segment+recovery)));
-    const baseline = latest?.workSeconds ? Math.round(latest.workSeconds/segment) : focus==="sprint" ? 6 : 4;
-    const count = Math.min(12,maxRepeats,Math.max(1,baseline+direction+effort-1));
-    const recoverySeconds = Math.min(recovery,budget-segment);
+    const recoverySeconds = Math.min(keepFormat ? previous.recovery : recovery, Math.floor(budget/2));
+    const workSeconds = latest?.workSeconds;
+    const interval = keepFormat ? previous.seconds : work;
+    const baseRepeats = workSeconds ? Math.max(1,Math.round(workSeconds/interval)) : focus==="sprint" ? 6 : 4;
+    const taper = direction<0 || effort===0;
+    const advance = direction>0 && effort!==0;
+    const plannedRepeats = taper ? Math.max(1, baseRepeats-1) : workSeconds ? baseRepeats : baseRepeats+effort-1;
+    const adjustedLength = workSeconds ? Math.min(interval,
+      Math.floor(workSeconds*(taper?0.85:1)/plannedRepeats)) : interval;
+    const bump = advance ? Math.min(60,Math.floor(adjustedLength*0.10)) : 0;
+    const maxSegment = Math.max(1,budget-recoverySeconds);
+    const segment = Math.min(maxSegment,Math.max(15,adjustedLength+bump));
+    const maxRepeats = Math.max(1, Math.floor(budget/(segment+recoverySeconds)));
+    const count = Math.min(12,maxRepeats,plannedRepeats);
+    const targetPower = keepFormat ? previous.power : power;
     const filler = budget-count*(segment+recoverySeconds);
     return validateTemplate({id:"generated-"+focus,name:focuses[focus]+" · "+count+" × "+(segment%60===0?segment/60+" min":segment+" sec"),
-      focus,description:catalogWorkout.description,steps:[warm(warmSeconds),repeat(count,segment,power,recoverySeconds,under || 53),
+      focus,description:catalogWorkout.description,steps:[warm(warmSeconds),repeat(count,segment,targetPower,recoverySeconds,under || 53),
         ...(filler ? [steady(filler,62)] : []),cool(coolSeconds)]});
   }
 
@@ -302,12 +331,48 @@
     return {minutes,focus};
   }
 
+  function reviewedInterval(structure) {
+    if (!structure || !["threshold","vo2"].includes(structure.focus)) return undefined;
+    const min = structure.focus==="vo2" ? 105 : 92;
+    const sets = structure.steps.filter(step=>step.kind==="repeat" && step.onPower>=min &&
+      step.onSeconds>=30 && step.onSeconds<=1800 && step.offSeconds>=15 && step.offSeconds<=900);
+    if (sets.length!==1) return undefined;
+    const set = sets[0];
+    return {seconds:set.onSeconds,recovery:set.offSeconds,power:set.onPower};
+  }
+
+  function shortenIntervals(input,minutes) {
+    const template = validateTemplate(input);
+    const target = Math.round(minutes*60);
+    let excess = duration(template.steps)-target;
+    if (excess<=0) return template;
+    const repeats = template.steps.filter(step=>step.kind==="repeat");
+    if (!repeats.length) return null;
+    // Cut easy filler first, then whole repeats. Keep the power, work, and
+    // recovery of each retained repeat intact, as well as the warm-up/cool-down.
+    for (const step of template.steps) {
+      if (step.kind!=="steady" || step.power>70) continue;
+      const cut = Math.min(excess,step.seconds);
+      step.seconds-=cut;
+      excess-=cut;
+    }
+    while (excess>0) {
+      const set = repeats.filter(step=>step.count>1).sort((a,b)=>b.count-a.count)[0];
+      if (!set) return null;
+      set.count--;
+      excess-=set.onSeconds+set.offSeconds;
+    }
+    const steps=template.steps.filter(step=>step.kind==="repeat" || step.seconds!==0);
+    if (excess<0) steps.splice(Math.max(0,steps.length-1),0,steady(-excess,55));
+    return validateTemplate({...template,steps});
+  }
+
   function intervalWork(structure) {
     if (!structure || !["threshold","vo2"].includes(structure.focus)) return undefined;
     const min = structure.focus==="vo2" ? 105 : 92;
     return blocks(structure).filter(step=>Math.min(step.from,step.to)>=min).reduce((sum,step)=>sum+step.seconds,0) || undefined;
   }
 
-  return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,focuses,zones,catalog,validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,
+  return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,reviewedInterval,shortenIntervals,focuses,zones,catalog,validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,
     library,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite};
 });

@@ -111,7 +111,7 @@
     else if (previous?.rideMode) workout.rideMode = previous.rideMode;
     const list = state.workouts.filter(w=>w.id!==previous?.id).concat(workout).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
     const result = adaptive.replan(list,{...state.settings?.adaptive,today,ftp:state.settings?.ftp,plan:state.settings?.plan,plans:state.settings?.plans,
-      activities:state.activities,wellness:state.wellness || []});
+      activities:state.activities,rideReviews:state.settings?.rideReviews,wellness:state.wellness || []});
     const selected = result.workouts.find(w=>w.id===workout.id);
     const changedElsewhere = result.changes.filter(change=>change.id!==workout.id);
     const durationNote = recipe.minutes < requested ? `This prescription uses ${recipe.minutes} of the ${requested} available minutes.` : "";

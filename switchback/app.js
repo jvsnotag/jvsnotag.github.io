@@ -99,7 +99,7 @@
       ...window.RideAdaptive.defaults, plan:state.settings.plan, plans:state.settings.plans,
       weeklyHours:state.settings.plans?.length ? undefined : state.settings.plan?.weeklyHours,
       ...state.settings.adaptive, ...options,
-      today, activities:state.activities, wellness:state.wellness, ftp:state.settings.ftp
+      today, activities:state.activities, wellness:state.wellness, ftp:state.settings.ftp, rideReviews:state.settings.rideReviews
     });
   }
   function save(allowRecovery = false) {
@@ -698,13 +698,19 @@
         if (linked && !state.workouts.includes(linked)) {$("#ride-review-error").textContent="The calendar changed. Open this ride again.";return;}
         const {focus,outcome,rating,reason}=Object.fromEntries(new FormData(form));
         const previous=state.settings.rideReviews || [];
-        let workSeconds;
+        let workSeconds, interval;
         if (linked?.type===focus && outcome!=="unstructured") {
-          try {workSeconds=library.intervalWork(window.RideZwift.templateFromWorkout(linked));} catch {}
+          try {
+            const recipe=window.RideZwift.templateFromWorkout(linked);
+            workSeconds=library.intervalWork(recipe);
+            interval=library.reviewedInterval(recipe);
+          } catch {
+            // Unstructured rides still have a useful effort review.
+          }
         }
         try {
           const review={activityId:id,date:activity.date,focus,outcome,rating,reason,
-            minutes:Math.round(activity.minutes),...(workSeconds ? {workSeconds} : {})};
+            minutes:Math.round(activity.minutes),...(workSeconds ? {workSeconds} : {}),...(interval ? {interval} : {})};
           const rideReviews=library.reviews([...previous.filter(row=>row.activityId!==id).slice(-599),review]);
           if (applyPlan({workouts:state.workouts,settings:{rideReviews}})) {activityDetails(id);notify("Ride review saved.");}
         } catch (error) {$("#ride-review-error").textContent=error.message;}

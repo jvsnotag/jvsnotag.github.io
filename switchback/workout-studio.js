@@ -113,7 +113,7 @@
     rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
     const pinnedIds=rows.filter(w=>w!==workout && !canEditScheduled(state,w,today,recorded)).map(w=>w.id);
     const projection=adaptive.replan(rows,{...state.settings?.adaptive,plan:state.settings?.plan,plans:state.settings?.plans,
-      today,ftp:state.settings?.ftp,activities:state.activities,wellness:state.wellness || [],pinnedIds});
+      today,ftp:state.settings?.ftp,activities:state.activities,rideReviews:state.settings?.rideReviews,wellness:state.wellness || [],pinnedIds});
     const selected=workout && projection.workouts.find(w=>w.id===workout.id);
     const changes=projection.changes.filter(c=>c.id!==workout?.id);
     const changed=new Set(changes.map(c=>c.id));

@@ -115,11 +115,15 @@
     return {level:"normal", reason:"Recent load and workout spacing allow the planned session."};
   }
 
-  function retimeStructure(base, minutes) {
+  function retimeStructure(base, minutes, preserveIntervals=false) {
     const {templateId,focus,steps} = base.structure;
     const template = {id:templateId,name:base.title,description:base.notes || "",focus,steps};
     try {
-      return library.prescription(library.fitDuration(template,minutes));
+      const recipe = preserveIntervals && steps.some(step=>step.kind==="repeat") ?
+        library.shortenIntervals(template,minutes) : library.fitDuration(template,minutes);
+      if (!recipe) return null;
+      const revised = library.prescription(recipe);
+      return revised.minutes>=base.minutes || revised.tss < planLoad(base) ? revised : null;
     } catch {
       // Some repeat-only workouts cannot fit this duration in whole seconds.
       // Use the easy substitute while keeping the exact original blocks in base.
@@ -147,7 +151,7 @@
     if (base.type === "recovery" || minutes <= 30) return null;
     const length = Math.min(minutes, Math.max(25, Math.round(minutes * 0.80 / 5) * 5));
     if (base.structure) {
-      const shortened = retimeStructure(base,length);
+      const shortened = retimeStructure(base,length,QUALITY.has(base.type));
       if (shortened) return shortened;
       return {title:"Short endurance",type:"endurance",minutes:length,ifactor:Math.min(base.ifactor,0.65),notes:STEADY};
     }
@@ -358,7 +362,7 @@
 
   function replan(workouts, options = {}) {
     options = {...defaults, ...options};
-    const {today, ftp, activities = [], wellness = [], pinnedIds = []} = options;
+    const {today, ftp, activities = [], wellness = [], pinnedIds = [], rideReviews = []} = options;
     const start = dayNumber(today);
     if (!Number.isInteger(start) || new Date(start * DAY).toISOString().slice(0, 10) !== today) {
       throw new Error("Adaptive planning needs a valid local calendar date.");
@@ -374,6 +378,9 @@
     }
     on(today);
     const matches = matchPlannedRides(workouts, activities);
+    const fatigueReviews = new Set(rideReviews.filter(review=>review.reason==="recovery" &&
+      (review.outcome==="shortened" || review.rating==="maximal")).map(review=>String(review.activityId)));
+    const fatigueDates = new Set();
     // An import may store the UTC date. Count confirmed matches on the local
     // date where the rider scheduled them; other history retains its saved date.
     const claimedIds = claimedRecordings(activities, matches, workouts);
@@ -386,6 +393,7 @@
       if (a.id) seen.add(a.id);
       const bucket = on(date);
       bucket.actuals.push(a);
+      if (fatigueReviews.has(String(a.id)) && isRecordedRide(a)) fatigueDates.add(day);
       if (!claimedIds.has(a.id)) bucket.unlinked.push(a);
       if (isRecordedRide(a) && positive(a.minutes)) {
         const measured = Number.isFinite(a.tss) || (positive(ftp) && (positive(a.np) || positive(a.avgPower)));
@@ -468,6 +476,11 @@
               level = zone.level;
               reason = zone.reason;
             }
+          }
+          if (options.fatigueDetection !== false && LEVELS.indexOf(level)<2 &&
+              (fatigueDates.has(day-1) || fatigueDates.has(day))) {
+            level = QUALITY.has(base.type) ? "easy" : "reduce";
+            reason = "A recent ride review reported fatigue, poor sleep or under-fueling. Leave room to recover.";
           }
           const zoneLimit = hardLimit * Math.min(1, zoneApproach / approach);
           if (options.fatigueDetection !== false && (hard || load >= zoneLimit) && LEVELS.indexOf(level) < 2) {
