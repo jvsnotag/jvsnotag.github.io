@@ -190,85 +190,64 @@
     </div>
     <section id="secondary-view" hidden></section>
     <div id="help-view" class="sl-page" hidden>
+      <section class="sl-box help-card" aria-labelledby="help-value">
+        <h2 id="help-value">Why use Switchback?</h2>
+        <p>Use Switchback if you want your training calendar to decide what to ride next. Give it an event, the days you can ride, and your weekly hours. It builds a schedule of specific workouts and can adjust them as your real week changes.</p>
+        <dl class="help-tabs">
+          <dt>Garmin Connect</dt>
+          <dd>See recorded rides and recovery metrics, and use Garmin’s own cycling plans if they fit your routine. Switchback can use your Garmin data to adjust a cycling plan that also includes group rides and changes you make to the calendar. <a href="https://support.garmin.com/en-ZA/?faq=9WEulyuZyf6aDpcxPH1PI9">Garmin cycling plans</a></dd>
+          <dt>Intervals.icu</dt>
+          <dd>Build or import workouts, set weekly training targets, and sync planned workouts to Zwift. If you already know what you want to ride, that’s enough. Switchback can fill your calendar with specific sessions and send updated versions through Intervals.icu. <a href="https://www.intervals.icu/features/plan/">Intervals.icu planning</a></dd>
+          <dt>Zwift</dt>
+          <dd>Ride indoors, join events, and follow Zwift’s own workouts and plans. Use Switchback to plan the whole week across indoor rides, outdoor rides, and group commitments, then ride its structured sessions in Zwift. <a href="https://support.zwift.com/training-plans-for-cycling-SkmwCFnTY">Zwift training plans</a></dd>
+        </dl>
+      </section>
       <div class="help-grid">
         <section class="sl-box help-card" aria-labelledby="help-start">
           <h2 id="help-start">Get started</h2>
           <ol>
-            <li>If you know your functional threshold power (FTP), enter it under <strong>Calendar → Working FTP</strong> to see workout targets in watts. You can also add it later.</li>
-            <li>Choose <strong>Build a plan</strong> for an event or <strong>Find a workout</strong> for one session. Preview the plan or workout before adding it.</li>
-            <li>Open <strong>Account</strong> to manage connections or change your password. <strong>Password &amp; recovery</strong> can generate a one-time recovery code.</li>
+            <li>In <strong>Calendar</strong>, choose <strong>Build a plan</strong> for an event or <strong>Find a workout</strong> for one ride.</li>
+            <li>Enter your available days and weekly hours for a plan, then preview the workouts before saving.</li>
+            <li>If you know your FTP (functional threshold power), set <strong>Working FTP</strong> to see power targets in watts. You can add it later.</li>
           </ol>
-          <p>The demo uses <strong>test / test</strong> and opens with synthetic rides, recovery metrics, and a 150 W FTP. Changes stay in this browser tab until sign-out.</p>
+          <p>You can build a plan with an empty activity log and no connections. Try <strong>test / test</strong> for a demo with sample data and a 150 W FTP. Demo changes clear at sign-out.</p>
         </section>
         <section class="sl-box help-card" aria-labelledby="help-sync">
-          <h2 id="help-sync">Connect Garmin or Zwift</h2>
+          <h2 id="help-sync">Connect your accounts</h2>
           <dl>
-            <dt>Garmin Connect · brings data in</dt>
-            <dd>On a rider account, go to <strong>Account → Garmin Connect → API key</strong>. <a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/" target="_blank" rel="noopener noreferrer">Create a Personal API key</a> in Garmin Connect Web, then paste it and select <strong>Save connections</strong>. This enables automatic activity and wellness sync.</dd>
-            <dt>Intervals.icu · sends workouts out</dt>
-            <dd>Generate a key under <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu → Settings → Developer Settings</a> and save it under <strong>Account → Intervals.icu</strong>. In Intervals.icu, connect Zwift and enable <strong>Upload planned workouts</strong> for Virtual Ride. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>.</dd>
+            <dt>Garmin Connect brings your data in</dt>
+            <dd>In <strong>Account → Garmin Connect</strong>, save your Personal API key. Rides and health readings sync periodically. Use <strong>Refresh from Garmin</strong> to check now. <a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/">Get a Garmin Personal API key</a></dd>
+            <dt>Intervals.icu delivers workouts to Zwift</dt>
+            <dd>Save your Intervals.icu API key in <strong>Account → Intervals.icu</strong>. In Intervals.icu, connect Zwift and enable <strong>Upload planned workouts</strong> for Virtual Ride. Use <strong>Push workouts to Zwift</strong> to send upcoming sessions to Intervals.icu now. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>. <a href="https://intervals.icu/settings">Open Intervals.icu settings</a></dd>
           </dl>
-        <p><strong>Refresh from Garmin</strong> on Home or Calendar checks recent rides and health readings, including cycling VO₂ max. <strong>Push workouts to Zwift</strong> sends the saved upcoming workouts to Intervals.icu immediately. Link Zwift in Intervals.icu to receive them in game. Garmin and Zwift can each take time to update their own data.</p>
-          <p>Both connections are optional for planning. You can also open a structured session and download its <strong>.zwo</strong> file for Zwift. Sync runs periodically. Records are saved to the private account database. The owner manages both keys through GitHub Actions secrets.</p>
+          <p>Both connections are optional. You can also download a structured session as a <strong>.zwo</strong> file. Your synced data is saved in your private account. Manage your password and recovery code under <strong>Account → Password &amp; recovery</strong>.</p>
         </section>
       </div>
       <section class="sl-box help-card" aria-labelledby="help-planning">
-        <h2 id="help-planning">How workout planning works</h2>
+        <h2 id="help-planning">How the plan adapts</h2>
+        <p>Switchback works backward from your event to schedule endurance, intervals, long rides, and recovery. Your available time sets the starting point. With enough ride history, Switchback also uses your recent riding volume.</p>
+        <p>Smart training compares your recent and longer-term training load, checks how close your hard days are, and can factor in recovery readings when it has a personal baseline. With automatic swaps on, a later workout can get shorter, easier, or become a rest day. Open an <strong>Adapted</strong> workout to see why it changed.</p>
         <div class="help-grid">
           <details class="help-topic">
-            <summary>Can I build a plan with no imported rides?</summary>
-            <p>Yes. Open <strong>Calendar → Smart training → Build a plan</strong>. Choose your goal, start date, event name and date, estimated event duration, riding days, weekly hours and training approach. You can start with an empty activity log and leave FTP, Garmin and Zwift unset.</p>
-            <p>A fresh account suggests <strong>6 hours per week</strong> and a <strong>Balanced</strong> approach. Set the hours to what you can ride. With fewer than four distinct cycling days in the previous 28 days, the builder uses your time budget. Once it has four, it also uses your average weekly riding time over those four weeks to set the starting volume for a new plan.</p>
+            <summary>A Zwift ride replaced my recovery workout</summary>
+            <p>Select the day in Calendar. In <strong>Smart training</strong>, choose <strong>It replaced the workout</strong>, or open the planned workout and choose <strong>Replace with recorded ride</strong>. This also works on past dates. The recording counts once toward the week’s progress. If you did an extra ride and still plan to do today’s workout, choose <strong>Still riding this workout</strong>.</p>
           </details>
           <details class="help-topic">
-            <summary>How does it choose my workouts?</summary>
-            <p>The builder works back from your event date. It favors a weekend long ride, places intervals on another available day when there is enough space, and leaves the other days for endurance or rest. The time until your event determines which phases fit. Recovery and taper weeks reduce the workload.</p>
-            <p>For example, start a 12-week gravel plan on a Monday with four hours available and the Balanced approach. Choose Tuesday, Thursday and Saturday. On an empty calendar, the first week gives you 50 minutes of tempo on Tuesday, 50 minutes of endurance on Thursday and a 95-minute long ride on Saturday. That uses 3 hours 15 minutes of the available four.</p>
-          </details>
-          <details class="help-topic">
-            <summary>What goes on my calendar?</summary>
-            <p>Select <strong>Preview plan</strong> to see each week’s phase, time and estimated Training Stress Score (TSS). Select a week to review its sessions. The preview shows how many existing entries the plan would replace. Fixed events, pinned workouts and dates with recorded activities are protected. Choose <strong>Apply to calendar</strong> to save the plan.</p>
-          </details>
-          <details class="help-topic">
-            <summary>What changes as I ride?</summary>
-            <p>Smart training compares recent load over 7 days with longer-term load over 42 days and checks the spacing of hard efforts. When a recording matches a planned ride, its actual duration and load replace that ride’s estimate. Switchback uses recorded TSS when available and estimates missing load from cycling power and FTP, or from sport and duration.</p>
-            <p>With fatigue detection and automatic swaps enabled, the planner can shorten a session, make it easier or schedule rest. Sleep, resting heart rate and overnight HRV can also influence today’s workout once there are enough readings for a personal baseline. Open an <strong>Adapted</strong> session to see what changed and why.</p>
+            <summary>I have a group ride or need to move a workout</summary>
+            <p>Use <strong>Add planned ride</strong> for a group ride. A recording with a close start time and duration can replace its estimate when there’s one clear match. If you stack two rides on Wednesday, preview whether Thursday’s intervals should change. Pin a workout if you want to keep its current duration and effort.</p>
           </details>
         </div>
       </section>
       <section class="sl-box help-card" aria-labelledby="help-tabs">
-        <h2 id="help-tabs">What each tab does</h2>
+        <h2 id="help-tabs">Where to find things</h2>
         <dl class="help-tabs">
-          <dt>Home</dt><dd>Start with today’s sessions, readiness and your last seven days on the bike. Select a card under Rider metrics to open the underlying measurement. Training overview shows Switchback’s estimated training status and today’s guidance. Open a workout, recent activity or goal event for details.</dd>
-          <dt>Calendar</dt><dd>Week opens with your recorded time, planned time and Training Stress Score (TSS). Open <strong>Week details</strong> for distance, climbing, energy, power zone time when available, and your load balance through week end or today, whichever comes first. The TSS goal includes matched and replaced prescriptions. Recordings count once toward progress, including unplanned rides. In Month, select a week’s date range to open its details.</dd>
-          <dt>Activity log</dt><dd>Filter completed activities by sport and period. Open a ride to review its available duration, distance, power, calories, and training stress.</dd>
-          <dt>Power Rankings</dt><dd>Compare your best timed efforts across durations, switch between watts and W/kg, and see the rider type suggested by your own power curve. W/kg uses a recent recorded weight. Edit your working FTP here to update workout power targets.</dd>
-          <dt>Training Readiness</dt><dd>Review recent load, sleep, HRV, and resting heart rate against your usual readings, then use Fitness below today’s recovery factors to inspect daily fitness, fatigue and form.</dd>
-          <dt>Health</dt><dd>Track weight and recovery trends, set personal nutrition targets, and log daily calories and protein.</dd>
-          <dt>Help</dt><dd>Find setup steps and examples to try on the calendar.</dd>
+          <dt>Home</dt><dd>Today’s sessions, recent rides, and shortcuts to key metrics.</dd>
+          <dt>Calendar</dt><dd>Build or change the plan. Week shows individual sessions. Open <strong>Week details</strong> for totals, training load, and available power-zone time.</dd>
+          <dt>Activity log</dt><dd>Find completed activities and open their recorded metrics.</dd>
+          <dt>Power Rankings</dt><dd>Compare your best efforts across durations and see the rider type suggested by your power curve.</dd>
+          <dt>Training Readiness</dt><dd>Review recovery factors and use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
+          <dt>Health</dt><dd>See weight and recovery trends, set nutrition targets, and log calories and protein.</dd>
         </dl>
-      </section>
-      <section class="sl-box help-card" aria-labelledby="help-examples">
-        <h2 id="help-examples">Training scenarios</h2>
-        <div class="help-grid">
-          <details class="help-topic">
-            <summary>You rode Zwift instead of a recovery workout</summary>
-            <p>In a fresh demo session, select yesterday in <strong>Calendar</strong>. Under <strong>Smart training</strong>, choose <strong>It replaced the workout</strong>. You can also open <strong>Two-hour recovery ride</strong> and select <strong>Replace with recorded ride</strong>. If several recordings qualify, pick the correct one. This works on past dates. The planned entry disappears and the week summary counts the recording’s duration and load once. The original prescription still contributes to the weekly goal.</p>
-          </details>
-          <details class="help-topic">
-            <summary>You did an extra ride today</summary>
-            <p>If you still plan to do today’s scheduled workout, select <strong>Still riding this workout</strong> in Smart training. Switchback keeps the workout on the calendar.</p>
-          </details>
-          <details class="help-topic">
-            <summary>You have a club ride on the schedule</summary>
-            <p>Use <strong>Add planned ride</strong> with its Eastern start time, duration, and expected effort. One unambiguous recording within 20 minutes of the start and close to the planned duration replaces the estimate automatically. The demo’s club ride from two days ago shows a match. Open an upcoming planned ride to edit or remove it.</p>
-          </details>
-          <details class="help-topic">
-            <summary>You need to move an interval day</summary>
-            <p>Drag the workout or choose <strong>Move to a different day</strong> in its details. If you stack two rides on Wednesday and move tempo intervals to Thursday, Smart training counts both Wednesday rides. With fatigue detection and automatic swaps on, it can shorten Thursday’s intervals, switch them to easy riding or leave them as planned if the load allows. The move preview shows any changes before you apply them.</p>
-            <p>Select <strong>Keep this workout at its current prescription</strong> to pin its duration and intensity. For a workout you moved earlier that shows <strong>Pinned</strong>, open it and select <strong>Allow automatic changes</strong> to recalculate it on its current date.</p>
-          </details>
-        </div>
       </section>
     </div>
   </main>
