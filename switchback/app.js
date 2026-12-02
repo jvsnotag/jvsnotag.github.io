@@ -344,12 +344,13 @@
     $("#workout-tools-open").hidden = view!=="calendar" || (hosted && !boardLoaded);
     $("#calendar-instructions").textContent = canEdit() ? "Drag a session to preview the move and its effect on future workouts." : "Select a session to see the workout details.";
     document.querySelectorAll("[data-nav]").forEach(b=>{const on=b.dataset.nav===view;b.classList.toggle("active",on);if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
-    $("#page-title").textContent={calendar:"Training calendar",activities:"Activity log",power:"Power Rankings",reports:"Cycling Reports",readiness:"Training Readiness",health:"Health & nutrition"}[view];
+    $("#page-title").textContent={calendar:"Training calendar",activities:"Activity log",power:"Power Rankings",reports:"Cycling Reports",readiness:"Training Readiness",health:"Health & nutrition",help:"Help"}[view];
     const event=goalEvent();
-    $("#page-subtitle").textContent={calendar:event?event.title+" · "+event.date.slice(0,4)+" race plan":"Your scheduled workouts.",activities:"Recorded sessions from your training history.",power:"Your power-duration curve, rider type and personal records.",reports:"Explore recorded cycling performance over time.",readiness:"Today’s recovery signals and the week ahead.",health:"Weight, recovery, and daily fueling."}[view];
+    $("#page-subtitle").textContent={calendar:event?event.title+" · "+event.date.slice(0,4)+" race plan":"Your scheduled workouts.",activities:"Recorded sessions from your training history.",power:"Your power-duration curve, rider type and personal records.",reports:"Explore recorded cycling performance over time.",readiness:"Today’s recovery signals and the week ahead.",health:"Weight, recovery, and daily fueling.",help:"Set up Switchback and try common training workflows."}[view];
     const waiting = hosted && !boardLoaded;
-    $("#stats").hidden=waiting || view!=="calendar"; $("#calendar-view").hidden=waiting || view!=="calendar"; $("#secondary-view").hidden=waiting || view==="calendar";
-    if (waiting) return;
+    $("#stats").hidden=waiting || view!=="calendar"; $("#calendar-view").hidden=waiting || view!=="calendar"; $("#secondary-view").hidden=waiting || view==="calendar" || view==="help";
+    $("#help-view").hidden=view!=="help";
+    if (waiting || view==="help") return;
     if(view==="calendar"){
       const matches=plannedMatches(), recordedStarts=new Map();
       for (const plan of state.workouts) {
@@ -831,7 +832,7 @@
       render();
       $("#public-board-bar").hidden = false;
       if (!officialSite) return;
-      accounts = window.SwitchbackAccounts.create({...api,onSessionEnd:lockWorkspace,
+      accounts = window.SwitchbackAccounts.create({...api,onSessionEnd:lockWorkspace,demoToday:()=>today,
         refreshBoard:()=>board?.refresh()});
       if (memberSession()) {
         landingMessage("Opening your private dashboard.");

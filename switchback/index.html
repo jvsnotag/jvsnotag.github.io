@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="./workout-tools.css">
   <link rel="stylesheet" href="./smart-training.css">
   <link rel="stylesheet" href="./accounts.css">
+  <link rel="stylesheet" href="./help.css">
   <link rel="stylesheet" href="./themes.css">
   <script src="./theme.js"></script>
   <script defer src="./planner.js"></script>
@@ -34,12 +35,14 @@
   <script defer src="./devices.js"></script>
   <script defer src="./connect.js"></script>
   <script defer src="./account-config.js"></script>
+  <script defer src="./demo.js"></script>
   <script defer src="./accounts.js"></script>
   <script defer src="./public-board.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.2 1.1-1.2 2.3m0 3h.01"/></symbol>
     <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="4"/><circle cx="18.5" cy="16.5" r="4"/><path d="m5.5 16.5 4.6-8 3.9 8H5.5l5-8h5.2m2.8 8-3.2-12h-3M8.2 8.4h4"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3v4m9-4v4m-13 3h17m-12 4h2m3.5 0h2"/></symbol>
     <symbol id="i-activity" viewBox="0 0 24 24"><path d="M2 12h4l3.3-8 5.2 16 3.1-8H22"/></symbol>
@@ -81,6 +84,7 @@
         <p class="landing-intro">Sign in to plan your rides, review recovery, and send workouts to Zwift.</p>
         <button type="button" id="landing-signin" class="button primary landing-action">Sign in</button>
         <button type="button" id="landing-signout" class="button" hidden>Sign out</button>
+        <p class="landing-demo">Trying it out? Use <strong>test</strong> for both username and password.</p>
         <p id="landing-status" role="status" aria-live="polite" hidden></p>
         <noscript>Enable JavaScript to sign in to Switchback.</noscript>
       </div>
@@ -102,6 +106,7 @@
         <button type="button" data-nav="reports"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg>Cycling Reports</button>
         <button type="button" data-nav="readiness"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg>Training Readiness</button>
         <button type="button" data-nav="health"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Health</button>
+        <button type="button" data-nav="help"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg>Help</button>
       </nav>
       <div class="theme-picker" data-theme-picker></div>
     </div>
@@ -197,6 +202,62 @@
       </aside>
     </div>
     <section id="secondary-view" hidden></section>
+    <div id="help-view" class="sl-page" hidden>
+      <div class="help-grid">
+        <section class="sl-box help-card" aria-labelledby="help-start">
+          <h2 id="help-start">Get started</h2>
+          <ol>
+            <li>In <strong>Calendar</strong>, edit <strong>Working FTP</strong> to set your workout power targets.</li>
+            <li>Choose <strong>Build a plan</strong> for an event or <strong>Find a workout</strong> for one session. Preview the plan or workout before adding it.</li>
+            <li>Open <strong>Account</strong> to manage connections or change your password. <strong>Password &amp; recovery</strong> can generate a one-time recovery code.</li>
+          </ol>
+          <p>The demo uses <strong>test / test</strong> and opens with synthetic rides, recovery metrics, and a 150 W FTP. Changes stay in this browser tab until sign-out.</p>
+        </section>
+        <section class="sl-box help-card" aria-labelledby="help-sync">
+          <h2 id="help-sync">Connect Garmin or Zwift</h2>
+          <dl>
+            <dt>Garmin Connect · brings data in</dt>
+            <dd>On a rider account, go to <strong>Account → Garmin Connect → API key</strong>. <a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/" target="_blank" rel="noopener noreferrer">Create a Personal API key</a> in Garmin Connect Web, then paste it and select <strong>Save connections</strong>. This enables automatic activity and wellness sync.</dd>
+            <dt>Intervals.icu · sends workouts out</dt>
+            <dd>Generate a key under <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu → Settings → Developer Settings</a> and save it under <strong>Account → Intervals.icu</strong>. In Intervals.icu, connect Zwift and enable <strong>Upload planned workouts</strong> for Virtual Ride. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>.</dd>
+          </dl>
+          <p>Both connections are optional for planning. You can also open a structured session and download its <strong>.zwo</strong> file for Zwift. Sync runs periodically. Records are saved to the private account database. The owner manages both keys through GitHub Actions secrets.</p>
+        </section>
+      </div>
+      <section class="sl-box help-card" aria-labelledby="help-tabs">
+        <h2 id="help-tabs">What each tab does</h2>
+        <dl class="help-tabs">
+          <dt>Calendar</dt><dd>See planned and recorded rides by week or month. Open a session for details, move it to preview changes, or use Smart training to adjust how the plan responds to load and recovery.</dd>
+          <dt>Activity log</dt><dd>Filter completed activities by sport and period. Open a ride to review its available duration, distance, power, calories, and training stress.</dd>
+          <dt>Power Rankings</dt><dd>Compare your best timed efforts across durations, switch between watts and W/kg, and see the rider type suggested by your own power curve. W/kg uses a recent recorded weight.</dd>
+          <dt>Cycling Reports</dt><dd>Choose a metric and date range to chart time, distance, climbing, heart rate, power, and more as your recordings become available.</dd>
+          <dt>Training Readiness</dt><dd>Review recent load, sleep, HRV, and resting heart rate against your usual readings, then see the next seven days of training.</dd>
+          <dt>Health</dt><dd>Track weight and recovery trends, set personal nutrition targets, and log daily calories and protein.</dd>
+          <dt>Help</dt><dd>Find setup steps and examples to try on the calendar.</dd>
+        </dl>
+      </section>
+      <section class="sl-box help-card" aria-labelledby="help-examples">
+        <h2 id="help-examples">Training scenarios</h2>
+        <div class="help-grid">
+          <article>
+            <h3>You rode Zwift instead of a recovery workout</h3>
+            <p>In a fresh demo session, select yesterday in <strong>Calendar</strong>. Under <strong>Smart training</strong>, choose <strong>It replaced the workout</strong>. You can also open <strong>Two-hour recovery ride</strong> and select <strong>Replace with recorded ride</strong>. If several recordings qualify, pick the correct one. This works on past dates. The planned entry disappears and the weekly totals use the recording’s duration and training load.</p>
+          </article>
+          <article>
+            <h3>You did an extra ride today</h3>
+            <p>If you still plan to do today’s scheduled workout, select <strong>Still riding this workout</strong> in Smart training. Switchback keeps the workout on the calendar.</p>
+          </article>
+          <article>
+            <h3>You have a club ride on the schedule</h3>
+            <p>Use <strong>Add planned ride</strong> with its Eastern start time, duration, and expected effort. One unambiguous recording within 20 minutes of the start and close to the planned duration replaces the estimate automatically. The demo’s club ride from two days ago shows a match. Open an upcoming planned ride to edit or remove it.</p>
+          </article>
+          <article>
+            <h3>You need to move an interval day</h3>
+            <p>Drag it to another date or open the workout and choose <strong>Move to a different day</strong>. Review the changes before applying. The moved workout is pinned. Choose <strong>Allow automatic changes</strong> to let Smart training adjust it again.</p>
+          </article>
+        </div>
+      </section>
+    </div>
   </main>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

@@ -1,0 +1,18 @@
+.landing-demo { margin-top: 1rem; font-size: .88rem; color: var(--muted); }
+.help-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.help-card { padding: clamp(1rem, 2.5vw, 1.8rem); }
+.help-card h2 { margin-bottom: .85rem; }
+.help-card h3, .help-card dt { margin: 0 0 .25rem; font-size: .98rem; font-weight: 680; }
+.help-card p, .help-card li, .help-card dd { color: var(--muted); line-height: 1.55; }
+.help-card a { color: var(--pine); text-underline-offset: .18em; }
+.help-card ol { padding-inline-start: 1.25rem; }
+.help-card li + li { margin-top: .45rem; }
+.help-card dd { margin: 0 0 .8rem; }
+.help-card p:last-child, .help-card dl:last-child, .help-card dd:last-child { margin-bottom: 0; }
+.help-card article p { margin-top: 0; }
+.help-tabs { display: grid; grid-template-columns: minmax(9rem, max-content) 1fr; column-gap: 1.25rem; }
+
+@media (max-width: 680px) {
+  .masthead .main-nav { flex-wrap: wrap; }
+  .help-grid, .help-tabs { grid-template-columns: 1fr; }
+}

@@ -4,12 +4,13 @@
   const storageKey = "switchback.rider.session.v1";
   const demoKey = "switchback.demo.board.v1";
 
-  function create({modal, modalHead, refreshBoard, onSessionEnd = () => {}}) {
+  function create({modal, modalHead, refreshBoard, demoToday, onSessionEnd = () => {}}) {
     const configured = root.SwitchbackAccountConfig?.api;
     const endpoint = configured && new URL(configured);
     const base = endpoint?.protocol === "https:" ? endpoint.href.replace(/\/$/, "") : null;
     let token = "";
     let username = "";
+    let demoSeed;
     try { token = root.sessionStorage.getItem(storageKey) || ""; } catch {}
 
     function clearSession() {
@@ -176,18 +177,22 @@
       },message,signal);
     }
     const providers = {garmin:"Garmin Connect",intervals:"Intervals.icu"};
+    const providerHelp = {
+      garmin:'<a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/" target="_blank" rel="noopener noreferrer">Create a Garmin Personal API key</a> to import activities and wellness automatically.',
+      intervals:'Optional. Get your key in <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu Developer Settings</a>. Connect Zwift there and enable planned workout uploads.'
+    };
     function openMember() {
       const cards = Object.entries(providers).map(([id,label]) => `
         <fieldset class="account-provider" data-provider="${id}" disabled>
-          <legend>${label}</legend><p data-status>Checking connection…</p>
+          <legend>${label}</legend><p>${providerHelp[id]}</p><p data-status>Checking connection…</p>
           <label class="field">API key<input name="${id}" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label>
           <label data-remove hidden><input type="checkbox"> Disconnect ${label}</label>
         </fieldset>`).join("");
       const owner = username === "notag";
       const demo = username === "test";
       const {section,message,signal} = panel(username && !owner && !demo ? "Account connections" : "Rider account",
-        (owner ? '<p>Garmin and Zwift sync run automatically for your account.</p>' :
-          demo ? '<p>This demo calendar is saved in this browser tab until you sign out.</p>' :
+        (owner ? '<p>Manage owner connections in the private repository under <strong>Settings → Secrets and variables → Actions</strong>. Garmin imports and optional Zwift delivery use separate secrets.</p>' :
+          demo ? '<p>This sample calendar uses synthetic rides and no provider keys. Changes stay in this browser tab until you sign out.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
         '<div class="dialog-actions">'+(username && !demo ? '<button class="button" data-password-settings>Password &amp; recovery</button>' : '')+
         '<button class="button" data-account-logout>Sign out</button></div>',username || "Switchback");
@@ -242,19 +247,33 @@
         } finally { submit.disabled = false; }
       };
     }
+    function getDemoSeed(date) {
+      if (demoSeed?.date !== date) {
+        demoSeed = {date,...root.SwitchbackDemo.create(date, root.RidePlanner.addDays)};
+      }
+      return demoSeed;
+    }
     function readDemo() {
-      return JSON.parse(root.sessionStorage.getItem(demoKey) || "null") || {board:null,revision:0};
+      const saved = JSON.parse(root.sessionStorage.getItem(demoKey) || "null");
+      if (saved?.board) return saved;
+      const date = demoToday();
+      const {state} = getDemoSeed(date);
+      const initial = {date,board:root.RidePublicBoard.fromState(state),revision:0};
+      root.sessionStorage.setItem(demoKey,JSON.stringify(initial));
+      return initial;
     }
     return {restore, logout, openLogin, openMember, hasSession:()=>Boolean(token), username:()=>username,
       async readEditableBoard() {
         const result = await request("editable-board");
-        return username === "test" ? readDemo() : result;
+        if (username !== "test") return result;
+        const {date,board,revision} = readDemo();
+        return {board,revision,reports:date ? getDemoSeed(date).reports : undefined};
       },
       async writeBoard(revision,board) {
         if (username !== "test") return request("editable-board",{method:"PUT",body:{revision,board}});
         const current = readDemo();
         if (!token || revision !== current.revision) throw Object.assign(new Error("The demo calendar changed."),{status:409});
-        root.sessionStorage.setItem(demoKey,JSON.stringify({board,revision:revision+1}));
+        root.sessionStorage.setItem(demoKey,JSON.stringify({...current,board,revision:revision+1}));
         return {revision:revision+1};
       }};
   }
