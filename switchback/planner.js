@@ -109,7 +109,7 @@
     return "easy";
   }
 
-  // Move one prescription and let the shared load model adapt the remaining plan in place.
+  // A date change leaves the dose adaptive unless the rider keeps a prescription pinned.
   function reschedule(workouts, id, targetDate, today, options = {}) {
     const fail = error => ({workouts, changes: [], error});
     if (!Array.isArray(workouts) || !isDate(targetDate) || !isDate(today)) return fail("Choose a valid calendar date.");
@@ -130,11 +130,16 @@
       return fail("A completed workout locks this date. Choose a different day.");
     }
     const nearRace = races.some(race => race.date > targetDate && daysBetween(targetDate, race.date) <= 2);
-    if (kind(selected) === "hard" && nearRace) {
+    const pinPrescription = options.pinPrescription ?? Boolean(selected.pinned);
+    const plannedDose = pinPrescription ? selected : selected.adaptive?.base || selected;
+    if (kind(plannedDose) === "hard" && nearRace) {
       return fail("Keep the two days before your race open for easy riding and rest.");
     }
     const changes = [{id, from:selected.date, to:targetDate, reason:"Moved by you"}];
-    const revised = workouts.map(w => w.id === id ? {...w, date:targetDate, pinned:true} : w)
+    const moved = {...selected, date:targetDate};
+    if (pinPrescription) moved.pinned = true;
+    else delete moved.pinned;
+    const revised = workouts.map(w => w.id === id ? moved : w)
       .sort((a,b) => a.date.localeCompare(b.date));
     return {workouts:revised, changes};
   }
