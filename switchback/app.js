@@ -31,13 +31,11 @@
   let savedWorkouts = state.workouts, savedActivities = state.activities;
   let savedWellness = state.wellness;
   let devicesReady = false;
-  let accounts, editor, board;
-  let boardLoaded = false, editorActive = false, locked = false;
+  let accounts, board;
+  let boardLoaded = false, boardWritable = false, locked = false;
   const memberSession = () => accounts?.hasSession() === true;
-  const signedIn = () => !locked && (!hosted || editorActive || Boolean(accounts?.username()));
-  const memberCanEdit = () => !!accounts?.username() && !accounts.readOnlyOwner();
-  const canEdit = () => signedIn() && (!hosted || (officialSite && boardLoaded &&
-    (memberCanEdit() || (!memberSession() && editor?.canEdit() === true))));
+  const signedIn = () => !locked && (!hosted || Boolean(accounts?.username()));
+  const canEdit = () => signedIn() && (!hosted || (officialSite && boardLoaded && boardWritable));
   const typeNames = { endurance: "Endurance", threshold: "Threshold", vo2: "VO₂ max", tempo: "Tempo",
     recovery: "Recovery", rest: "Rest", race: "Race", strength: "Strength", activity: "Recorded" };
 
@@ -200,26 +198,6 @@
     return officialSite ? visibleActivities : state.activities;
   }
 
-  async function loadHistoricalActivities() {
-    if (!editor?.canEdit() || memberSession()) return;
-    try {
-      const history = await editor.readHistory();
-      if (!signedIn() || !editor.canEdit() || history?.version !== 1 || !Array.isArray(history.activities)) return;
-      const ids = new Set();
-      for (const row of history.activities) {
-        if (!row || !/^history-[0-9a-f]{24}$/.test(row.id) || ids.has(row.id) ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || typeof row.title !== "string" ||
-            typeof row.sport !== "string" || !Number.isFinite(row.minutes) || row.minutes <= 0) return;
-        ids.add(row.id);
-      }
-      historicalActivities = history.activities;
-      visibleActivities = mergeHistoricalActivities(state.activities, historicalActivities);
-      render();
-      window.RideConnect.refreshView?.();
-    } catch {
-      // The regular dashboard remains available when the separate history file cannot load.
-    }
-  }
 
   function miniChart(nums) {
     const max = Math.max(1,...nums);
@@ -318,7 +296,7 @@
     $("#app-shell").hidden = !signedIn();
     if (!signedIn()) return;
     $("#editor-access").hidden = !hosted || !officialSite;
-    $("#editor-access").textContent = editorActive ? "Account · notag" : memberSession() ? "Account · " + (accounts.username() || "Rider") : "Sign in";
+    $("#editor-access").textContent = memberSession() ? "Account · " + (accounts.username() || "Rider") : "Sign in";
     $("#connect").hidden = memberSession();
     $("#connect").disabled = hosted && !boardLoaded;
     $("#devices").hidden = hosted;
@@ -500,7 +478,6 @@
     if(b.id==="today"){selected=today;render();}
     if(b.id==="editor-access" && officialSite) {
       if (memberSession()) accounts.openMember();
-      else if (editorActive) editor.open();
       else accounts?.openLogin();
     }
     if(b.id==="public-retry" && hosted){if(board)board.refresh();else location.reload();}
@@ -539,7 +516,7 @@
       window.RideConnect.refreshView?.();
     }
     const editable = canEdit();
-    const mode = memberSession() ? (accounts.username() || "Rider") + (accounts.readOnlyOwner() ? " · Private, read only" : " · Private") : "notag · Private";
+    const mode = (accounts.username() || "Rider") + " · Private";
     $("#public-board-status").textContent = mode + " · " + status.message;
     $("#public-retry").hidden = !["pending","missing","error"].includes(status.state);
     $("#public-use-cloud").hidden = !editable || status.state !== "conflict";
@@ -556,7 +533,7 @@
   }
 
   function applyPublicData(doc) {
-    if (!signedIn() || (!editorActive && !memberCanEdit())) return;
+    if (!signedIn()) return;
     Object.assign(state,window.RidePublicBoard.toState(doc));
     visibleActivities = mergeHistoricalActivities(state.activities, historicalActivities);
     boardLoaded = true;
@@ -565,24 +542,6 @@
     window.RideConnect.refreshView?.();
   }
 
-  function onEditorStatus(status) {
-    const active = officialSite && status.canEdit === true;
-    if (editorActive !== active) {
-      editorActive = active;
-      if (!active) {
-        lockWorkspace();
-        board?.discard();
-        location.reload();
-        return;
-      }
-      initializeTools();
-      board = window.RidePublicBoard.create({editor,onData:applyPublicData,onStatus:showBoardStatus});
-      void board.init();
-      void loadHistoricalActivities();
-    }
-    render();
-    if (board) showBoardStatus(board.status());
-  }
 
   function lockWorkspace() {
     locked=true;
@@ -596,7 +555,7 @@
     Object.assign(state,{version:1,workouts:[],...D.initial(),settings:{ftp:null},nutrition:{days:{}}});
     visibleActivities=state.activities;
     savedWorkouts=state.workouts; savedActivities=state.activities; savedWellness=state.wellness;
-    undoMove=null; boardLoaded=false; dragId="";
+    undoMove=null; boardLoaded=false; boardWritable=false; dragId="";
     for (const selector of ["#stats","#calendar-grid","#today-panel","#week-summary","#secondary-view","#dialog-content",
       "#race-name","#race-place","#race-date","#race-target","#goal-days","#smart-summary","#smart-review","#page-subtitle","#public-board-status"]) {
       $(selector).textContent="";
@@ -616,60 +575,46 @@
   }
 
   function openMemberBoard() {
-    let loading = false;
-    let editable;
+    let connecting = false;
+    let workspace;
     async function refresh() {
-      if (loading || locked || document.hidden) return;
-      loading = true;
+      if (locked || document.hidden) return;
+      if (workspace) return workspace.refresh();
+      if (connecting) return;
+      connecting = true;
       try {
-        if (!accounts.username()) {
-          await accounts.restore();
-          initializeTools();
-        }
-        if (memberCanEdit()) {
-          if (editable) return editable.refresh();
-          const transport = {
-            canEdit:()=>signedIn() && memberCanEdit(),
-            async read() {
-              const {board,revision} = await accounts.readEditableBoard();
-              if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid calendar revision.");
-              return {value:board ?? window.RidePublicBoard.fromState({
-                workouts:[],activities:[],wellness:[],settings:{ftp:null},nutrition:{days:{}}
-              }), sha:revision};
-            },
-            async write(revision,doc) {
-              const saved = await accounts.writeBoard(revision,doc);
-              if (!Number.isSafeInteger(saved.revision) || saved.revision <= revision) throw new Error("Calendar save was not confirmed.");
-              return saved.revision;
+        await accounts.restore();
+        initializeTools();
+        const transport = {
+          canEdit:()=>signedIn(),
+          async read() {
+            const {board:document,revision,history,writable} = await accounts.readEditableBoard();
+            if (!Number.isSafeInteger(revision) || revision < 0 || !signedIn()) throw new Error("Invalid calendar revision.");
+            boardWritable = writable !== false;
+            if (accounts.username() === "notag" && history?.version === 1 && Array.isArray(history.activities)) {
+              historicalActivities = history.activities;
+              visibleActivities = mergeHistoricalActivities(state.activities, historicalActivities);
             }
-          };
-          editable = window.RidePublicBoard.create({editor:transport,onData:applyPublicData,onStatus:showBoardStatus});
-          board = editable;
-          return editable.init();
-        }
-        const result = await accounts.readBoard();
-        if (!signedIn()) return;
-        if (!result || !Object.hasOwn(result, "board")) throw new Error("Your calendar response was incomplete.");
-        const next = result.board === null ? {workouts:[],activities:[],wellness:[],settings:{ftp:null},nutrition:{days:{}}}
-          : window.RidePublicBoard.toState(result.board);
-        Object.assign(state,next);
-        visibleActivities = accounts.readOnlyOwner() && result.history?.version === 1 && Array.isArray(result.history.activities)
-          ? mergeHistoricalActivities(state.activities, result.history.activities) : state.activities;
-        boardLoaded = true;
-        render();
-        showBoardStatus({state:"ready",message:result.board === null ?
-          "Waiting for your first training sync. Manage connections in your account." : "Your training dashboard is up to date."});
+            return {value:document ?? window.RidePublicBoard.fromState({
+              workouts:[],activities:[],wellness:[],settings:{ftp:null},nutrition:{days:{}}
+            }), sha:revision};
+          },
+          async write(revision,doc) {
+            const saved = await accounts.writeBoard(revision,doc);
+            if (!Number.isSafeInteger(saved.revision) || saved.revision <= revision) throw new Error("Calendar save was not confirmed.");
+            return saved.revision;
+          }
+        };
+        workspace = window.RidePublicBoard.create({editor:transport,onData:applyPublicData,onStatus:showBoardStatus});
+        board = workspace;
+        await workspace.init();
       } catch (error) {
         render();
-        const message=error.message || "Your private dashboard could not load.";
+        const message = error.message || "Your private dashboard could not load.";
         if (signedIn()) showBoardStatus({state:"error",message});
         else landingMessage(message);
-      } finally { loading = false; }
+      } finally { connecting = false; }
     }
-    window.addEventListener("focus",refresh);
-    window.addEventListener("online",refresh);
-    document.addEventListener("visibilitychange",refresh);
-    window.setInterval(refresh,60000);
     return {refresh};
   }
 
@@ -687,15 +632,13 @@
       $("#public-board-bar").hidden = false;
       if (!officialSite) return;
       accounts = window.SwitchbackAccounts.create({...api,onSessionEnd:lockWorkspace,
-        signInOwner:(token,code)=>editor.signIn(token,code),refreshBoard:()=>board?.refresh()});
+        refreshBoard:()=>board?.refresh()});
       if (memberSession()) {
         landingMessage("Opening your private dashboard.");
         board = openMemberBoard();
         await board.refresh();
         return;
       }
-      editor = window.RidePublicEditor.create({...api,onStatus:onEditorStatus,hasDraft:()=>Boolean(board?.status().dirty)});
-      editor.init();
       landingMessage("");
       return;
     }

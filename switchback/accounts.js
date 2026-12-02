@@ -1,20 +1,18 @@
-/* The account service holds rider sessions and credentials. GitHub verifies the owner separately. */
+/* Switchback account sessions and calendar access. */
 (function (root) {
   "use strict";
   const storageKey = "switchback.rider.session.v1";
 
-  function create({modal, modalHead, close, signInOwner, refreshBoard, onSessionEnd = () => {}}) {
+  function create({modal, modalHead, refreshBoard, onSessionEnd = () => {}}) {
     const configured = root.SwitchbackAccountConfig?.api;
     const endpoint = configured && new URL(configured);
     const base = endpoint?.protocol === "https:" ? endpoint.href.replace(/\/$/, "") : null;
     let token = "";
     let username = "";
-    let readOnlyOwner = false;
     try { token = root.sessionStorage.getItem(storageKey) || ""; } catch {}
 
     function clearSession() {
       token = username = "";
-      readOnlyOwner = false;
       try { root.sessionStorage.removeItem(storageKey); } catch {}
       onSessionEnd();
     }
@@ -55,7 +53,6 @@
       if (!validAccount(result))
         throw new Error("The service did not identify a rider account. Sign out and try again.");
       username = result.username;
-      readOnlyOwner = result.role === "owner-viewer";
     }
     async function logout() {
       const revoke=request("logout",{method:"POST"});
@@ -83,48 +80,27 @@
       const {section,message,signal} = panel("Sign in to Switchback", `
         <form id="rider-login">
           <label class="field">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
-          <label class="field"><span data-password-label>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
-          <div data-owner-fields hidden><label class="field">GitHub token (editing only)<input name="githubToken" type="password" autocomplete="off" spellcheck="false"></label>
-            <p class="muted">Leave the token blank to use your read-only password. To edit, enter your editor code in the password field and use a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">fine-grained token</a> with Contents read and write access to jvsnotag/switchback.</p></div>
+          <label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label>
           <div class="dialog-actions"><button type="submit" class="button primary">Sign in</button></div>
         </form>`);
       const form = section.querySelector("form");
-      const owner = () => form.elements.username.value.trim().toLowerCase() === "notag";
-      function update() {
-        const isOwner = owner();
-        form.querySelector("[data-owner-fields]").hidden = !isOwner;
-        form.elements.githubToken.disabled = !isOwner;
-        if (!isOwner) form.elements.githubToken.value = "";
-      }
-      form.elements.username.addEventListener("input",update);
-      update();
       form.onsubmit = async event => {
         event.preventDefault();
-        update();
         if (!form.reportValidity()) return;
         const button = form.querySelector("button");
         if (button.disabled) return;
         button.disabled = true;
         message("Signing in…");
         try {
-          if (owner() && form.elements.githubToken.value.trim()) {
-            const value = form.elements.githubToken.value;
-            const code = form.elements.password.value;
-            form.elements.githubToken.value = form.elements.password.value = "";
-            const result = await signInOwner(value,code);
-            if (!result.canEdit) throw new Error(result.message);
-            if (!signal.aborted) close();
-          } else {
-            const result = await request("login",{method:"POST",authenticated:false,signal,
-              body:{username:form.elements.username.value.trim(),password:form.elements.password.value}});
-            form.elements.password.value = "";
-            if (signal.aborted) return;
-            if (!result?.token || !validAccount(result))
-              throw new Error("The account service returned an invalid session.");
-            try { root.sessionStorage.setItem(storageKey,result.token); }
-            catch { throw new Error("Allow session storage in this tab to sign in."); }
-            root.location.reload();
-          }
+          const result = await request("login",{method:"POST",authenticated:false,signal,
+            body:{username:form.elements.username.value.trim(),password:form.elements.password.value}});
+          form.elements.password.value = "";
+          if (signal.aborted) return;
+          if (!result?.token || !validAccount(result))
+            throw new Error("The account service returned an invalid session.");
+          try { root.sessionStorage.setItem(storageKey,result.token); }
+          catch { throw new Error("Allow session storage in this tab to sign in."); }
+          root.location.reload();
         } catch (failure) {
           form.elements.password.value = "";
           if (!signal.aborted) message(failure.message);
@@ -139,15 +115,16 @@
           <label class="field">API key<input name="${id}" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label>
           <label data-remove hidden><input type="checkbox"> Disconnect ${label}</label>
         </fieldset>`).join("");
-      const {section,message,signal} = panel(username && !readOnlyOwner ? "Account connections" : "Rider account",
-        (readOnlyOwner ? '<p>You’re signed in with read-only access. Sign out and use editor sign-in to make changes.</p>' :
+      const owner = username === "notag";
+      const {section,message,signal} = panel(username && !owner ? "Account connections" : "Rider account",
+        (owner ? '<p>Garmin and Zwift sync run automatically for your account.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
         '<div class="dialog-actions"><button class="button" data-account-logout>Sign out</button></div>',username || "Switchback");
       section.querySelector("[data-account-logout]").onclick = async event => {
         event.currentTarget.disabled = true;
         await logout().catch(() => {});
       };
-      if (readOnlyOwner) return;
+      if (owner) return;
       if (!username) return message("Your session could not be loaded. Retry the dashboard, or sign out.");
       const form = section.querySelector("form");
       const submit = form.querySelector("button");
@@ -194,7 +171,6 @@
       };
     }
     return {restore, logout, openLogin, openMember, hasSession:()=>Boolean(token), username:()=>username,
-      readOnlyOwner:()=>readOnlyOwner, readBoard:()=>request("board"),
       readEditableBoard:()=>request("editable-board"),
       writeBoard:(revision,board)=>request("editable-board",{method:"PUT",body:{revision,board}})};
   }
