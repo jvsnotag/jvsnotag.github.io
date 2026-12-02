@@ -649,7 +649,7 @@
     const data = dataViews.has(view);
     const editing = canEdit();
     const syncVisible=memberSession() && ((calendar && manualSource==="garmin") || (workouts && manualSource==="zwift"));
-    const demo=accounts?.username()==="test";
+    const demo=accounts?.isDemo();
     for (const [id,action] of [["#refresh-garmin","garmin"],["#push-zwift","zwift"]]) {
       const button=$(id);
       button.hidden=!memberSession() || demo;
@@ -1188,7 +1188,7 @@
   document.addEventListener("visibilitychange",checkTrainingDate);
   window.setInterval(checkTrainingDate,60000);
   async function syncProvider(action) {
-    if (manualAction || !boardLoaded || !memberSession() || accounts.username()==="test") return;
+    if (manualAction || !boardLoaded || !memberSession() || accounts.isDemo()) return;
     manualSource=action;
     if (board?.status?.().dirty) {
       manualMessage="Your calendar has unsaved changes. Wait for it to finish saving, then try again.";

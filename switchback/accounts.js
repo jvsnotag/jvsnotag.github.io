@@ -2,6 +2,7 @@
 (function (root) {
   "use strict";
   const storageKey = "switchback.rider.session.v1";
+  const demoAccounts = new Set(["test", "notag_test"]);
   const demoKey = "switchback.demo.board.v1";
 
   function create({modal, modalHead, close, refreshBoard, demoToday, onSessionEnd = () => {}}) {
@@ -53,7 +54,7 @@
     }
     function validAccount(result) {
       if (typeof result?.username !== "string") return false;
-      if (result.username === "test") return result.role === "demo";
+      if (demoAccounts.has(result.username)) return result.role === "demo";
       return result.username === "notag" ? result.role === "owner-viewer" : result.role === "member";
     }
     async function restore() {
@@ -202,7 +203,7 @@
           <label data-remove hidden><input type="checkbox"> Disconnect ${label}</label>
         </fieldset>`).join("");
       const owner = username === "notag";
-      const demo = username === "test";
+      const demo = demoAccounts.has(username);
       const content = (owner ? '<p>Manage owner connections in the private repository under <strong>Settings → Secrets and variables → Actions</strong>. Garmin imports and optional Zwift delivery use separate secrets.</p>' :
           demo ? '<p>This sample calendar uses synthetic rides and no provider keys. Changes stay in this browser tab until you sign out.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
@@ -276,15 +277,15 @@
       root.sessionStorage.setItem(demoKey,JSON.stringify(initial));
       return initial;
     }
-    return {restore, logout, openLogin, openMember, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username,
+    return {restore, logout, openLogin, openMember, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username, isDemo:()=>demoAccounts.has(username),
       async readEditableBoard() {
         const result = await request("editable-board");
-        if (username !== "test") return result;
+        if (!demoAccounts.has(username)) return result;
         const {date,board,revision} = readDemo();
         return {board,revision,reports:date ? getDemoSeed(date).reports : undefined};
       },
       async writeBoard(revision,board) {
-        if (username !== "test") return request("editable-board",{method:"PUT",body:{revision,board}});
+        if (!demoAccounts.has(username)) return request("editable-board",{method:"PUT",body:{revision,board}});
         const current = readDemo();
         if (!token || revision !== current.revision) throw Object.assign(new Error("The demo calendar changed."),{status:409});
         root.sessionStorage.setItem(demoKey,JSON.stringify({...current,board,revision:revision+1}));
