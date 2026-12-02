@@ -529,7 +529,10 @@
       "Your other prescriptions fit the projected load and recovery spacing.";
     const explanation=adjustments ? '<ul class="changes-list prescription-changes">'+adjustments+'</ul>' :
       '<p class="muted">'+noChange+'</p>';
-    modal(modalHead("Move workout","Review training changes")+'<div class="dialog-body"><p>Keep <strong>'+escape(w.title)+'</strong> on '+escape(weekday(target))+' at its current prescription.</p><ul class="changes-list">'+dates+
+    const destination = original.filter(row => row.date === target && !replaced(row) && row.type !== "rest");
+    const sameDay = destination.length ? '<p>Already scheduled for '+escape(short(target))+' · '+escape(destination.map(row => row.title).join(", "))+
+      '. Eligible workouts can adapt to the combined load.</p>' : "";
+    modal(modalHead("Move workout","Review training changes")+'<div class="dialog-body"><p>Move <strong>'+escape(w.title)+'</strong> to '+escape(weekday(target))+' at its current prescription.</p>'+sameDay+'<ul class="changes-list">'+dates+
       '</ul><h3 class="adaptation-subtitle">Workout adjustments ('+projected.changes.length+')</h3>'+explanation+
       '<div class="dialog-actions"><button class="button" data-close>Cancel</button><button class="button primary" id="apply-move">Apply changes</button></div></div>');
     $("#apply-move").addEventListener("click",()=>{

@@ -109,8 +109,7 @@
     return "easy";
   }
 
-  // Only the source and destination exchange slots. The shared load model
-  // decides which prescriptions need to change throughout the remaining plan.
+  // Move one prescription and let the shared load model adapt the remaining plan in place.
   function reschedule(workouts, id, targetDate, today, options = {}) {
     const fail = error => ({workouts, changes: [], error});
     if (!Array.isArray(workouts) || !isDate(targetDate) || !isDate(today)) return fail("Choose a valid calendar date.");
@@ -127,26 +126,16 @@
     if (races.some(race => selected.date < race.date ? targetDate >= race.date : targetDate <= race.date)) {
       return fail("Keep this workout on the same side of race day.");
     }
-    const occupants = workouts.filter(item => item.date === targetDate);
-    if (occupants.length > 1 || occupants.some(w => locked(w) || w.pinned)) {
-      return fail("That date contains a fixed session or several workouts. Choose a different day.");
+    if (workouts.some(item => item.date === targetDate && item.done)) {
+      return fail("A completed workout locks this date. Choose a different day.");
     }
-    const occupant = occupants[0];
-    if (occupant && workouts.some(w => w.date === selected.date && w.id !== id)) {
-      return fail("The other workout needs an open slot on the original day. Choose an empty date.");
-    }
-    const nearRace = day => races.some(race => race.date > day && daysBetween(day, race.date) <= 2);
-    if ((kind(selected) === "hard" && nearRace(targetDate)) ||
-        (occupant && kind(occupant) === "hard" && nearRace(selected.date))) {
+    const nearRace = races.some(race => race.date > targetDate && daysBetween(targetDate, race.date) <= 2);
+    if (kind(selected) === "hard" && nearRace) {
       return fail("Keep the two days before your race open for easy riding and rest.");
     }
     const changes = [{id, from:selected.date, to:targetDate, reason:"Moved by you"}];
-    if (occupant) changes.push({id:occupant.id, from:targetDate, to:selected.date, reason:"Takes the slot freed by your move"});
-    const revised = workouts.map(w => {
-      if (w.id === id) return {...w, date:targetDate, pinned:true};
-      if (w === occupant) return {...w, date:selected.date};
-      return w;
-    }).sort((a,b) => a.date.localeCompare(b.date));
+    const revised = workouts.map(w => w.id === id ? {...w, date:targetDate, pinned:true} : w)
+      .sort((a,b) => a.date.localeCompare(b.date));
     return {workouts:revised, changes};
   }
 
