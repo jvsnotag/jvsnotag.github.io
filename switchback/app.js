@@ -314,6 +314,17 @@
     const label = planned ? timeLabel(startTime) + " · " + planned.title : a.title;
     return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+duration(a.minutes)+(known(a.tss)?' · '+number(a.tss)+' TSS':'')+'</span></button>';
   }
+  function weekTssFooter(start, end, totals, detailed) {
+    const range = escape(short(start) + " – " + short(end));
+    const heading = detailed ? '<span class="tss-range">'+range+'</span>' :
+      '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">'+range+' '+icon("chevron-right")+'</button>';
+    const progress = totals.goal > 0 ? '<progress aria-hidden="true" max="'+totals.goal+'" value="'+Math.min(totals.completed,totals.goal)+'"></progress>' : "";
+    const estimate = totals.estimated ? '<small>Includes estimated TSS</small>' : "";
+    return '<section class="week-tss" aria-label="Weekly training stress, '+range+'"><div class="week-tss-inner">'+heading+
+      '<div class="tss-values"><span>TSS so far <strong>'+number(totals.completed)+'</strong></span>'+
+      '<span>TSS goal <strong>'+(totals.hasPlan ? number(totals.goal) : "No plan")+'</strong></span></div>'+
+      progress+estimate+'</div></section>';
+  }
   function drawCalendar(matches, recordedStarts) {
     const date=asDate(selected), first=localKey(new Date(date.getFullYear(),date.getMonth(),1));
     const detailed=period==="week";
@@ -324,9 +335,20 @@
     const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], plans=byDate(state.workouts),
       acts=byDate(recordsForView(), a => recordedStarts.get(a.id)?.date || a.date);
     let html=detailed?"":days.map(d=>'<div class="weekday">'+d+'</div>').join("");
+    let weekStart = start;
+    let totals;
     for(let d=start;d<=end;d=P.addDays(d,1)){
+      if (d === weekStart) totals = {completed:0, goal:0, hasPlan:false, estimated:false};
       const outside=period==="month" && d.slice(0,7)!==selected.slice(0,7);
       const wo=plans.get(d)||[], actual=acts.get(d)||[];
+      // The prescription stays in the goal when its recording arrives. Only
+      // recordings contribute to progress, including rides without a plan.
+      totals.hasPlan ||= wo.length > 0;
+      totals.goal += sum(wo, P.stress);
+      if (d <= today) {
+        totals.completed += sum(actual, a => window.RideAdaptive.activityLoad(a,state.settings.ftp));
+        totals.estimated ||= actual.some(a => !known(a.tss) || a.tss < 0 || /estimat|reconstruct/i.test(a.tssSource || ""));
+      }
       const cards = actual.map(a => {
         const recorded = recordedStarts.get(a.id);
         const time = recorded?.time || (detailed ? window.RideAdaptive.recordedRideStart(a)?.time : "");
@@ -340,6 +362,10 @@
         '" aria-label="View '+weekday(d)+'"'+(d===today?' aria-current="date"':'')+'>'+escape(header)+'</button>'+
         (d===today?'<span class="day-tag">Today</span>':'')+'</div>'+
         (detailed ? '<div class="week-sessions">'+(sessions || '<span class="week-empty">No sessions</span>')+'</div>' : sessions)+'</div>';
+      if (d === P.addDays(weekStart,6)) {
+        html += weekTssFooter(weekStart,d,totals,detailed);
+        weekStart = P.addDays(d,1);
+      }
     }
     $("#calendar-grid").innerHTML=html;
     $("#calendar-grid").classList.toggle("week-view",period==="week");
@@ -689,6 +715,13 @@
     if (b.id==="landing-signout") {accounts?.logout().catch(()=>{});return;}
     if (!signedIn()) return;
     if(b.dataset.nav){view=b.dataset.nav;render();return;}
+    if (b.dataset.openWeek) {
+      if (monday(selected) !== b.dataset.openWeek) selected = b.dataset.openWeek;
+      period="week";
+      render();
+      document.querySelector('[data-period="week"]').focus();
+      return;
+    }
     if(b.dataset.period){period=b.dataset.period;render();return;}
     if(b.dataset.select){selected=b.dataset.select;render();return;}
     if(b.dataset.workout){planDetails(b.dataset.workout);return;}
