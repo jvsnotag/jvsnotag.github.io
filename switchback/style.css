@@ -380,6 +380,7 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
 
+.data-nav-region { container: training-data / inline-size; }
 .data-nav {
   display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: 1.125rem;
   padding: .375rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
@@ -390,6 +391,15 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
 }
 .data-nav a:hover { background: var(--soft); color: var(--ink); }
 .data-nav a[aria-current="page"] { color: var(--on-primary-container); background: var(--primary-container); }
+.data-nav .report-tab { display: none; }
+@container training-data (min-width: 44rem) {
+  .data-nav .report-tab { display: inline-flex; }
+  .data-nav .data-reports { display: none; }
+}
+@container training-data (44rem <= width < 50rem) {
+  .data-nav { gap: .25rem; }
+  .data-nav a { padding-inline: .5rem; }
+}
 
 .day-agenda-date, .day-agenda-empty { color: var(--muted); font-size: .875rem; margin: .4rem 0 0; }
 .day-agenda { display: grid; gap: .375rem; margin: .75rem 0 0; padding: 0; list-style: none; }
@@ -574,6 +584,4 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
 @media (max-width: 590px) {
   .data-nav { gap: .15rem; }
   .data-nav a,.data-reports summary { padding-inline: .55rem; }
-  .data-reports { margin-inline-start: 0; }
-  .report-links { right: auto; left: 0; }
 }

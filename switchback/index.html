@@ -264,19 +264,24 @@
       </section>
     </div>
 
-    <nav class="data-nav" id="data-nav" aria-label="Training Data" hidden>
-      <a href="#activities" data-nav="activities">Activities</a>
-      <a href="#compare" data-nav="compare">Compare rides</a>
-      <a href="#totals" data-nav="totals">Totals &amp; zones</a>
-      <a href="#best-efforts" data-nav="best-efforts">Best efforts</a>
-      <details class="data-reports" id="data-reports">
-        <summary id="reports-label">More reports</summary>
-        <div class="report-links">
-          <a href="#overview" data-nav="home">Overview</a>
-          <a href="#power" data-nav="power">Power Rankings</a>
-          <a href="#health" data-nav="health">Health</a>
-        </div>
-      </details>
+    <nav class="data-nav-region" id="data-nav" aria-label="Training Data" hidden>
+      <div class="data-nav">
+        <a href="#activities" data-nav="activities">Activities</a>
+        <a href="#compare" data-nav="compare">Compare rides</a>
+        <a href="#totals" data-nav="totals">Totals &amp; zones</a>
+        <a href="#best-efforts" data-nav="best-efforts">Best efforts</a>
+        <a class="report-tab" href="#overview" data-nav="home">Overview</a>
+        <a class="report-tab" href="#power" data-nav="power">Power Rankings</a>
+        <a class="report-tab" href="#health" data-nav="health">Health</a>
+        <details class="data-reports" id="data-reports">
+          <summary id="reports-label">More reports</summary>
+          <div class="report-links">
+            <a href="#overview" data-nav="home">Overview</a>
+            <a href="#power" data-nav="power">Power Rankings</a>
+            <a href="#health" data-nav="health">Health</a>
+          </div>
+        </details>
+      </div>
     </nav>
     <section id="secondary-view" hidden></section>
     <div id="help-view" class="sl-page" hidden>
