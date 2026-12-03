@@ -2,7 +2,6 @@
 (function () {
   'use strict';
 
-  const filters = { query: '', sport: '', period: '', page: 0 };
   const perPage = 20;
   const lbsPerKg = 2.20462262185;
   const oneDay = 86400000;
@@ -10,7 +9,6 @@
   const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
   const fullDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  let expandedId = null;
   let weightPeriod = '365';
 
   function esc(value) {
@@ -68,105 +66,413 @@
     return first === last ? dateLabel(first) : dateLabel(first) + ' – ' + dateLabel(last);
   }
 
-  function activityDetails(a, api) {
-    const details = [
-      ['Activity type', sportLabel(a.sport)],
-      ['Distance', available(a.km) ? `${number.format(a.km / 1.609344)} mi · ${number.format(a.km)} km` : null],
-      ['Average power', available(a.avgPower ?? a.avgWatts) ? `${integer.format(a.avgPower ?? a.avgWatts)} W` : null],
-      ['Normalized power', available(a.np) ? `${integer.format(a.np)} W` : null],
-      ['Training stress', available(a.tss) ? `${number.format(a.tss)} TSS${a.tssSource ? ' · ' + a.tssSource : ''}` : null],
-      ['Activity energy', available(a.kcal) ? `${integer.format(a.kcal)} kcal` : null],
-      ['Active energy', available(a.activeKcal) ? `${integer.format(a.activeKcal)} kcal` : null],
-      ['Duration', available(a.minutes) ? api.duration(a.minutes) : null],
-      ['Source', sourceLabel(a)]
-    ];
-    return '<dl class="sl-detail-list">' + details.filter(([, value]) => value != null).map(([key,value]) =>
-      `<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join('') + '</dl>' +
-      (api.reviewableRide?.(a) ? '<button type="button" class="button" data-activity="'+esc(a.id)+'">Review riding effort</button>' : '');
+  const listDefaults = {query:'', sport:'', period:'42', start:'', end:'', page:0, sort:'date', desc:true};
+  const listFilters = {...listDefaults};
+  const comparison = new Set();
+  const providerRows = new Map();
+  const summaryRequests = new Map();
+  let currentActivity = '', suppliedActivity = null, generation = 0;
+  const defaultColumns = ['date','minutes','km','avgHR','np','intensity','tss'];
+  const visibleColumns = new Set(defaultColumns);
+
+  function applyMetadata(rows, settings = {}) {
+    const byId = new Map((settings.activityMetadata || []).map(item => [String(item.activityId),item]));
+    if (!byId.size) return rows;
+    return rows.map(row => {
+      const item = [row.id,...(row.aliases || []),row.providerId].map(id => byId.get(String(id))).find(Boolean);
+      if (!item) return row;
+      const changes = {};
+      for (const key of ['title','sport','subtype','gear','trainer','tags','description']) {
+        if (Object.hasOwn(item,key)) changes[key] = item[key];
+      }
+      if (changes.sport) changes.activityType = changes.sport;
+      return {...row,...changes};
+    });
   }
 
-  function rowsMarkup(list, api, offset) {
-    return list.map((a, index) => {
-      const id = a.id ?? ('row-' + (offset + index));
-      const expanded = expandedId === id;
-      const pane = 'sl-detail-' + (offset + index);
-      const isRide = /cycl|bik|ride|zwift/i.test(a.sport ?? 'cycling');
-      return `<tr class="sl-record"><td><button type="button" class="sl-record-button" data-row="${index}" aria-expanded="${expanded}" aria-controls="${pane}">
-        <span class="sl-type-icon">${api.icon(isRide ? 'bike' : 'activity')}</span><span><b>${esc(a.title || 'Activity')}</b><small>${esc(sportLabel(a.sport))}</small></span>
-        <span class="sl-row-mark" aria-hidden="true">${expanded ? '−' : '+'}</span></button></td><td>${esc(dateLabel(a.date))}</td>
-        <td>${available(a.minutes) ? esc(api.duration(a.minutes)) : '—'}</td><td>${available(a.np) ? esc(integer.format(a.np)) + ' W' : '—'}</td>
-        <td>${available(a.tss) ? number.format(a.tss) : '—'}</td><td>${available(a.kcal) ? integer.format(a.kcal) : '—'}</td><td>${esc(sourceLabel(a))}</td></tr>
-        <tr class="sl-expanded" id="${pane}"${expanded ? '' : ' hidden'}><td colspan="7">${expanded ? activityDetails(a, api) : ''}</td></tr>`;
-    }).join('');
+  const columns = [
+    ['date','Date'], ['minutes','Moving time'], ['km','Distance'], ['avgHR','Avg HR'], ['np','Norm. power'],
+    ['intensity','Intensity'], ['tss','Load'], ['avgPower','Avg power'], ['kcal','Energy'], ['ascent','Ascent'],
+    ['ftp','Ride FTP'], ['weightKg','Weight'], ['wPrime','W′'], ['source','Source']
+  ];
+  function cellValue(row,key) {
+    if (key === 'intensity') {
+      if (available(row.intensityFactor)) return row.intensityFactor;
+      if (available(row.ifactor)) return row.ifactor;
+      return available(row.np) && row.ftp > 0 ? row.np / row.ftp : null;
+    }
+    if (key === 'source') return sourceLabel(row);
+    if (key === 'avgPower') return row.avgPower ?? row.avgWatts;
+    return row[key];
+  }
+  function cellText(row,key,api) {
+    const value = cellValue(row,key);
+    if (key === 'date') return dateLabel(value,value?.slice(0,4) === api.today?.slice(0,4));
+    if (key === 'source' || key === 'title') return value || '—';
+    if (!available(value)) return '—';
+    switch (key) {
+      case 'minutes': return api.duration(value);
+      case 'km': return number.format(value / 1.609344) + ' mi';
+      case 'avgHR': return integer.format(value) + ' bpm';
+      case 'np': case 'avgPower': case 'ftp': return integer.format(value) + ' W';
+      case 'intensity': return integer.format(value * 100) + '%';
+      case 'kcal': return integer.format(value) + ' kcal';
+      case 'ascent': return integer.format(value / .3048) + ' ft';
+      case 'weightKg': return number.format(value * lbsPerKg) + ' lb';
+      case 'wPrime': return number.format(value/1000) + ' kJ';
+      default: return number.format(value);
+    }
+  }
+  function activityType(row) { return row.activityType || row.sport || ''; }
+  function activityIds(row) { return [row.id,...(row.aliases || []),row.providerId].filter(id => id != null).map(String); }
+  function matchesId(row,id) { return activityIds(row).includes(String(id)); }
+  function collected(state) {
+    const rows = state.activities || [];
+    const merged = window.RideTelemetry?.mergeActivities
+      ? window.RideTelemetry.mergeActivities(rows,[...providerRows.values()]) : rows;
+    return applyMetadata(merged,state.settings);
+  }
+  function inclusiveStart(through, days) {
+    return new Date(dateValue(through) - (days - 1) * oneDay).toISOString().slice(0,10);
+  }
+  function dateRange(today) {
+    if (listFilters.period === 'custom') return [listFilters.start,listFilters.end];
+    return [listFilters.period ? inclusiveStart(today,Number(listFilters.period)) : '',today];
+  }
+  function fetchSummaries(api,start,end) {
+    if (!api.activitySummaries || !start || !end || end < start || dateValue(end) - dateValue(start) >= 366 * oneDay) return Promise.resolve();
+    const key = start + '/' + end, previous = summaryRequests.get(key);
+    if (previous && Date.now() - previous.time < 300000) return previous.promise;
+    const epoch = generation;
+    const promise = Promise.resolve().then(() => api.activitySummaries(start,end)).then(result => {
+      if (generation === epoch) (result?.activities || []).forEach(row => providerRows.set(String(row.id),row));
+      return result?.status;
+    }).catch(() => 'unavailable');
+    summaryRequests.set(key,{promise,time:Date.now()});
+    return promise;
   }
 
-  function renderActivities(root, state, api) {
-    const activities = Array.isArray(state.activities) ? state.activities : [];
-    const sports = [...new Set(activities.map(a => a.sport || ''))].filter(Boolean)
-      .sort((a, b) => sportLabel(a).localeCompare(sportLabel(b)));
-    if (!sports.includes(filters.sport)) filters.sport = '';
+  function filteredRows(rows,today) {
+    const [start,end] = dateRange(today);
+    const phrase = listFilters.query.trim().toLowerCase();
+    const key = listFilters.sort;
+    return rows.filter(row => (!start || row.date >= start) && (!end || row.date <= end) &&
+      (!listFilters.sport || activityType(row) === listFilters.sport) &&
+      (!phrase || [row.title,row.date,activityType(row),row.gear,row.tags,row.subtype,row.description,sourceLabel(row)]
+        .some(value => String(value || '').toLowerCase().includes(phrase)))).sort((a,b) => {
+      const left = cellValue(a,key), right = cellValue(b,key);
+      if (left == null && right != null) return 1;
+      if (right == null && left != null) return -1;
+      const order = typeof left === 'number' && typeof right === 'number' ? left - right : String(left ?? '').localeCompare(String(right ?? ''));
+      return (listFilters.desc ? -order : order) || String(b.startLocal || b.startTime || '').localeCompare(String(a.startLocal || a.startTime || '')) || String(a.id).localeCompare(String(b.id));
+    });
+  }
+  function listedSelections(rows) {
+    const selected = rows.filter(row => activityIds(row).some(id => comparison.has(id)));
+    return selected.slice(0,4);
+  }
+  function setSelected(row, checked) {
+    for (const id of activityIds(row)) comparison.delete(id);
+    if (checked) comparison.add(String(row.id));
+  }
+  function sortHeader(key,label) {
+    const active = listFilters.sort === key;
+    return '<th scope="col"'+(active?' aria-sort="'+(listFilters.desc?'descending':'ascending')+'"':'')+'><button type="button" class="sl-sort" data-sort="'+esc(key)+'">'+esc(label)+(active?' <span aria-hidden="true">'+(listFilters.desc?'↓':'↑')+'</span>':'')+'</button></th>';
+  }
+  function downloadCsv(rows,keys,api) {
+    const labels = Object.fromEntries(columns);
+    const csvCell = value => {
+      const text = String(value ?? '');
+      return '"' + (/^[\s]*[=+@-]/.test(text) ? "'" : '') + text.replaceAll('"','""') + '"';
+    };
+    const lines = [['Activity','Type',...keys.map(k => labels[k])],
+      ...rows.map(row => [row.title,activityType(row),...keys.map(k => k === 'date' ? row.date : cellText(row,k,api))])];
+    const url = URL.createObjectURL(new Blob(['\ufeff'+lines.map(line=>line.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+    const anchor = document.createElement('a');
+    anchor.href=url; anchor.download='switchback-activities.csv'; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  }
+  function beginDetails(row, root, state, api) {
+    suppliedActivity = row;
+    currentActivity = String(row.id);
+    if (api.openActivity) api.openActivity(currentActivity, row);
+    else renderActivityWorkspace('activities',root,state,api);
+  }
+  function renderList(root,state,api) {
     root.innerHTML = `<div class="sl-page"><div class="sl-kpis" id="sl-log-kpis"></div>
-      <section class="sl-box" id="activity-list" tabindex="-1"><div class="sl-box-head"><div><h2>Activity history</h2><p id="sl-count" aria-live="polite"></p></div></div>
+      <section class="sl-box" id="activity-list" tabindex="-1"><div class="sl-box-head"><div><h2>Activity history</h2><p id="sl-count" aria-live="polite"></p></div>
+      <div class="sl-list-actions"><button type="button" class="button" data-export>Export CSV</button></div></div>
       <div class="sl-toolbar"><label class="sl-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="5.3"/><path d="m12 12 4 4"/></svg>
-      <input type="search" placeholder="Find an activity" aria-label="Find an activity" value="${esc(filters.query)}"></label>
-      <label><span class="sl-sr">Activity type</span><select id="sl-sport"><option value="">All activities</option>${sports.map(s =>
-        `<option value="${esc(s)}"${s === filters.sport ? ' selected' : ''}>${esc(sportLabel(s))}</option>`).join('')}</select></label>
-      <label><span class="sl-sr">Date range</span><select id="sl-period">${[['','All dates'],['7','Last 7 days'],['30','Last 30 days'],['90','Last 90 days'],['365','Last 365 days']].map(([value,label]) =>
-        `<option value="${value}"${value === filters.period ? ' selected' : ''}>${label}</option>`).join('')}</select></label></div>
-      <div class="sl-scroll"><table class="sl-table"><thead><tr><th scope="col">Activity</th><th scope="col">Date</th><th scope="col">Duration</th><th scope="col"><abbr title="Normalized power">NP</abbr></th>
-      <th scope="col"><abbr title="Recorded or reconstructed cycling training stress">TSS</abbr></th><th scope="col">kcal</th><th scope="col">Source</th></tr></thead>
-      <tbody></tbody></table></div><div class="sl-empty" hidden></div><div class="sl-pagination" hidden></div></section></div>`;
-    const search = root.querySelector('input[type=search]');
-    function updateList() {
-      const phrase = filters.query.toLowerCase().trim();
-      const filtered = dateLimits(activities, api.today, filters.period)
-        .filter(a => (!filters.sport || a.sport === filters.sport) &&
-          (!phrase || [a.title, a.date, sportLabel(a.sport), sourceLabel(a)].some(s => String(s || '').toLowerCase().includes(phrase))))
-        .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.startTime || '').localeCompare(String(a.startTime || '')));
-      const total = filtered.length;
-      const times = sumKnown(filtered, 'minutes'), distance = sumKnown(filtered, 'km'), load = sumKnown(filtered, 'tss');
-      root.querySelector('#sl-log-kpis').innerHTML =
-        metric('bike','Activities',total,'',filters.period ? `Last ${filters.period} days` : 'Across selected dates', api) +
-        metric('clock','Activity time',times.count ? api.duration(times.total) : '—','',coverage(times.count,total),api) +
+      <input type="search" placeholder="Search activities or tags" aria-label="Search activities or tags" value="${esc(listFilters.query)}"></label>
+      <label><span class="sl-sr">Activity type</span><select id="sl-sport"></select></label>
+      <label><span class="sl-sr">Date range</span><select id="sl-period">${[['7','Last 7 days'],['42','Last 42 days'],['90','Last 90 days'],['365','Last year'],['','All synced history'],['custom','Custom dates']].map(([value,label]) =>
+        `<option value="${value}"${value === listFilters.period ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+      <details class="sl-columns"><summary>Columns</summary><div>${columns.map(([key,label])=>`<label><input type="checkbox" value="${key}"${visibleColumns.has(key)?' checked':''}> ${esc(label)}</label>`).join('')}</div></details></div>
+      <div class="sl-date-fields"${listFilters.period !== 'custom'?' hidden':''}><label>From<input type="date" data-date="start" value="${esc(listFilters.start)}"></label><label>Through<input type="date" data-date="end" value="${esc(listFilters.end)}"></label></div>
+      <p class="sl-coverage" role="status"></p><div class="sl-selection" hidden></div><div class="sl-scroll"><table class="sl-table sl-history"><thead></thead><tbody></tbody></table></div><div class="sl-empty" hidden></div><div class="sl-pagination" hidden></div></section></div>`;
+    const panel = root.firstElementChild;
+    const search = panel.querySelector('input[type=search]');
+    const sport = panel.querySelector('#sl-sport');
+    const dates = panel.querySelector('.sl-date-fields');
+    const providerStatus = panel.querySelector('.sl-coverage');
+    let ticket = 0;
+    function draw() {
+      const rows=collected(state);
+      const sports=[...new Set(rows.map(activityType).filter(Boolean))].sort((a,b)=>sportLabel(a).localeCompare(sportLabel(b)));
+      sport.innerHTML='<option value="">All activity types</option>'+sports.map(value=>'<option value="'+esc(value)+'">'+esc(sportLabel(value))+'</option>').join('');
+      sport.value=listFilters.sport;
+      const filtered=filteredRows(rows,api.today), total=filtered.length;
+      const time=sumKnown(filtered,'minutes'), distance=sumKnown(filtered,'km'), load=sumKnown(filtered,'tss');
+      panel.querySelector('#sl-log-kpis').innerHTML =
+        metric('bike','Activities',total,'','Across selected dates',api) +
+        metric('clock','Moving time',time.count ? api.duration(time.total) : '—','',coverage(time.count,total),api) +
         metric('route','Distance',distance.count ? number.format(distance.total / 1.609344) : '—',distance.count ? 'mi' : '',coverage(distance.count,total),api) +
         metric('layers','Training load',load.count ? number.format(load.total) : '—',load.count ? 'TSS' : '',coverage(load.count,total),api);
-      const lastPage = Math.max(0, Math.ceil(total / perPage) - 1);
-      filters.page = Math.min(filters.page, lastPage);
-      const offset = filters.page * perPage, list = filtered.slice(offset, offset + perPage);
-      const span = total ? ' · ' + recordedSpan(filtered.at(-1).date, filtered[0].date) : '';
-      root.querySelector('#sl-count').textContent = (total < activities.length ? total + ' of ' + activities.length : total) +
-        (activities.length === 1 ? ' activity' : ' activities') + span;
-      const tbody = root.querySelector('tbody');
-      tbody.innerHTML = rowsMarkup(list, api, offset);
-      tbody.querySelectorAll('[data-row]').forEach(button => button.addEventListener('click', () => {
-        const i = Number(button.dataset.row), key = list[i].id ?? ('row-' + (offset + i));
-        expandedId = expandedId === key ? null : key;
-        updateList();
-        tbody.querySelector(`[data-row="${i}"]`)?.focus({ preventScroll: true });
-      }));
-      root.querySelector('.sl-scroll').hidden = !total;
-      const empty = root.querySelector('.sl-empty');
-      empty.hidden = Boolean(total);
-      if (!total) {
-        empty.innerHTML = activities.length ? '<b>No matching activities</b><p>Try a different name, sport or date range.</p><button class="button">Clear filters</button>' :
-          api.hosted ? '<b>No activities have synced yet</b>' :
-          '<b>Your activity log is ready</b><p>Sync Garmin Connect or import an activity file to see your rides here.</p><button class="button">Open Garmin Connect</button>';
-        const action = empty.querySelector('button');
-        if (action) action.onclick = activities.length ? () => {
-          Object.assign(filters, {query:'', sport:'', period:'', page:0}); renderActivities(root,state,api);
-        } : () => api.connect();
+      const lastPage=Math.max(0,Math.ceil(total / perPage)-1);
+      listFilters.page=Math.min(listFilters.page,lastPage);
+      const offset=listFilters.page * perPage, list=filtered.slice(offset,offset+perPage);
+      const keys=columns.filter(([key])=>visibleColumns.has(key));
+      const selected=listedSelections(rows);
+      panel.querySelector('#sl-count').textContent=total ? `Showing ${offset+1}–${offset+list.length} of ${total} ${total===1?'activity':'activities'}` : '0 activities';
+      const selection=panel.querySelector('.sl-selection');
+      selection.hidden=!selected.length;
+      selection.innerHTML='<span>'+selected.length+' selected</span><button type="button" class="button" data-nav="compare">Compare activities</button><button type="button" class="sl-text-button" data-clear>Clear</button>';
+      selection.querySelector('[data-clear]').onclick=()=>{comparison.clear(); draw();};
+      const table=panel.querySelector('.sl-history');
+      table.tHead.innerHTML='<tr><th scope="col"><span class="sl-sr">Select for comparison</span></th>'+sortHeader('title','Activity')+keys.map(([key,label])=>sortHeader(key,label)).join('')+'</tr>';
+      table.tBodies[0].innerHTML=list.map((row,i)=>{
+        const checked=selected.includes(row);
+        return `<tr class="sl-record"><td><input type="checkbox" data-select-index="${i}" aria-label="Select ${esc(row.title)} for comparison"${checked?' checked':''}${!checked && selected.length === 4?' disabled':''}></td><td><button class="sl-record-button" type="button" data-open-index="${i}"><span class="sl-type-icon">${api.icon(window.RidePerformance?.isCycling(row)?'bike':'activity')}</span><span><b>${esc(row.title || 'Activity')}</b><small>${esc([sportLabel(activityType(row)),row.subtype].filter(Boolean).join(' · '))}</small></span></button></td>${keys.map(([key])=>'<td>'+esc(cellText(row,key,api))+'</td>').join('')}</tr>`;
+      }).join('');
+      table.querySelectorAll('[data-sort]').forEach(button=>button.onclick=()=>{
+        listFilters.desc = listFilters.sort === button.dataset.sort ? !listFilters.desc : !['title','source'].includes(button.dataset.sort);
+        listFilters.sort=button.dataset.sort; listFilters.page=0; draw();
+        table.querySelector('[data-sort="'+listFilters.sort+'"]')?.focus({preventScroll:true});
+      });
+      table.querySelectorAll('[data-select-index]').forEach(input=>input.onchange=()=>{
+        setSelected(list[Number(input.dataset.selectIndex)],input.checked); draw();
+        table.querySelector('[data-select-index="'+input.dataset.selectIndex+'"]')?.focus({preventScroll:true});
+      });
+      table.querySelectorAll('[data-open-index]').forEach(button=>button.onclick=()=>beginDetails(list[Number(button.dataset.openIndex)],root,state,api));
+      panel.querySelector('.sl-scroll').hidden=!total;
+      const empty=panel.querySelector('.sl-empty');
+      empty.hidden=Boolean(total);
+      empty.innerHTML=rows.length ? '<b>No matching activities</b><p>Choose another date range or clear your filters.</p><button class="button" type="button">Clear filters</button>' :
+        '<b>No activities yet</b><p>Connect an activity provider in Account or import a recording.</p>';
+      if (empty.querySelector('button')) empty.querySelector('button').onclick=()=>{Object.assign(listFilters,listDefaults,{period:''});renderList(root,state,api);};
+      const pager=panel.querySelector('.sl-pagination');
+      pager.hidden=!lastPage;
+      if(lastPage){
+        pager.innerHTML=`<button class="button"${!listFilters.page?' disabled':''}>Previous</button><span>Page ${listFilters.page+1} of ${lastPage+1}</span><button class="button"${listFilters.page===lastPage?' disabled':''}>Next</button>`;
+        pager.firstElementChild.onclick=()=>{listFilters.page--;draw();};
+        pager.lastElementChild.onclick=()=>{listFilters.page++;draw();};
       }
-      const pager = root.querySelector('.sl-pagination');
-      pager.hidden = lastPage === 0;
-      if (lastPage) {
-        pager.innerHTML = `<button class="button"${!filters.page ? ' disabled' : ''}>Previous</button><span>Page ${filters.page+1} of ${lastPage+1}</span><button class="button"${filters.page === lastPage ? ' disabled' : ''}>Next</button>`;
-        pager.firstElementChild.onclick = () => { filters.page--; updateList(); };
-        pager.lastElementChild.onclick = () => { filters.page++; updateList(); };
-      }
+      const download=panel.querySelector('[data-export]'); download.disabled=!total; download.onclick=()=>downloadCsv(filtered,keys.map(([key])=>key),api);
     }
-    [['input',search,'query'],['change',root.querySelector('#sl-sport'),'sport'],['change',root.querySelector('#sl-period'),'period']].forEach(([event,element,key]) =>
-      element.addEventListener(event,() => { filters[key]=element.value; filters.page=0; expandedId=null; updateList(); }));
-    updateList();
+    function refreshRange() {
+      const revision=++ticket;
+      draw();
+      const [start,end]=dateRange(api.today);
+      const valid=Boolean(end && (start || listFilters.period !== 'custom') && (!start || start <= end));
+      if (!valid) { providerStatus.textContent='Choose a start and end date in chronological order.'; return; }
+      if (start && dateValue(end)-dateValue(start)>=366*oneDay) {providerStatus.textContent='Showing synced history. Choose up to 366 days to include additional Intervals.icu activities.';return;}
+      providerStatus.textContent='';
+      if (!api.activitySummaries) return;
+      fetchSummaries(api,start || inclusiveStart(end,365),end).then(status=>{
+        if (revision!==ticket || !panel.isConnected) return;
+        if (status==='unavailable' || status==='error') providerStatus.textContent='Intervals.icu is unavailable. Showing synced activities.';
+        else if (!start && providerRows.size) providerStatus.textContent='Includes synced history and the last year from Intervals.icu. Use custom dates for older Intervals.icu rides.';
+        draw();
+      });
+    }
+    search.oninput=()=>{listFilters.query=search.value;listFilters.page=0;draw();};
+    sport.onchange=()=>{listFilters.sport=sport.value;listFilters.page=0;draw();};
+    panel.querySelector('#sl-period').onchange=event=>{
+      listFilters.period=event.target.value; listFilters.page=0;
+      dates.hidden=listFilters.period !== 'custom';
+      if (!dates.hidden && !listFilters.start) {
+        listFilters.start=inclusiveStart(api.today,42);listFilters.end=api.today;
+        dates.querySelector('[data-date=start]').value=listFilters.start;
+        dates.querySelector('[data-date=end]').value=listFilters.end;
+      }
+      refreshRange();
+    };
+    dates.querySelectorAll('input').forEach(input=>input.onchange=()=>{
+      listFilters[input.dataset.date]=input.value; listFilters.page=0;refreshRange();
+    });
+    panel.querySelectorAll('.sl-columns input').forEach(input=>input.onchange=()=>{
+      if(input.checked) visibleColumns.add(input.value); else visibleColumns.delete(input.value);
+      draw();
+    });
+    refreshRange();
+  }
+  function editActivity(row,state,api,onSaved) {
+    if (!api.canEdit() || !api.saveActivityMetadata) return;
+    const fields=[
+      ['title','Activity name',160],['sport','Activity type',64],['subtype','Subtype',64],
+      ['gear','Gear',100],['tags','Tags',240],['description','Description',2000]
+    ];
+    const tags=Array.isArray(row.tags) ? row.tags.join(', ') : row.tags || '';
+    const defaults={title:row.title || 'Activity',sport:activityType(row) || 'cycling',subtype:row.subtype || '',gear:row.gear || '',tags,
+      description:row.description || '',trainer:row.trainer ?? /virtual|indoor|trainer/i.test(activityType(row))};
+    const hasEdits=(state.settings?.activityMetadata || []).some(item=>matchesId(row,item.activityId));
+    api.modal(api.modalHead('Activity log','Edit activity')+'<form id="sl-edit-form" class="dialog-body"><div class="sl-editor">'+
+      fields.map(([key,label,max])=>{
+        const value=esc(defaults[key]);
+        const control=key==='description' ? '<textarea name="description" rows="3" maxlength="2000">'+value+'</textarea>' :
+          '<input name="'+key+'" maxlength="'+max+'"'+(['title','sport'].includes(key)?' required':'')+' value="'+value+'"'+(['sport','subtype','gear'].includes(key)?' list="sl-edit-'+key+'"':'')+'>';
+        return '<label class="field">'+label+control+'</label>';
+      }).join('')+'<label class="sl-check"><input type="checkbox" name="trainer"'+(defaults.trainer?' checked':'')+'> On a trainer</label></div>'+
+      Object.entries({sport:['cycling','virtual ride','mountain biking','gravel cycling','road cycling','running','walking','swimming','strength training',...state.activities.map(activityType)],subtype:['Race','Workout','Recovery','Commute','Group ride','Long ride'],gear:state.activities.map(a=>a.gear)}).map(([key,items])=>'<datalist id="sl-edit-'+key+'">'+[...new Set(items.filter(Boolean))].map(value=>'<option value="'+esc(value)+'"></option>').join('')+'</datalist>').join('')+
+      '<p class="muted">Saves these details in Switchback. Separate tags with commas.</p><div class="dialog-actions">'+(hasEdits?'<button type="button" class="button" data-reset-metadata>Restore imported details</button>':'')+'<button type="button" data-close class="button">Cancel</button><button type="submit" class="button primary">Save changes</button></div></form>');
+    const form=document.getElementById('sl-edit-form');
+    const restore=form.querySelector('[data-reset-metadata]');
+    if (restore) restore.onclick=()=>{
+      if (!api.canEdit() || api.saveActivityMetadata(String(row.id),{})===false) return;
+      api.close();onSaved();api.notify('Imported activity details restored.');
+    };
+    form.onsubmit=event=>{
+      event.preventDefault();
+      if (!api.canEdit() || !form.reportValidity()) return;
+      const patch={};
+      for (const [key] of fields) {
+        const value=form.elements[key].value.trim();
+        if (!value && ['title','sport'].includes(key)) {
+          form.elements[key].setCustomValidity('Enter an activity '+(key==='sport'?'type.':'name.'));
+          form.elements[key].reportValidity();form.elements[key].setCustomValidity(''); return;
+        }
+        if (value!==defaults[key]) patch[key]=value;
+      }
+      if (defaults.trainer !== form.elements.trainer.checked) patch.trainer=form.elements.trainer.checked;
+      if (!Object.keys(patch).length) {api.close();return;}
+      if (api.saveActivityMetadata(String(row.id),patch)===false) return;
+      api.close();onSaved();api.notify('Activity details saved.');
+    };
+  }
+
+  function detailRequest(row,api) {
+    const embedded=row.detail || (row.streams ? {streams:row.streams,intervals:row.intervals || []} : null);
+    if (embedded?.streams?.time?.length || !api.activityDetail) return Promise.resolve(embedded);
+    return Promise.resolve().then(()=>api.activityDetail(row)).then(detail=>detail || embedded)
+      .catch(()=>embedded || {status:'unavailable'});
+  }
+  function detailPage(root,state,api,row) {
+    const title=esc(row.title || 'Activity');
+    root.innerHTML=`<div class="sl-page"><div class="sl-detail-back"><button type="button" class="button" data-back-list>Back to activities</button></div>
+      <section class="sl-box"><div class="sl-box-head"><div><h2 tabindex="-1">${title}</h2><p>${esc([dateLabel(row.date),sportLabel(activityType(row)),row.subtype].filter(Boolean).join(' · '))}</p></div>
+      <div class="sl-list-actions">${api.reviewableRide?.(row)?'<button type="button" class="button" data-activity="'+esc(row.id)+'">Review effort</button>':''}
+      ${api.canEdit() && api.saveActivityMetadata?'<button type="button" class="button" data-edit>Edit activity</button>':''}
+      ${api.importRecording?'<label class="button sl-file">Import recording<input aria-label="Import TCX or GPX recording" type="file" accept=".tcx,.gpx"></label>':''}</div></div>
+      <dl class="sl-detail-list sl-metadata">${[['Moving time','minutes'],['Distance','km'],['Average power','avgPower'],['Normalized power','np'],['Average HR','avgHR'],['Intensity','intensity'],['Training load','tss'],['Energy','kcal'],['Elevation gain','ascent'],['FTP','ftp'],['Weight','weightKg'],['W′','wPrime'],['Source','source']].filter(([,k])=>cellText(row,k,api)!=='—').map(([label,k])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(cellText(row,k,api))+'</dd></div>').join('')}
+      ${[['Gear',row.gear],['Trainer',typeof row.trainer==='boolean' ? (row.trainer?'Yes':'No'):''],['Tags',Array.isArray(row.tags)?row.tags.join(', '):row.tags]].filter(([,v])=>v).map(([label,v])=>'<div><dt>'+label+'</dt><dd>'+esc(v)+'</dd></div>').join('')}</dl>
+      ${row.description?'<p class="sl-description">'+esc(row.description)+'</p>':''}</section>
+      <div class="sl-trace-status" role="status"></div><div data-ride-analysis></div></div>`;
+    root.querySelector('[data-edit]')?.addEventListener('click',()=>editActivity(row,state,api,()=>api.render()));
+    const fileInput=root.querySelector('.sl-file input');
+    if (fileInput) fileInput.onchange=async ()=>{
+      const file=fileInput.files[0]; if (!file) return;
+      const epoch=generation;
+      const message=root.querySelector('.sl-trace-status');
+      fileInput.disabled=true;message.textContent='Reading recording…';
+      try {
+        await api.importRecording(row,file);
+        if (epoch===generation && fileInput.isConnected) {
+          api.render();
+          api.notify('Recording available in this tab.');
+        }
+      } catch(error) {
+        if (epoch===generation && fileInput.isConnected) {
+          message.textContent=String(error.message || 'This recording could not be read.');
+          fileInput.value=''; fileInput.disabled=false;
+        }
+      }
+    };
+    root.querySelector('[data-back-list]').onclick=()=>{
+      currentActivity='';suppliedActivity=null;renderList(root,state,api);root.querySelector('#activity-list')?.focus();
+    };
+    const target=root.querySelector('[data-ride-analysis]');
+    const status=root.querySelector('.sl-trace-status');
+    const weights=(api.reportWellness?.() || state.wellness || []).filter(w=>w.date<=row.date && dateValue(row.date)-dateValue(w.date)<=30*oneDay && w.weightKg>0).sort((a,b)=>b.date.localeCompare(a.date));
+    const context={activities:collected(state),ftp:row.ftp || state.settings?.ftp,weightKg:row.weightKg || weights[0]?.weightKg,
+      openActivity:id=>api.openActivity?.(id),wellness:api.reportWellness?.() || state.wellness || []};
+    const draw=(detail)=>window.RideAnalysis?.render(target,row,{...context,detail});
+    status.textContent='Loading recording details…';
+    const epoch=generation;
+    Promise.all([detailRequest(row,api),fetchSummaries(api,inclusiveStart(row.date,42),row.date)]).then(([detail])=>{
+      if (epoch!==generation || !target.isConnected) return;
+      status.textContent=detail?.status==='unavailable'?'Recording details are temporarily unavailable.':'';
+      context.activities=collected(state);
+      draw(detail);
+    });
+  }
+  function comparePage(root,state,api) {
+    root.innerHTML=`<div class="sl-page"><section class="sl-box"><div class="sl-box-head"><div><h2>Compare activities</h2><p>Choose up to four recordings to compare their metrics and sensor traces.</p></div></div>
+      <div class="sl-compare-controls"><label class="field">Add an activity<select aria-label="Add an activity"></select></label><a href="#activities" data-nav="activities" class="button">Browse activity list</a></div>
+      <div class="sl-chosen"></div><div class="sl-comparison-summary"></div></section><div data-compare-analysis></div></div>`;
+    const shell=root.firstElementChild;
+    const picker=shell.querySelector('select');
+    const traces=shell.querySelector('[data-compare-analysis]');
+    let drawId=0, graphKey='tss';
+    function draw() {
+      const ticket=++drawId;
+      const rows=collected(state).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+      const chosen=listedSelections(rows);
+      picker.innerHTML='<option value="">'+(chosen.length===4?'Four activities selected':'Choose a recording…')+'</option>'+
+        rows.filter(row=>!chosen.includes(row)).map(row=>'<option value="'+esc(row.id)+'">'+esc(dateLabel(row.date)+' · '+row.title)+'</option>').join('');
+      picker.disabled=chosen.length>=4 || !rows.length;
+      picker.onchange=()=>{const added=rows.find(row=>String(row.id)===picker.value);if(added && chosen.length<4){setSelected(added,true);draw();}};
+      const chips=shell.querySelector('.sl-chosen');
+      chips.innerHTML=chosen.map((row,i)=>'<button type="button" data-remove="'+i+'" aria-label="Remove '+esc(row.title)+' from comparison">'+esc(row.title)+' <span aria-hidden="true">×</span></button>').join('');
+      chips.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{setSelected(chosen[Number(button.dataset.remove)],false);draw();picker.focus();});
+      const summary=shell.querySelector('.sl-comparison-summary');
+      traces.replaceChildren();
+      if(!chosen.length) {
+        summary.innerHTML='<div class="sl-empty"><b>Choose your first activity</b><p>Select it above or check recordings in the activity list.</p></div>';
+        return;
+      }
+      const keys=['date','minutes','km','avgPower','np','avgHR','intensity','tss','ascent','kcal'];
+      summary.innerHTML='<div class="sl-scroll"><table class="sl-table sl-compare-table"><thead><tr><th scope="col">Metric</th>'+chosen.map((row,i)=>'<th scope="col"><button type="button" class="sl-text-button" data-compare-open="'+i+'">'+esc(row.title)+'</button></th>').join('')+'</tr></thead><tbody>'+
+        keys.filter(key=>chosen.some(row=>cellText(row,key,api)!=='—')).map(key=>'<tr><th scope="row">'+esc(columns.find(([k])=>k===key)[1])+'</th>'+chosen.map(row=>'<td>'+esc(cellText(row,key,api))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+      const graphKeys=keys.filter(key=>key!=='date' && chosen.some(row=>available(cellValue(row,key))));
+      if (graphKeys.length) {
+        if (!graphKeys.includes(graphKey)) graphKey=graphKeys[0];
+        const graph=document.createElement('section');
+        graph.className='sl-compare-graph';
+        graph.innerHTML='<label class="field">Compare by<select aria-label="Comparison metric">'+graphKeys.map(key=>'<option value="'+key+'"'+(key===graphKey?' selected':'')+'>'+esc(columns.find(([k])=>k===key)[1])+'</option>').join('')+'</select></label><div data-bars></div>';
+        summary.prepend(graph);
+        const drawBars=()=>{
+          const max=Math.max(1,...chosen.map(row=>cellValue(row,graphKey)||0));
+          graph.querySelector('[data-bars]').innerHTML=chosen.map(row=>{
+            const value=cellValue(row,graphKey);
+            return '<div class="sl-compare-bar"><span>'+esc(row.title)+'</span><div aria-hidden="true"><i style="width:'+(available(value)?(100*value/max).toFixed(2):0)+'%"></i></div><b>'+esc(cellText(row,graphKey,api))+'</b></div>';
+          }).join('');
+        };
+        graph.querySelector('select').onchange=event=>{graphKey=event.target.value;drawBars();};
+        drawBars();
+      }
+      summary.querySelectorAll('[data-compare-open]').forEach(button=>button.onclick=()=>beginDetails(chosen[Number(button.dataset.compareOpen)],root,state,api));
+      traces.innerHTML='<p class="sl-trace-status" role="status">Loading recording traces…</p>';
+      const epoch=generation;
+      Promise.all(chosen.map(row=>detailRequest(row,api))).then(details=>{
+        if (ticket!==drawId || epoch!==generation || !shell.isConnected) return;
+        window.RideAnalysis?.renderCompare(traces,chosen,details);
+      });
+    }
+    draw();
+    fetchSummaries(api,inclusiveStart(api.today,42),api.today).then(()=>{if(shell.isConnected) draw();});
+  }
+  function renderActivityWorkspace(view,root,state,api) {
+    if (view==='totals' || view==='best-efforts') {
+      const render=view==='totals' ? window.TrainingTotals?.renderTotals : window.TrainingTotals?.renderEfforts;
+      render?.(root,state,api);return;
+    }
+    if (view==='compare') {comparePage(root,state,api);return;}
+    if (currentActivity) {
+      const rows=collected(state);
+      const row=rows.find(row=>matchesId(row,currentActivity)) || (suppliedActivity && matchesId(suppliedActivity,currentActivity) && applyMetadata([suppliedActivity],state.settings)[0]);
+      if (row) {detailPage(root,state,api,row);return;}
+    }
+    renderList(root,state,api);
   }
 
   function weightReadings(records) {
@@ -282,9 +588,26 @@
   }
 
   window.RideLogs = {
+    applyMetadata,
+    showList(range) {
+      currentActivity=''; suppliedActivity=null;
+      if (range) Object.assign(listFilters,{period:'custom',start:range.start,end:range.end,page:0});
+    },
+    openActivity(id,row) {
+      currentActivity = String(id);
+      if (row) suppliedActivity=row;
+      else if (suppliedActivity && !matchesId(suppliedActivity,id)) suppliedActivity=null;
+    },
+    reset() {
+      generation++;
+      currentActivity=''; suppliedActivity=null;
+      Object.assign(listFilters,listDefaults);
+      comparison.clear(); providerRows.clear(); summaryRequests.clear();
+      visibleColumns.clear();defaultColumns.forEach(key=>visibleColumns.add(key));
+    },
     render(view,root,state,api) {
-      if (view === 'activities') renderActivities(root,state,api);
-      else if (view === 'health') renderHealth(root,state,api);
+      if (view === 'health') renderHealth(root,state,api);
+      else renderActivityWorkspace(view,root,state,api);
     }
   };
 })();

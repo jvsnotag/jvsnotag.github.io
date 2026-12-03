@@ -65,6 +65,7 @@
     if (!validDate(today) || !validDate(config.startDate) || !validDate(config.eventDate) ||
         config.eventDate < today || config.eventDate < config.startDate || distance(config.startDate,config.eventDate)>730)
       throw Error("Choose a plan ending today or later and within two years of its start.");
+    if (config.targets!==undefined) planner.targetSettings(config.targets,config.startDate,config.eventDate);
     if (config.id!==undefined && !validId(config.id)) throw Error("This plan has an invalid identifier.");
     if (config.name!==undefined && !validName(config.name)) throw Error("Enter a plan name of up to 80 characters.");
     if (!Object.hasOwn(goals,config.goal) || !approaches.includes(config.approach)) throw Error("Choose a goal and training approach.");
@@ -127,6 +128,7 @@
       goal:config.goal,discipline:config.discipline || (config.goal==="gravel" ? "gravel" : "road"),
       approach:config.approach || state.settings?.adaptive?.approach || "Balanced",
       weeklyHours:config.weeklyHours,weekdays:schedule.map(s=>s.day),schedule,events,timeOff:(config.timeOff||[]).map(r=>({...r}))};
+    if (config.targets!==undefined) plan.targets=planner.targetSettings(config.targets,plan.startDate,plan.eventDate);
     if (mode==="fitness" && config.phase) plan.phase=config.phase;
     if (config.recommendedWeek) plan.recommendedWeek={weeklyHours:config.recommendedWeek.weeklyHours,
       schedule:config.recommendedWeek.schedule.map(s=>({...s}))};
@@ -214,12 +216,29 @@
     if (main && distance(date,main.date)<=13) return "Taper";
     if (previous && distance(previous.date,date)<=7) return "Recovery";
     if (events.some(e=>e.priority==="B" && e.date>=date && distance(date,e.date)<=3)) return "Taper";
-    if (weekIndex%4===3) return "Recovery";
+    const cycle=plan.targets?.recoveryEvery ?? 4;
+    if (weekIndex%cycle===cycle-1) return "Recovery";
     if (plan.phase) return plan.phase==="Specialty" ? "Race preparation" : plan.phase;
     if (plan.goal==="maintain") return "Base";
     if (weeksLeft<=3 && weekIndex>0) return "Race preparation";
     if (weeksLeft>=12 && weekIndex>=8) return Math.floor(weekIndex/4)%2===0 ? "Build" : "Base";
     return weekIndex<(weekIndex+weeksLeft)*.4 ? "Base" : "Build";
+  }
+
+  function cycleScale(phase,index,settings={}) {
+    if (phase==="Recovery") return 1-(settings.recoveryCut ?? 42)/100;
+    if (phase==="Taper") return .60;
+    if (settings.recoveryEvery===undefined && settings.buildStep===undefined) return [.84,.92,1,.84][index%4];
+    const length=settings.recoveryEvery ?? 4;
+    return Math.max(.45,1-Math.max(0,length-2-index%length)*(settings.buildStep ?? 8)/100);
+  }
+
+  function planSpeed(plan,activities) {
+    if (plan.targets?.speedKmh) return plan.targets.speedKmh;
+    const start=addDays(plan.startDate,-90);
+    const rides=activities.filter(a=>a.date>=start && a.date<plan.startDate && adaptive.isRecordedRide(a) && a.km>0 && a.minutes>0);
+    const speed=sumMinutes(rides)>0 ? rides.reduce((n,a)=>n+a.km,0)*60/sumMinutes(rides) : null;
+    return speed>=3 && speed<=80 ? speed : null;
   }
 
   function session(role,minutes,phase,plan,mode) {
@@ -317,9 +336,22 @@
       return !adaptive.recordingsMayReplace(w,sameDay) || (w.date>=today && !w.done && adaptive.matchesFollowUp(w,sameDay));
     });
     const eventCommitments=plan.events.filter(e=>e.date>=today && !adaptive.recordingsMayReplace({type:"race"},unlinked.get(e.date)||[]));
+    const speed=planSpeed(plan,state.activities);
+    const overrides=new Map((plan.targets?.weeks || []).map(row=>[row.week,row]));
+    if (!speed && [...overrides.values()].some(row=>row.km>0))
+      throw Error("Enter a planning speed to translate your distance target into ride time.");
+    const committedLoad=new Map(), committedDistance=new Map();
+    const activitySet=new Set(activities), eventSet=new Set(eventCommitments);
     for (const row of [...activities,...booked,...eventCommitments]) {
+      const isActivity=activitySet.has(row);
+      const load=isActivity ? adaptive.activityLoad(row,state.settings?.ftp) :
+        eventSet.has(row) ? stress({type:"race",minutes:row.minutes,ifactor:rowByEvent.get(row.id)?.ifactor ?? .72}) : stress(row);
+      const km=isActivity ? (adaptive.isRecordedRide(row) ? row.km ?? (speed || 0)*row.minutes/60 : 0) :
+        row.type==="strength" ? 0 : (speed || 0)*row.minutes/60;
       const week=monday(row.date);
       reserved.set(week,(reserved.get(week)||0)+(row.minutes||0));
+      committedLoad.set(week,(committedLoad.get(week)||0)+load);
+      committedDistance.set(week,(committedDistance.get(week)||0)+km);
     }
     const approachIndex=approaches.indexOf(plan.approach);
     const baseline=recentWeeklyMinutes(activities,today);
@@ -328,7 +360,7 @@
     const first=monday(plan.startDate);
     const from=today>plan.startDate ? today : plan.startDate;
     for (let week=monday(from);week<=plan.eventDate;week=addDays(week,7)) {
-      const index=distance(first,week)/7;
+      const index=distance(first,week)/7, override=overrides.get(week);
       // Ramp from the rider's recent volume even when revising a plan that
       // started months ago. Absolute phase progress still follows its real start.
       const weeksAhead=distance(monday(from),week)/7;
@@ -339,21 +371,31 @@
         const date=addDays(week,i);
         if (date<from || date>plan.eventDate || eventDates.has(date) || recorded.has(date) || protectedDates.has(date)) continue;
         const off=plan.timeOff.some(r=>date>=r.startDate && date<=r.endDate);
-        const phase=off ? "Time off" : recoveryThisWeek && week===monday(today) ? "Recovery" : macroPhase(date,plan,plan.events);
+        const phase=off ? "Time off" : recoveryThisWeek && week===monday(today) ? "Recovery" : override?.phase || macroPhase(date,plan,plan.events);
         const slot=off ? undefined : scheduled.get(dateDay(date));
-        const scale=phase==="Recovery" ? .58 : phase==="Taper" ? .60 : [.84,.92,1,.84][index%4];
+        const scale=cycleScale(phase,index,plan.targets);
         const requested=slot ? Math.min(slot.minutes,weekBudget*slot.minutes/sumMinutes(plan.schedule)*scale) : 0;
         available.push({date,phase,slot,requested});
       }
       const requested=available.reduce((sum,r)=>sum+r.requested,0);
-      const allowance=Math.max(0,weekBudget-(reserved.get(week)||0));
-      const adjustment=requested ? Math.min(1,allowance/requested) : 1;
+      const allowance=Math.max(0,Math.min(weekBudget,override?.minutes ?? Infinity)-(reserved.get(week)||0));
+      let adjustment=requested ? Math.min(1,allowance/requested) : 1;
+      if (requested && override?.load!==undefined) {
+        const requestedLoad=available.reduce((total,r)=>total+stress(session(r.slot?.role,r.requested,r.phase,plan,r.slot?.mode)),0);
+        if (requestedLoad) adjustment=Math.min(adjustment,Math.max(0,override.load-(committedLoad.get(week)||0))/requestedLoad);
+      }
+      if (requested && override?.km!==undefined)
+        adjustment=Math.min(adjustment,Math.max(0,override.km-(committedDistance.get(week)||0))*60/((speed || 1)*requested));
       for (const row of available) {
         const {date,phase,slot}=row;
         const minutes=5*Math.floor(row.requested*adjustment/5);
         const role=slot?.role==="long" && phase==="Taper" ? "endurance" : slot?.role;
         const ride=session(role,minutes,phase,plan,slot?.mode);
-        if (slot && ride.minutes) { ride.rideMode=slot.mode==="zwift-race" && ride.type==="endurance" ? "indoor" : slot.mode; ride.maxMinutes=slot.minutes; }
+        if (slot && ride.minutes) {
+          ride.rideMode=slot.mode==="zwift-race" && ride.type==="endurance" ? "indoor" : slot.mode;
+          const capped=override && ["minutes","load","km"].some(metric=>override[metric]!==undefined);
+          ride.maxMinutes=capped ? ride.minutes : slot.minutes;
+        }
         append(date,phase,ride);
       }
     }
@@ -365,6 +407,7 @@
       const progress=library.progression(state.settings?.rideReviews,ride.type,today);
       if (!progress.latest) continue;
       const tailored=library.prescription(library.generate({focus:ride.type,minutes:ride.minutes,progress}));
+      if (overrides.get(monday(ride.date))?.load!==undefined && stress(tailored)>stress(ride)) continue;
       appliedFocuses.add(ride.type);
       Object.assign(ride,tailored);
     }
@@ -386,6 +429,187 @@
       row.load += stress(w);
     }
     return [...weeks.values()].sort(byDate).map(({phases,...row})=>({...row,phase:[...phases].sort((a,b)=>b[1]-a[1])[0]?.[0] || ""}));
+  }
+
+  const measureNames={load:"Training load",minutes:"Riding time",km:"Distance"};
+  const phaseNames=["Base","Build","Race preparation","Recovery","Taper"];
+
+  const sportNames={cycling:"Cycling",run:"Running",swim:"Swimming",walk:"Walking",strength:"Strength"};
+  function activitySport(row) {
+    if (adaptive.isRecordedRide(row)) return "cycling";
+    const label=(row.sport+" "+(row.activityType || "")).toLowerCase();
+    if (/run/.test(label)) return "run";
+    if (/swim/.test(label)) return "swim";
+    if (/walk|hik/.test(label)) return "walk";
+    if (/strength|weight|gym/.test(label)) return "strength";
+    return "other";
+  }
+
+  // Keep the three series independent. Moving or adapting a prescription changes
+  // scheduled load, while an upload changes recorded load exactly once.
+  function annualDays(state,plan,activities=state.activities,sport="cycling") {
+    const days=new Map();
+    const overrides=new Map((plan.targets?.weeks || []).map(row=>[row.week,row]));
+    const scheduled=new Map(plan.schedule.map(row=>[row.day,row]));
+    const events=new Map(plan.events.map(e=>[e.date,e]));
+    const speed=planSpeed(plan,state.activities);
+    const weeklyCap=Math.min(plan.weeklyHours*60,sumMinutes(plan.schedule));
+    const zero=()=>({load:0,minutes:0,km:0});
+    const owned=state.workouts.filter(w=>within(w.date,plan) && (w.planId===plan.id || (!w.planId && generatedId(w.id))));
+    const original=new Map();
+    if (plan.source==="calendar") for (const w of owned) {
+      if (!original.has(w.date)) original.set(w.date,[]);
+      original.get(w.date).push(w);
+    }
+    const first=monday(plan.startDate);
+    for (let date=plan.startDate;date<=plan.eventDate;date=addDays(date,1)) {
+      const week=monday(date), index=distance(first,week)/7;
+      const event=events.get(date), slot=scheduled.get(dateDay(date));
+      const legacy=original.get(date);
+      const off=plan.timeOff.some(t=>date>=t.startDate && date<=t.endDate);
+      const phase=off ? "Time off" : overrides.get(week)?.phase || legacy?.find(w=>w.phase)?.phase || macroPhase(date,plan,plan.events);
+      const target=zero();
+      if (event) {
+        target.minutes=event.minutes;
+        target.load=stress({minutes:event.minutes,ifactor:.72,type:"race"});
+      } else if (legacy) {
+        for (const row of legacy) {
+          const base=row.adaptive?.base || row;
+          if (base.type==="strength" || base.type==="rest") continue;
+          target.minutes+=base.minutes || 0;
+          target.load+=stress(base);
+        }
+      } else if (!off && slot && plan.source!=="calendar") {
+        const minutes=5*Math.floor(Math.min(slot.minutes,weeklyCap*slot.minutes/sumMinutes(plan.schedule)*cycleScale(phase,index,plan.targets))/5);
+        const w=session(slot.role,minutes,phase,plan,slot.mode);
+        target.minutes=w.minutes;
+        target.load=stress(w);
+      }
+      target.km=target.minutes>0 && !speed ? null : target.minutes*speed/60;
+      days.set(date,{date,phase,event,target,scheduled:zero(),actual:zero()});
+    }
+    for (const override of overrides.values()) {
+      const week=[...days.values()].filter(d=>monday(d.date)===override.week);
+      for (const key of Object.keys(measureNames)) if (override[key]!==undefined && week.length) {
+        const basis=week.map(day=>day.target[key] || 0);
+        const total=basis.reduce((a,b)=>a+b,0);
+        week.forEach((row,i)=>{row.target[key]=override[key]*(total ? basis[i]/total : 1/week.length);});
+      }
+    }
+    // Supplementary sport targets recur on their chosen weekday. This keeps
+    // month boundaries exact and does not turn a running goal into a bike ride.
+    if (sport!=="cycling") for (const row of days.values()) {
+      if (sport!=="all") row.target=zero();
+      if (plan.timeOff.some(t=>row.date>=t.startDate && row.date<=t.endDate)) continue;
+      for (const goal of plan.targets?.sports || []) if ((sport==="all" || goal.sport===sport) && dateDay(row.date)===goal.day) {
+        for (const key of Object.keys(measureNames)) if (row.target[key]!==null) row.target[key]+=goal[key] || 0;
+      }
+    }
+    const addKm=(current,km)=>current==null || km==null ? null : current+km;
+    for (const w of state.workouts) {
+      const category=w.type==="strength" ? "strength" : "cycling";
+      if (!days.has(w.date) || w.type==="rest" || w.followUp?.choice==="replace" || !(w.minutes>0) || (sport!=="all" && sport!==category)) continue;
+      const entry=days.get(w.date).scheduled;
+      entry.minutes+=w.minutes;
+      entry.load+=stress(w);
+      entry.km=addKm(entry.km,category==="strength" ? 0 : Number.isFinite(w.km) ? w.km : speed ? w.minutes*speed/60 : null);
+    }
+    for (const a of activities) {
+      const category=activitySport(a);
+      if (!days.has(a.date) || (sport!=="all" && sport!==category)) continue;
+      const entry=days.get(a.date).actual;
+      entry.minutes+=a.minutes || 0;
+      entry.load+=adaptive.activityLoad(a,state.settings?.ftp);
+      entry.km=addKm(entry.km,category==="strength" ? 0 : Number.isFinite(a.km) ? a.km : null);
+    }
+    return [...days.values()];
+  }
+
+  function annualPeriods(days,group,today) {
+    const periods=new Map();
+    for (const row of days) {
+      const key=group==="month" ? row.date.slice(0,7) : monday(row.date);
+      if (!periods.has(key)) periods.set(key,{key,start:row.date,end:row.date,phases:new Map(),events:[],target:{},scheduled:{},actual:{},future:true});
+      const period=periods.get(key);
+      period.end=row.date;
+      period.phases.set(row.phase,(period.phases.get(row.phase)||0)+1);
+      if (row.event) period.events.push(row.event);
+      if (row.date<=today) period.future=false;
+      for (const series of ["target","scheduled","actual"]) {
+        if (series==="actual" && row.date>today) continue;
+        for (const metric of Object.keys(measureNames)) {
+          const aggregate=period[series], value=row[series][metric];
+          if (value===null || aggregate[metric]===null) aggregate[metric]=null;
+          else aggregate[metric]=(aggregate[metric]||0)+value;
+        }
+      }
+    }
+    return [...periods.values()].map(p=>({...p,phase:[...p.phases].sort((a,b)=>b[1]-a[1])[0][0]}));
+  }
+
+  function renderAnnual(host,state,plan,api,options={}) {
+    if (!host) return;
+    const esc=api.escape, today=api.today;
+    const records=api.reportActivities?.() || state.activities;
+    const categories=new Set(["cycling",...(plan.targets?.sports || []).map(r=>r.sport),...records.filter(a=>within(a.date,plan)).map(activitySport)]);
+    if (state.workouts.some(w=>within(w.date,plan) && w.type==="strength")) categories.add("strength");
+    let sport="cycling";
+    let days=annualDays(state,plan,records,sport);
+    if (!days.length) return;
+    let metric="load",group=days.length>230 ? "month" : "week";
+    let selected=plan.startDate>today ? plan.startDate : today>plan.eventDate ? plan.eventDate : today;
+    const display=(date,monthOnly=false)=>new Date(date+"T12:00:00Z").toLocaleDateString("en-US",monthOnly ?
+      {month:"short",year:"numeric",timeZone:"UTC"} : {month:"short",day:"numeric",timeZone:"UTC"});
+    const value=(v)=>v==null ? "—" : metric==="minutes" ? api.duration(Math.round(v)) : Math.round(v).toLocaleString("en-US")+(metric==="km" ? " km" : " TSS");
+    const series=[["target","Target"],["scheduled","Scheduled"],["actual","Recorded"]];
+    const phaseClass=name=>/recovery|time off/i.test(name) ? "recovery" : /build/i.test(name) ? "build" : /taper|race|special/i.test(name) ? "race" : "base";
+    function show(moveFocus) {
+      const periods=annualPeriods(days,group,today);
+      const current=periods.find(p=>selected>=p.start && selected<=p.end) || periods[0];
+      const maximum=Math.max(1,...periods.flatMap(p=>series.map(([s])=>p[s][metric] || 0)));
+      const label=(p)=>group==="month" ? display(p.start,true) : display(p.start);
+      const bars=periods.map((p,i)=>'<button type="button" class="annual-column" data-period-index="'+i+'" data-phase="'+phaseClass(p.phase)+
+        '" aria-pressed="'+(p===current)+'" aria-label="'+esc(label(p)+", "+p.phase+", "+series.map(([s,n])=>n+" "+value(p[s][metric])).join(", "))+
+        '"><span class="annual-bars">'+series.map(([s])=>'<i class="annual-'+s+'" style="height:'+((p[s][metric] || 0)*100/maximum).toFixed(2)+'%"></i>').join("")+
+        '</span><span class="annual-phase-band" title="'+esc(p.phase)+'"></span><span class="annual-column-label">'+esc(label(p))+'</span>'+
+        (p.events.length ? '<b class="annual-race-mark" aria-label="Goal event">'+esc(p.events.map(e=>e.priority).sort()[0])+'</b>' : '')+'</button>').join("");
+      const activePhase=[...current.phases.keys()].join(" · ");
+      const optionsList=(pairs,sel)=>pairs.map(([key,name])=>'<option value="'+key+'"'+(key===sel?' selected':'')+'>'+name+'</option>').join("");
+      const speed=planSpeed(plan,state.activities);
+      const info=metric==="km" ? (speed ? 'Scheduled distance uses '+(Math.round(speed*10)/10)+' km/h. Recorded distance comes from your rides.' :
+        'Enter a planning speed in Edit targets to see distance estimates. A dash means distance is unavailable.') :
+        metric==="load" ? 'TSS uses recorded load where available and a training-load estimate otherwise.' : '';
+      const calendarLink=options.preview ? '' : '<a href="#calendar" data-nav="calendar" data-plan-week="'+current.start+'">Open calendar week</a>';
+      const events=current.events.map(e=>'<li><b>'+esc(e.priority)+'</b> '+esc(e.name)+' · '+esc(display(e.date))+'</li>').join("");
+      host.innerHTML='<div class="annual-head"><h3>Season targets</h3><div class="annual-controls"><label>Metric<select data-annual-metric>'+
+        optionsList(Object.entries(measureNames),metric)+'</select></label>'+
+        (categories.size>1 ? '<label>Sport<select data-annual-sport>'+optionsList([["all","All sports"],...Object.entries(sportNames).filter(([key])=>categories.has(key)),...(categories.has("other") ? [["other","Other"]] : [])],sport)+'</select></label>' : '')+
+        '<label>Group by<select data-annual-group>'+
+        optionsList([["week","Week"],["month","Month"]],group)+'</select></label></div></div>'+
+        '<div class="annual-legend">'+series.map(([s,n])=>'<span><i class="annual-'+s+'"></i>'+n+'</span>').join("")+'</div>'+
+        '<div class="annual-axis" aria-hidden="true">'+esc(value(maximum))+'</div><div class="annual-scroll" role="group" aria-label="Training targets by '+group+
+        '"><div class="annual-chart" style="--periods:'+periods.length+'">'+bars+'</div></div>'+
+        '<div class="annual-detail" aria-live="polite"><div><strong>'+esc(display(current.start)+' – '+display(current.end))+'</strong><small>'+
+        esc(activePhase)+'</small></div><dl>'+series.map(([s,n])=>'<div><dt>'+n+'</dt><dd>'+esc(value(current[s][metric]))+'</dd></div>').join("")+'</dl>'+
+        (events?'<ul class="annual-events">'+events+'</ul>':'')+'</div>'+
+        '<div class="annual-footer">'+calendarLink+(!options.preview && api.canEdit() && plan.eventDate>=today ? '<button type="button" class="builder-link" data-plan-mode="edit" data-plan-step="targets" data-plan-id="'+esc(plan.id)+'">Edit targets</button>' : '')+'</div>'+
+        (info ? '<p class="builder-hint">'+info+'</p>' : '');
+      const selectedBar=host.querySelector('.annual-column[aria-pressed="true"]'), scroll=host.querySelector(".annual-scroll");
+      if (scroll && selectedBar) scroll.scrollLeft=Math.max(0,selectedBar.offsetLeft-scroll.offsetLeft-scroll.clientWidth/2+selectedBar.offsetWidth/2);
+      if (moveFocus) host.querySelector(moveFocus)?.focus({preventScroll:true});
+      host.onchange=e=>{
+        if (e.target.matches("[data-annual-metric]")) {metric=e.target.value;show("[data-annual-metric]");}
+        else if (e.target.matches("[data-annual-sport]")) {sport=e.target.value;days=annualDays(state,plan,records,sport);show("[data-annual-sport]");}
+        else if (e.target.matches("[data-annual-group]")) {group=e.target.value;show("[data-annual-group]");}
+      };
+      host.onclick=e=>{
+        const button=e.target.closest("[data-period-index]");
+        if (!button) return;
+        selected=periods[Number(button.dataset.periodIndex)].start;
+        show('.annual-column[aria-pressed="true"]');
+      };
+    }
+    show();
   }
 
   function open(state,api,options = {}) {
@@ -420,7 +644,7 @@
     // A calendar-only plan's first observed week is its recoverable starting schedule.
     let suggestedWeek = draft.recommendedWeek ? structuredClone(draft.recommendedWeek) :
       existing ? {weeklyHours:draft.weeklyHours,schedule:structuredClone(draft.schedule)} : null;
-    let step = options.step==="events" && draft.mode==="event" ? 1 : 0;
+    let step = options.step==="targets" ? 3 : options.step==="events" && draft.mode==="event" ? 1 : 0;
     let preview;
     let draggedDay = null;
     let liveForm;
@@ -509,6 +733,73 @@
         '<p class="builder-hint">Set your usual ride lengths. Recovery and taper weeks can be shorter. Drag a ride or use Move to switch days.</p>'+
         '<div class="builder-week-grid">'+rows+'</div><p class="builder-schedule-note" role="status"></p>';
     }
+    function targetsPanel() {
+      const settings=draft.targets || {}, added=settings.weeks || [];
+      const start=validDate(draft.startDate) ? monday(draft.startDate) : api.today;
+      const end=config().eventDate;
+      const weekOptions={};
+      for (let week=start;week<=end && Object.keys(weekOptions).length<106;week=addDays(week,7)) weekOptions[week]=display(week);
+      const limit=(field,value,min,max,step="1")=>'type="number" name="'+field+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+esc(value ?? "")+'"';
+      const rows=added.map((r,i)=>{
+        const choicesForWeek={...weekOptions};
+        if (!choicesForWeek[r.week]) choicesForWeek[r.week]=r.week+" (outside plan)";
+        return '<fieldset class="builder-event" data-target-row="'+i+'"><legend>Custom week '+(i+1)+'</legend><div class="target-fields">'+
+          select("Week beginning",'name="targetWeek"',choicesForWeek,r.week)+
+          select("Phase",'name="targetPhase"',{"":"Automatic",...Object.fromEntries(phaseNames.map(name=>[name,name]))},r.phase || "")+
+          input("Time (min)",limit("targetMinutes",r.minutes,0,1500))+input("Load (TSS)",limit("targetLoad",r.load,0,3000,"any"))+
+          input("Distance (km)",limit("targetKm",r.km,0,2000,"any"))+'</div><button type="button" class="builder-link" data-remove-target="'+i+'">Remove custom week</button></fieldset>';
+      }).join("");
+      return '<details class="builder-breaks builder-targets"'+(options.step==="targets" || added.length ? ' open':'')+'><summary>Season targets and recovery weeks</summary>'+
+        '<div><div class="target-fields">'+input("Recovery every (weeks)",limit("recoveryEvery",settings.recoveryEvery ?? 4,2,8))+
+        input("Build step (% of weekly budget)",limit("buildStep",settings.buildStep ?? 8,0,20,"any"))+
+        input("Recovery volume reduction (%)",limit("recoveryCut",settings.recoveryCut ?? 42,10,70,"any"))+
+        input("Planning speed (km/h)",limit("speedKmh",settings.speedKmh,3,80,"any"))+'</div>'+
+        '<p class="builder-hint">Build weeks step up to your weekly time budget. Distance estimates use your planning speed or the previous 90 days of cycling before the plan.</p>'+
+        rows+'<button type="button" class="button" data-add-target>Add custom week</button>'+
+        '<p class="builder-hint">Set a phase or a weekly time, load or distance target. A lower target limits new rides. Your booked events, availability and recovery still shape the calendar.</p></div></details>';
+    }
+
+    function sportTargetPanel() {
+      const settings=draft.targets || {};
+      const optional=(label,name,value,max,step)=>input(label,'name="'+name+'" type="number" min="0" max="'+max+'" step="'+step+'" value="'+esc(value ?? "")+'"');
+      const sportOptions=Object.fromEntries(Object.entries(sportNames).filter(([key])=>key!=="cycling"));
+      const rows=(settings.sports || []).map((row,i)=>'<fieldset class="builder-event" data-sport-target="'+i+'"><legend>Weekly cross-training target</legend><div class="target-fields">'+
+        select("Sport",'name="crossSport"',sportOptions,row.sport)+select("Target day",'name="crossDay"',Object.fromEntries(dayNames.map((name,id)=>[id,name])),row.day)+
+        optional("Time (min)","crossMinutes",row.minutes,1500,"1")+optional("Load (TSS)","crossLoad",row.load,3000,"any")+
+        optional("Distance (km)","crossKm",row.km,1000,"any")+'</div><button type="button" class="builder-link" data-remove-sport="'+i+'">Remove sport target</button></fieldset>').join("");
+      return '<details class="builder-breaks builder-targets"'+(rows ? ' open':'')+'><summary>Cross-training targets</summary><div>'+
+        '<p class="builder-hint">Track weekly running, swimming, walking or strength goals alongside your cycling plan. Synced activities count toward their sport in Season targets.</p>'+
+        rows+'<button type="button" class="button" data-add-sport>Add sport target</button></div></details>';
+    }
+
+    function readTargets(form) {
+      const settings={};
+      for (const [key,defaultValue] of [["recoveryEvery",4],["buildStep",8],["recoveryCut",42],["speedKmh",null]]) {
+        const field=form.elements[key];
+        if (field.value!=="" && Number(field.value)!==defaultValue) settings[key]=Number(field.value);
+      }
+      const weeks=[...form.querySelectorAll("[data-target-row]")].map(row=>{
+        const read=key=>row.querySelector('[name="'+key+'"]').value;
+        const target={week:read("targetWeek")};
+        if (read("targetPhase")) target.phase=read("targetPhase");
+        for (const [key,name] of [["minutes","targetMinutes"],["load","targetLoad"],["km","targetKm"]]) {
+          if (read(name)!=="") target[key]=Number(read(name));
+        }
+        return target;
+      });
+      const sports=[...form.querySelectorAll("[data-sport-target]")].map(row=>{
+        const read=key=>row.querySelector('[name="'+key+'"]').value;
+        const goal={sport:read("crossSport"),day:Number(read("crossDay"))};
+        for (const [key,name] of [["minutes","crossMinutes"],["load","crossLoad"],["km","crossKm"]])
+          if (read(name)!=="") goal[key]=Number(read(name));
+        return goal;
+      });
+      if (sports.length) settings.sports=sports;
+      if (weeks.length) settings.weeks=weeks;
+      if (Object.keys(settings).length) draft.targets=settings;
+      else delete draft.targets;
+    }
+
     function breaksPanel() {
       const breaks = draft.timeOff.map((b,i)=>'<div class="builder-time-off" data-break-row="'+i+'">'+
         input("First day off",'type="date" name="breakStart" required value="'+esc(b.startDate)+'"')+
@@ -542,6 +833,7 @@
         draft.approach=fields.approach.value;
         if (fields.goal) draft.goal=fields.goal.value;
       } else if (step===3) {
+        readTargets(form);
         draft.weeklyHours=Number(fields.weeklyHours.value);
         for (const row of draft.schedule) {
           const el=form.querySelector('[data-day="'+row.day+'"]');
@@ -612,7 +904,7 @@
         (outside.length ? '<details class="builder-review-events"><summary>Workouts adapting outside this plan ('+outside.length+')</summary><ul>'+
           outside.map(c=>'<li><span>'+display(c.date)+'</span><span>'+esc(c.toTitle)+' · '+esc(api.duration(c.toMinutes))+'</span></li>').join("")+'</ul></details>' : '')+
         (result.personalized ? '<p class="builder-hint">Recent ride reviews inform the first comparable session in each supported focus.</p>' : '')+
-        '<h3>Weekly outline</h3><div id="builder-preview" class="builder-scroll" tabindex="0" aria-label="Weekly plan preview">'+rows+'</div>'+
+        '<div data-target-preview></div><h3>Weekly outline</h3><div id="builder-preview" class="builder-scroll" tabindex="0" aria-label="Weekly plan preview">'+rows+'</div>'+
         '<p class="builder-hint">Applying this plan replaces '+result.replaced+' scheduled '+(result.replaced===1?'entry':'entries')+
         '. '+result.protectedCount+' protected '+(result.protectedCount===1?'entry stays':'entries stay')+' in place.</p>';
     }
@@ -664,7 +956,7 @@
     }
     function show(focus) {
       const titles=["Choose your goal",draft.mode==="fitness"?"Set a fitness goal":"Plan your events","Set your training approach","Design your training week","Review your plan"];
-      const pages=[goalPage,draft.mode==="fitness"?fitnessPage:eventPage,approachPage,()=>weekPanel()+breaksPanel(),reviewPage];
+      const pages=[goalPage,draft.mode==="fitness"?fitnessPage:eventPage,approachPage,()=>weekPanel()+targetsPanel()+sportTargetPanel()+breaksPanel(),reviewPage];
       // Removing the focused schedule input may dispatch a final change on the old form.
       const dialog=document.getElementById("dialog");
       const scrollTop=focus ? dialog.scrollTop : 0;
@@ -677,6 +969,7 @@
         (step===4?"Apply to calendar":step===3?"Preview plan":"Continue")+'</button></div></form>');
       const form=document.getElementById("plan-builder-form");
       liveForm=form;
+      if (step===4) renderAnnual(form.querySelector("[data-target-preview]"),{...state,workouts:preview.workouts},preview.result.plan,api,{preview:true});
       if (step===3) scheduleNote(form);
       const heading=document.getElementById("dialog-title");
       heading.tabIndex=-1;
@@ -770,6 +1063,26 @@
           show('[data-event-row="'+(draft.events.length-1)+'"] input');
         } else if (button.hasAttribute("data-remove-event")) {
           draft.events.splice(Number(button.dataset.removeEvent),1); show("[data-add-event]");
+        } else if (button.hasAttribute("data-add-sport")) {
+          const targets=draft.targets ||= {}, sports=targets.sports ||= [];
+          const sport=["run","swim","walk","strength"].find(key=>!sports.some(row=>row.sport===key));
+          if (!sport) {inputError(form,"All four cross-training sports already have a weekly target.");return;}
+          sports.push({sport,day:6,minutes:30});
+          show('[data-sport-target="'+(sports.length-1)+'"] select');
+        } else if (button.hasAttribute("data-remove-sport")) {
+          draft.targets.sports.splice(Number(button.dataset.removeSport),1);
+          show("[data-add-sport]");
+        } else if (button.hasAttribute("data-add-target")) {
+          const targets=draft.targets ||= {}, weeks=targets.weeks ||= [];
+          const last=config().eventDate;
+          let week=monday(draft.startDate>api.today ? draft.startDate : api.today);
+          while (week<=last && weeks.some(row=>row.week===week)) week=addDays(week,7);
+          if (week>last) {inputError(form,"Every remaining plan week already has custom targets.");return;}
+          weeks.push({week});
+          show('[data-target-row="'+(weeks.length-1)+'"] select');
+        } else if (button.hasAttribute("data-remove-target")) {
+          draft.targets?.weeks?.splice(Number(button.dataset.removeTarget),1);
+          show("[data-add-target]");
         } else if (button.hasAttribute("data-add-break")) {
           if (draft.timeOff.length>=40) {inputError(form,"A plan can include up to 40 time-off periods."); return;}
           draft.timeOff.push({startDate:"",endDate:""}); show('[data-break-row="'+(draft.timeOff.length-1)+'"] input');
@@ -834,5 +1147,5 @@
     return {workouts,settings:{plans:remaining,plan:primaryPlan(remaining,today)},removed,ridesRemoved,kept,eventsKept};
   }
 
-  return {open,removalPreview,build,defaults,weekRows,currentPlan,listPlans,primaryPlan,recommendSchedule,validate,goals,disciplines};
+  return {open,annualDays,annualPeriods,renderAnnual,removalPreview,build,defaults,weekRows,currentPlan,listPlans,primaryPlan,recommendSchedule,validate,goals,disciplines};
 });

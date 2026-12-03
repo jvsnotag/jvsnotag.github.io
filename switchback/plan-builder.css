@@ -116,3 +116,51 @@
 .builder-review-events ul { list-style: none; padding: 0; margin: .4rem 0; }
 .builder-review-events li { display: grid; grid-template-columns: 1rem 1fr auto; align-items: baseline; gap: .4rem; padding: .25rem 0; font-size: .85rem; }
 .builder-review-events li > span:last-child { color: var(--muted); }
+
+/* The target, calendar and recording share a common zero baseline and scale. */
+#plan-annual,.builder-form [data-target-preview] { min-width:0; }
+.annual-head,.annual-controls,.annual-legend,.annual-footer { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem 1rem; }
+.annual-head { justify-content:space-between; }
+.annual-head h3 { margin:0; }
+.annual-controls label { display:grid; gap:.2rem; color:var(--muted); font-size:.82rem; }
+.annual-controls select { padding:.35rem 1.4rem .35rem .5rem; color:var(--ink); background-color:var(--surface); border:1px solid var(--line); border-radius:5px; }
+.annual-legend { margin:1rem 0 .4rem; }
+.annual-legend span { display:inline-flex; align-items:center; gap:.35rem; font-size:.85rem; }
+.annual-legend i { width:.85rem; height:.6rem; border-radius:2px; }
+.annual-target { background:var(--surface); border:1.5px solid var(--muted); }
+.annual-scheduled { background:var(--pine); }
+.annual-actual { background:var(--ochre,#ba811e); }
+.annual-axis { color:var(--muted); font-size:.78rem; font-variant-numeric:tabular-nums; }
+.annual-scroll { position:relative; overflow-x:auto; overscroll-behavior-x:contain; padding:.12rem; }
+.annual-chart { display:grid; grid-template-columns:repeat(var(--periods),minmax(3.6rem,1fr)); align-items:start; }
+button.annual-column { position:relative; display:grid; grid-template-rows:7.5rem .3rem 1.8rem; padding:0; border:1px solid transparent; border-radius:4px; color:var(--muted); background-color:transparent; cursor:pointer; min-width:0; }
+button.annual-column:is([aria-pressed="true"],:focus-visible) { border-color:var(--pine); background:var(--soft); color:var(--ink); }
+button.annual-column:hover { background:var(--soft); }
+.annual-bars { display:flex; align-items:flex-end; justify-content:center; gap:2px; background:repeating-linear-gradient(to top,transparent,transparent calc(25% - 1px),var(--line) 25%); border-bottom:1px solid var(--outline,var(--line)); }
+.annual-bars i { box-sizing:border-box; width:min(23%,1rem); border-radius:2px 2px 0 0; }
+.annual-bars i[style="height:0.00%"] { border:0; }
+.annual-phase-band { display:block; background:#549176; }
+[data-phase="build"]>.annual-phase-band { background:#488ec1; }
+[data-phase="race"]>.annual-phase-band { background:#d7a13e; }
+[data-phase="recovery"]>.annual-phase-band { background:#9873b0; }
+.annual-column-label { font-size:.72rem; align-self:center; white-space:nowrap; }
+.annual-race-mark { position:absolute; top:.2rem; right:.15rem; border-radius:1rem; background:var(--ink); color:var(--surface); font-size:.75rem; padding:.1rem .3rem; }
+.annual-detail { display:flex; flex-wrap:wrap; gap:.6rem 1.8rem; align-items:center; padding:.75rem 0; border-bottom:1px solid var(--line); }
+.annual-detail small { display:block; color:var(--muted); margin-top:.2rem; }
+.annual-detail dl { display:flex; flex-wrap:wrap; gap:.6rem 1.4rem; margin:0; }
+.annual-detail dt { color:var(--muted); font-size:.82rem; }
+.annual-detail dd { margin:.15rem 0 0; font-variant-numeric:tabular-nums; font-weight:700; }
+.annual-events { flex-basis:100%; list-style:none; margin:0; padding:0; }
+.annual-events b { color:var(--pine); margin-right:.2rem; }
+.annual-footer { justify-content:space-between; padding-top:.35rem; }
+.annual-footer:empty { display:none; }
+.annual-footer a { color:var(--pine); font-size:.88rem; }
+.target-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:.55rem; align-items:end; }
+.builder-targets { margin:.8rem 0; }
+.builder-targets[open] summary { margin-bottom:.75rem; }
+.builder-form [data-target-preview] { padding:.85rem; border:1px solid var(--line); border-radius:8px; margin:.85rem 0; }
+@media (max-width:520px) {
+  .annual-head { align-items:flex-start; gap:.6rem; }
+  .annual-controls { gap:.5rem; }
+  .annual-chart { grid-template-columns:repeat(var(--periods),minmax(3rem,1fr)); }
+}

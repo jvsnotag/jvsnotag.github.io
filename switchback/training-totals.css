@@ -1,0 +1,43 @@
+.tt-page,.tt-body {display:grid;gap:1rem;min-width:0;color:var(--ink);font-variant-numeric:tabular-nums}
+.tt-status:empty {display:none}
+.tt-controls,.tt-card header,.tt-legend,.tt-curve-key {display:flex;flex-wrap:wrap;align-items:end;gap:.8rem 1rem}
+.tt-controls {padding:.85rem 1rem;border:1px solid var(--line);border-radius:.8rem;background:var(--surface)}
+.tt-control {display:grid;gap:.25rem;color:var(--muted);font-size:.875rem;font-weight:600;min-width:0}
+.tt-control :is(select,input) {font:inherit;color:var(--ink);border:1px solid var(--line);background:var(--surface);border-radius:.5rem;padding:.45rem .65rem;min-height:2.5rem;max-width:100%}
+.tt-check {align-self:center;font-size:.875rem;display:flex;align-items:center;gap:.4rem}
+.tt-card {background:var(--surface);padding:clamp(1rem,2vw,1.5rem);border:1px solid var(--line);border-radius:.85rem;min-width:0}
+.tt-card header {justify-content:space-between;align-items:center}
+.tt-card h2,.tt-card h3 {margin:0;font-size:1.17rem;line-height:1.4;color:var(--ink)}
+.tt-card h3 {font-size:1rem}
+.tt-card p,.tt-note,.tt-status,.tt-zone small {margin:.3rem 0;color:var(--muted);font-size:.875rem}
+.tt-status {margin:0}
+.tt-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:1rem;margin:1.35rem 0 0}
+.tt-metrics dt,.tt-metrics small,.tt-card td small {font-size:.85rem;color:var(--muted)}
+.tt-metrics dd {font-size:1.3rem;font-weight:680;margin:.23rem 0 0}
+.tt-card td small {display:block;margin-top:.15rem}
+.tt-scroll {overflow:auto;max-width:100%;margin-top:.7rem}
+.tt-card table {width:100%;border-collapse:collapse;font-size:.875rem;color:var(--ink)}
+.tt-card th,.tt-card td {padding:.65rem .7rem;border-bottom:1px solid var(--line);text-align:left}
+.tt-card th:first-child,.tt-card td:first-child {padding-left:0}
+.tt-zone-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16.5rem),1fr));gap:1.5rem;margin:1.1rem 0 .25rem}
+.tt-zone-row {display:grid;grid-template-columns:1.6rem minmax(1rem,1fr) 4.8rem 3.3rem;align-items:center;gap:.4rem;margin:.45rem 0;font-size:.875rem;text-align:right}
+.tt-zone-row b {text-align:left}.tt-zone small {font-size:.8rem}.tt-track,.tt-band {background:var(--soft);border-radius:10px;display:flex;height:.65rem;overflow:hidden}
+.tt-track i,.tt-band i {display:block}
+.tt-z1 {background:#54ae9c}.tt-z2 {background:#62a653}.tt-z3 {background:#dfb539}.tt-z4 {background:#e59a55}.tt-z5 {background:#d55773}.tt-z6 {background:#8a73c7}.tt-z7 {background:#80778a}
+.tt-intensity {border-top:1px solid var(--line);margin-top:1rem;padding-top:1rem}
+.tt-intensity .tt-band {margin:.6rem 0;max-width:32rem;height:.75rem}
+.tt-legend,.tt-curve-key {font-size:.875rem;color:var(--muted);gap:.5rem 1rem}
+.tt-legend i {display:inline-block;width:.65rem;height:.65rem;border-radius:.2rem;margin-right:.3rem}
+.tt-plot {margin:1.15rem 0 .7rem}.tt-plot figcaption {color:var(--muted);font-size:.85rem}
+.tt-plot svg {width:100%;display:block;max-height:310px;overflow:visible}
+.tt-grid line {stroke:var(--line);stroke-dasharray:3 4}.tt-grid text {font:13px system-ui,sans-serif;fill:var(--muted)}
+.tt-curve path {fill:none;stroke:currentColor;stroke-width:2.7}.tt-curve circle {fill:currentColor;stroke:var(--surface);stroke-width:1}
+.tt-line0 {color:var(--pine)}.tt-line1 {color:var(--secondary)}.tt-line1 path {stroke-dasharray:5 4}
+.tt-curve-key {justify-content:center}.tt-curve-key span::before {content:'';display:inline-block;width:1.5rem;vertical-align:middle;margin-right:.4rem;border-top:3px solid var(--pine)}
+.tt-curve-key .tt-key1::before {border-top:3px dashed var(--secondary)}
+[data-tt-cursor] {stroke:var(--outline);stroke-width:1;pointer-events:none}
+.tt-scrub {display:flex;align-items:center;gap:.6rem;font-size:.875rem;margin:1rem 0 .5rem}.tt-scrub input {width:min(50%,20rem)}
+.tt-card .tt-inspect {font-weight:650;color:var(--ink)}.tt-empty {padding:1rem 0}
+@media(max-width:600px){.tt-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.tt-check{grid-column:1/-1}.tt-grid text {font-size:17px}.tt-plot svg {min-height:8rem}.tt-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tt-adherence summary {cursor:pointer;font-weight:650}.tt-adherence progress {display:block;margin:.8rem 0;width:min(24rem,100%);accent-color:var(--pine)}
+.tt-z8,.tt-z9 {background:var(--outline)}

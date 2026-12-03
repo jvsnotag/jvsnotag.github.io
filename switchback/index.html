@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com https://switchback-rider-accounts.awake-hen-4049.chatgpt.site; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.github.com https://switchback-rider-accounts.awake-hen-4049.chatgpt.site; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#00274c">
   <meta name="color-scheme" content="light dark">
@@ -31,6 +31,12 @@
   <link rel="stylesheet" href="./reports.css">
   <script defer src="./performance.js"></script>
   <script defer src="./reports.js"></script>
+  <link rel="stylesheet" href="./ride-analysis.css">
+  <link rel="stylesheet" href="./training-totals.css">
+  <script defer src="./recording-import.js"></script>
+  <script defer src="./telemetry.js"></script>
+  <script defer src="./ride-analysis.js"></script>
+  <script defer src="./training-totals.js"></script>
   <script defer src="./logs.js"></script>
   <script defer src="./zwift.js"></script>
   <script defer src="./zwift-folder.js"></script>
@@ -42,6 +48,7 @@
   <script defer src="./public-board.js"></script>
   <script defer src="./workout-studio.js"></script>
   <script defer src="./workout-workspace.js"></script>
+  <script defer src="./calendar-weather.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -112,7 +119,7 @@
       <a href="#readiness" data-nav="readiness"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Training Readiness</a>
       <a href="#workouts" data-nav="workouts"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>Workouts</a>
       <a href="#training-plans" data-nav="plans"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>Training Plans</a>
-      <a href="#overview" data-nav="home" data-workspace="data"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Training Data</a>
+      <a href="#activities" data-nav="activities" data-workspace="data"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Training Data</a>
       <a href="#account" data-nav="account"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
       <div class="sidebar-utilities">
         <a href="#settings" data-nav="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
@@ -157,6 +164,7 @@
           <div class="period-switch" role="group" aria-label="Calendar view">
             <button type="button" class="active" data-period="month" aria-pressed="true">Month</button>
             <button type="button" data-period="week" aria-pressed="false">Week</button>
+            <button type="button" data-nav="activities" data-calendar-list aria-label="Open recorded activities for this period">List</button>
           </div>
         </header>
         <div class="calendar-scroll" tabindex="0" aria-label="Training calendar days">
@@ -257,10 +265,18 @@
     </div>
 
     <nav class="data-nav" id="data-nav" aria-label="Training Data" hidden>
-      <a href="#overview" data-nav="home">Overview</a>
-      <a href="#activities" data-nav="activities">Activity Log</a>
-      <a href="#power" data-nav="power">Power Rankings</a>
-      <a href="#health" data-nav="health">Health</a>
+      <a href="#activities" data-nav="activities">Activities</a>
+      <a href="#compare" data-nav="compare">Compare rides</a>
+      <a href="#totals" data-nav="totals">Totals &amp; zones</a>
+      <a href="#best-efforts" data-nav="best-efforts">Best efforts</a>
+      <details class="data-reports" id="data-reports">
+        <summary id="reports-label">More reports</summary>
+        <div class="report-links">
+          <a href="#overview" data-nav="home">Overview</a>
+          <a href="#power" data-nav="power">Power Rankings</a>
+          <a href="#health" data-nav="health">Health</a>
+        </div>
+      </details>
     </nav>
     <section id="secondary-view" hidden></section>
     <div id="help-view" class="sl-page" hidden>
@@ -324,9 +340,9 @@
           <dt>Calendar</dt><dd>Schedule, move, and review rides. Week shows individual sessions. Open <strong>Week details</strong> for totals, training load, and available power-zone time.</dd>
           <dt>Training Readiness</dt><dd>Review recovery factors and use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
           <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Preview its power targets, save it for later, schedule a ride, or export to Zwift.</dd>
-          <dt>Training Plans</dt><dd>Review your current plan, edit your weekly schedule, and build toward a race or fitness goal.</dd>
-          <dt>Training Data</dt><dd>Overview brings together today’s sessions, recent rides, and key metrics. Use the other sections to explore your data.</dd>
-          <dt>Activity Log</dt><dd>Find completed activities and open their recorded metrics.</dd>
+          <dt>Training Plans</dt><dd>Review your plan’s weekly targets, compare them with completed training, or select a week to see its rides on the calendar.</dd>
+          <dt>Training Data</dt><dd>Opens your activity list. Choose two or more rides to compare them, use Totals &amp; zones for a training block, or open Best efforts to see how your power or pace changed. Overview, Power Rankings, and Health are also available here.</dd>
+          <dt>Activity Log</dt><dd>Open a recorded activity to explore its power, heart rate, route, and intervals. You can also edit its title, sport, gear, tags, and notes in Switchback. Detailed charts use your linked Intervals.icu recordings. You can also open a TCX or GPX file for this tab. Closing the tab clears the file.</dd>
           <dt>Power Rankings</dt><dd>Compare your best efforts across durations and see the rider type suggested by your power curve.</dd>
           <dt>Account</dt><dd>Change your working FTP and adaptive ride preferences, manage connections, and update account security.</dd>
           <dt>Settings</dt><dd>Choose the dashboard theme.</dd>

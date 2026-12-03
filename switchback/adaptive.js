@@ -467,6 +467,7 @@
       if (day >= start) days[date] = {...signals, acute:round(history.acute), chronic:round(history.chronic)};
       let dayLevel = -1;
       let {load, hard} = estimateDay(actuals, ftp);
+      const recordedLoad = load;
       let minutes = actuals.reduce((total,row)=>total+(row.minutes || 0),0);
       let adjusted = false;
       const hardLimit = cap(history.chronic * 2, 85, 125) * approach;
@@ -548,7 +549,7 @@
         load += stress;
         hard ||= QUALITY.has(result.type) || result.type === "race" || (result.type === "strength" && result.minutes >= 45);
       }
-      if (day>=start) Object.assign(days[date],{load:round(load),minutes,adjusted});
+      if (day>=start) Object.assign(days[date],{load:round(load),plannedLoad:round(load-recordedLoad),minutes,adjusted});
       hard ||= load >= hardLimit || (history.lastHard === day - 1 && load >= 0.85 * hardLimit);
       history.acute += (load - history.acute) / 7;
       history.chronic += (load - history.chronic) / 42;

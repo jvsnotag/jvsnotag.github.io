@@ -40,7 +40,7 @@
     }
     return totals;
   }
-  function chart(template,ftp) {
+  function chart(template,ftp,compact=false) {
     const blocks=library.blocks(template);
     const seconds=blocks.reduce((sum,b)=>sum+b.seconds,0);
     const ceiling=Math.max(125,25*Math.ceil(Math.max(...blocks.map(b=>Math.max(b.from,b.to)))/25));
@@ -52,10 +52,12 @@
       paths[zoneIndex((b.from+b.to)/2)]+='M'+left+' 100V'+y(b.from)+'L'+right+' '+y(b.to)+'V100Z';
       elapsed+=b.seconds;
     }
-    return '<figure class="studio-power"><figcaption>Power profile <span>'+ceiling+'% FTP</span></figcaption>'+
-      '<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Power targets over '+clock(seconds)+'">'+
+    const svg='<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Power targets over '+clock(seconds)+'">'+
       paths.map((d,i)=>d?'<path class="studio-z'+i+'" d="'+d+'"/>':'').join("")+
-      '<path class="studio-ftp-line" d="M0 '+y(100)+'H1000"/></svg><div><span>0:00</span><span>FTP'+(ftp>0?' · '+Math.round(ftp)+' W':'')+'</span><span>'+clock(seconds)+'</span></div></figure>';
+      '<path class="studio-ftp-line" d="M0 '+y(100)+'H1000"/></svg>';
+    if (compact) return '<span class="calendar-power-profile">'+svg+'</span>';
+    return '<figure class="studio-power"><figcaption>Power profile <span>'+ceiling+'% FTP</span></figcaption>'+svg+
+      '<div><span>0:00</span><span>FTP'+(ftp>0?' · '+Math.round(ftp)+' W':'')+'</span><span>'+clock(seconds)+'</span></div></figure>';
   }
   function stepText(step,ftp) {
     const power=n=>n+"%"+(ftp>0?" ("+Math.round(ftp*n/100)+" W)":"");

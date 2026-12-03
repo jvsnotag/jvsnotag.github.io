@@ -36,13 +36,13 @@
     const row = weights[lo - 1];
     return row && stamp(date) - stamp(row.date) <= 30 * dayMs ? row.weightKg : null;
   }
-  function powerCurve(rides, wellness, unit = "W") {
+  function powerCurve(rides, wellness, unit = "W", seconds = durations) {
     const weights = wellness.filter(r => positive(r.weightKg)).slice().sort((a,b) => a.date.localeCompare(b.date));
     const records = {};
     for (const row of rides) {
       if (!isCycling(row) || !row.powerPeaks) continue;
-      const kg = weightAt(weights, row.date);
-      for (const sec of durations) {
+      const kg = positive(row.weightKg) ? row.weightKg : weightAt(weights, row.date);
+      for (const sec of seconds) {
         const watts = row.powerPeaks[sec];
         if (!positive(watts) || (positive(row.minutes) && sec > row.minutes * 60 + 1)) continue;
         const wkg = kg ? watts / kg : null;
@@ -88,6 +88,39 @@
     return days;
   }
 
+  // Carry recorded fitness forward with the same daily recurrence. The planner
+  // identifies outstanding load even on days with several plans and recordings.
+  function projectFitness(latest, forecast, today, through, from=today) {
+    if (through < today || from > through) return [];
+    const pending = forecast[today]?.plannedLoad || 0;
+    if (!latest && !Object.entries(forecast).some(([date,day]) =>
+      date >= today && date <= through && day.plannedLoad > 0)) return [];
+    let fitness = (latest?.fitness || 0) + pending / 42;
+    let fatigue = (latest?.fatigue || 0) + pending / 7;
+    let last=today;
+    function advance(date,load) {
+      const gap=(stamp(date)-stamp(last))/dayMs;
+      fitness=fitness*(41/42)**gap+load/42;
+      fatigue=fatigue*(6/7)**gap+load/7;
+      last=date;
+    }
+    const days=[];
+    if (!latest && from<=today) days.push({date:today,load:pending,fitness,fatigue,form:fitness-fatigue,projected:true});
+    // When jumping to a distant week, decay through empty days in one step.
+    const first = from>today ? from : offset(today,1);
+    if (first>offset(today,1)) {
+      for (const date of Object.keys(forecast).filter(date=>date>today && date<first).sort()) {
+        advance(date,forecast[date].plannedLoad || 0);
+      }
+    }
+    for (let date=first; date<=through; date=offset(date,1)) {
+      const load=forecast[date]?.plannedLoad || 0;
+      advance(date,load);
+      days.push({date,load,fitness,fatigue,form:fitness-fatigue,projected:true});
+    }
+    return days;
+  }
+
   const formBands = [
     {floor:25, name:"Transition", tone:"transition"},
     {floor:5, name:"Fresh", tone:"fresh"},
@@ -120,5 +153,5 @@
     const type = candidates[0][1] < 110 || candidates[0][1] - candidates[1][1] < 3 ? "All-Rounder" : candidates[0][0];
     return {type,strengths};
   }
-  return {fitnessHistory,formBands,formBand,durations,profiles,periodRows,label,positive,isCycling,powerCurve,profileFor,offset,stamp,dayMs};
+  return {fitnessHistory,projectFitness,formBands,formBand,durations,profiles,periodRows,label,positive,isCycling,powerCurve,profileFor,offset,stamp,dayMs};
 });

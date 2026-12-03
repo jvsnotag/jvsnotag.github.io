@@ -20,3 +20,47 @@
 .prescription-changes li {display:block;}
 .prescription-changes time {display:block; color:var(--pine); font-size:.85rem; font-weight:650;}
 .prescription-changes p {font-size:.875rem; margin:.25rem 0 0;}
+
+.calendar-power-profile { display:block; height:1.15rem; width:100%; max-width:9rem; }
+.calendar-power-profile svg { display:block; width:100%; height:100%; }
+.calendar-power-profile path:not(.studio-ftp-line) { fill:var(--zone-color); }
+.calendar-zone-strip { display:flex; height:.35rem; width:100%; max-width:9rem; overflow:hidden; border-radius:.25rem; }
+.calendar-zone-strip i { background:var(--zone-color); }
+.week-view .calendar-power-profile { max-width:17rem; height:2rem; }
+.week-view .calendar-zone-strip { max-width:17rem; height:.45rem; }
+.calendar-day-readings { display:grid; flex-basis:100%; grid-template-columns:repeat(auto-fit,minmax(5.5rem,1fr)); gap:.35rem .6rem; margin:.1rem 0 0 .5rem; }
+.calendar-day-readings div { min-width:0; }
+.calendar-day-readings dt { color:var(--muted); font-size:.75rem; }
+.calendar-day-readings dd { margin:.1rem 0 0; font-size:.83rem; font-weight:600; }
+.week-load-chart { margin:1rem 0 .3rem; }
+.week-load-chart figcaption { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem .8rem; font-size:.85rem; }
+.week-load-chart figcaption span { display:inline-flex; align-items:center; gap:.25rem; color:var(--muted); }
+.week-load-chart figcaption span::before { content:""; display:inline-block; width:.55rem; height:.55rem; border-radius:.1rem; background:var(--pine); }
+.week-load-chart figcaption span:first-of-type::before,.week-load-plan { background:var(--soft); border:1px solid var(--muted); }
+.week-load-chart ol { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.5rem; list-style:none; margin:.7rem 0 0; padding:0; }
+.week-load-chart li { min-width:0; text-align:center; }
+.week-load-values { display:flex; align-items:flex-end; justify-content:center; height:2.7rem; gap:2px; border-bottom:1px solid var(--line); }
+.week-load-values i { display:block; width:24%; max-width:1.35rem; border-radius:.15rem .15rem 0 0; }
+.week-load-values i[style="height:0%"] { border:0; }
+.week-load-recorded { background:var(--pine); }
+@media(max-width:620px) {
+  .calendar-day-readings { display:flex; flex-wrap:wrap; }
+  .calendar-day-readings div { display:flex; gap:.2rem; align-items:baseline; }
+  .calendar-day-readings dd { margin:0; }
+  .calendar-grid:not(.week-view) :is(.calendar-power-profile,.calendar-zone-strip) { display:none; }
+}
+.weather-settings { margin-top:1rem; }
+.weather-settings form,.weather-settings [data-weather-results],.weather-actions { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.55rem; }
+.weather-settings .field { margin:0; min-width:0; max-width:100%; }
+.weather-settings input,.weather-settings select { max-width:100%; }
+.weather-settings small { display:block; color:var(--muted); margin:.5rem 0; line-height:1.4; }
+.weather-settings .weather-status:empty { display:none; }
+.forecast-credit { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem 1rem; padding:.5rem .85rem; border-bottom:1px solid var(--line); color:var(--muted); font-size:.8125rem; }
+.forecast-credit a { color:var(--pine); }
+.forecast-day { display:grid; flex-basis:100%; gap:.1rem; color:var(--muted); font-size:.75rem; line-height:1.25; }
+.day-head:has(.forecast-day) { flex-wrap:wrap; }
+.forecast-selected { display:none; }
+@media(max-width:780px) {
+  .calendar-grid:not(.week-view) .forecast-day { display:none; }
+  .forecast-selected { display:block; flex-basis:100%; }
+}

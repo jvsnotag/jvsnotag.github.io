@@ -559,3 +559,14 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
 @media (max-width: 680px) {
   .phase-metrics, .phase-week-detail { grid-template-columns: minmax(0,1fr); }
 }
+
+.data-reports { position: relative; margin-inline-start: auto; color: var(--muted); }
+.data-reports summary { cursor: pointer; border-radius: 8px; padding: .62rem .8rem; font-size: .875rem; font-weight: 650; min-height: 40px; }
+.data-reports:has(a.active) summary { background: var(--primary-container); color: var(--on-primary-container); }
+.report-links { position: absolute; z-index: 5; right: 0; top: calc(100% + 5px); display: grid; min-width: 155px; padding: .25rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 16px rgb(0 0 0 / .13); }
+@media (max-width: 590px) {
+  .data-nav { gap: .15rem; }
+  .data-nav a,.data-reports summary { padding-inline: .55rem; }
+  .data-reports { margin-inline-start: 0; }
+  .report-links { right: auto; left: 0; }
+}

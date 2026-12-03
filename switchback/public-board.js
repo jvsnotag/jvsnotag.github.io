@@ -141,6 +141,7 @@
       if (plan.schedule.length !== plan.weekdays.length || plan.schedule.some(s => !plan.weekdays.includes(s.day)))
         bad("available riding days");
     }
+    if (raw.targets !== undefined) plan.targets = planner.targetSettings(raw.targets,startDate,eventDate);
     if (raw.recommendedWeek !== undefined) {
       const week = raw.recommendedWeek;
       if (!object(week) || !number(week.weeklyHours) || week.weeklyHours < 1 || week.weeklyHours > 25)
@@ -364,6 +365,28 @@
     }
     return result;
   }
+  function activityMetadata(entries) {
+    if (!Array.isArray(entries) || entries.length>15000) bad("activity edits");
+    const limits={title:160,sport:64,subtype:64,gear:100,tags:240,description:2000};
+    const ids=new Set();
+    const rows=entries.map(row=>{
+      if (!object(row) || !safeLabel(row.activityId) || ids.has(row.activityId)) bad("activity edit");
+      ids.add(row.activityId);
+      const result={activityId:row.activityId};
+      for (const [key,value] of Object.entries(row)) {
+        if (key==="activityId") continue;
+        if (key==="trainer") {
+          if (typeof value!=="boolean") bad("trainer setting");
+        } else {
+          if (!Object.hasOwn(limits,key) || typeof value!=="string" || value.length>limits[key] ||
+              ((key==="sport" || key==="title") && !value.trim())) bad("activity "+key);
+        }
+        result[key]=value;
+      }
+      return result;
+    });
+    return rows.sort((a,b)=>compare(a.activityId,b.activityId));
+  }
   function fromState(state) {
     if (!object(state) || !Array.isArray(state.activities) || !Array.isArray(state.wellness)) bad("training record");
     const workouts = projectWorkouts(state.workouts).map(w => publicText(w, ["id","title"]));
@@ -377,6 +400,7 @@
       return fields(w, ["date","weightKg","restingHR","hrv","sleepMinutes"]);
     });
     const settings = targets(state.settings || {}, ["weightGoalLb","proteinTargetG"]);
+    if (state.settings?.activityMetadata != null) settings.activityMetadata=activityMetadata(state.settings.activityMetadata);
     if (state.settings?.rideReviews != null) {
       settings.rideReviews=library.reviews(state.settings.rideReviews);
       if (settings.rideReviews.some(review=>!safeLabel(review.activityId))) bad("ride review activity");
@@ -552,5 +576,5 @@
     }
     return {init,refresh,save,resolve,discard,status:()=>({...status})};
   }
-  return {create,isHosted,fromState,toState,validateDocument,planSettings,seasonPlans,planWorkoutFields,workoutLibrary,workoutStructure};
+  return {create,isHosted,fromState,toState,validateDocument,activityMetadata,planSettings,seasonPlans,planWorkoutFields,workoutLibrary,workoutStructure};
 });

@@ -27,9 +27,10 @@
     ["power-ftp","power"], ["power-vo2","power"], ["readiness-load","readiness"],
     ["readiness-status","readiness"], ["activity-list","activities"]
   ]);
-  const dataViews = new Set(["home","activities","power","health"]);
+  const analysisViews = new Set(["activities","compare","totals","best-efforts"]);
+  const dataViews = new Set(["home","power","health",...analysisViews]);
   const pagePaths = {calendar:"calendar",workouts:"workouts",plans:"training-plans",account:"account",settings:"settings",
-    home:"overview",activities:"activities",power:"power",readiness:"readiness",health:"health",help:"help"};
+    home:"overview",activities:"activities",compare:"compare",totals:"totals","best-efforts":"best-efforts",power:"power",readiness:"readiness",health:"health",help:"help"};
   const pageTitles = {calendar:"Training calendar",readiness:"Training Readiness",workouts:"Workouts",plans:"Training Plans",account:"Account",settings:"Settings",help:"Help"};
   const pages = new Map(Object.entries(pagePaths).map(([page,path])=>[path,page]));
   const addressSection = () => (location.hash || "").slice(1);
@@ -220,16 +221,68 @@
     });
   }
 
+  const importedRecordings=new Map();
+  const recordingKeys=row=>[row.id,...(row.aliases || [])].map(String);
+  function importedFor(row) {
+    for (const key of recordingKeys(row)) if (importedRecordings.has(key)) return importedRecordings.get(key);
+  }
+  async function importRecording(activity,file) {
+    const generation=sessionGeneration;
+    const detail=await window.RideRecordingImport.read(file,activity);
+    if (generation!==sessionGeneration || !signedIn()) throw new Error("Sign in again to open the recording.");
+    const ftp=activity.ftp || state.settings.ftp;
+    for (const field of ["hrZoneLimits","powerZoneLimits","thresholdHR","restingHR","athleteMaxHR"]) {
+      if (activity[field]!=null) detail[field]=activity[field];
+    }
+    const summary=window.RideAnalysis.summarizeRecording(detail,{ftp});
+    Object.assign(detail,summary);
+    importedRecordings.delete(String(activity.id));
+    let samples=detail.streams.time.length;
+    for (const entry of importedRecordings.values()) samples+=entry.detail.streams.time.length;
+    while (importedRecordings.size && (samples>500000 || importedRecordings.size>=12)) {
+      const key=importedRecordings.keys().next().value;
+      samples-=importedRecordings.get(key).detail.streams.time.length;
+      importedRecordings.delete(key);
+    }
+    importedRecordings.set(String(activity.id),{summary,detail,activity});
+    return detail;
+  }
   function recordsForView() {
-    return officialSite ? visibleActivities : state.activities;
+    let rows = officialSite ? visibleActivities : state.activities;
+    if (importedRecordings.size) {
+      const used=new Set();
+      rows=rows.map(row=>{
+        const entry=importedFor(row);
+        if (!entry) return row;
+        used.add(entry);
+        return {...row,...entry.summary,detail:entry.detail};
+      });
+      for (const entry of importedRecordings.values()) if (!used.has(entry)) rows.push({...entry.activity,...entry.summary,detail:entry.detail});
+    }
+    return window.RideLogs?.applyMetadata && state.settings.activityMetadata?.length
+      ? window.RideLogs.applyMetadata(rows,state.settings) : rows;
   }
 
 
-  // Schematic pacing cues identify the session type. Numeric targets are shown in details.
-  const shapes={endurance:[2,3,4,4,4,4,4,4,4,4,3,2],threshold:[2,3,7,7,3,7,7,3,7,7,3,2],tempo:[2,3,5,5,5,3,5,5,5,5,3,2],vo2:[2,3,8,3,8,3,8,3,8,3,8,2],recovery:[2,2,3,3,3,3,3,3,3,2,2,2],strength:[3,5,3,6,3,6,3,6],race:[2,4,6,5,7,6,8,6,8,7]};
-  function profile(type) {
-    const arr=shapes[type]; if(!arr) return "";
-    return '<span class="profile" aria-hidden="true">'+arr.map(v=>'<i style="height:'+Math.round(v/8*100)+'%"></i>').join('')+'</span>';
+  function calendarPowerProfile(workout) {
+    if (!window.RideWorkoutStudio || !window.RideZwift || workout.plannedRide ||
+      !["endurance","threshold","vo2","tempo","recovery"].includes(workout.type) || !workout.minutes) return "";
+    try {
+      const recipe=workout.structure || window.RideZwift.templateFromWorkout(workout);
+      return window.RideWorkoutStudio.chart(recipe,state.settings.ftp,true);
+    } catch {
+      // A free ride or an older prescription can have no structured target.
+      return "";
+    }
+  }
+  function calendarZoneStrip(activity) {
+    const zones=Object.entries(activity.powerZoneSeconds || {}).filter(([zone,sec])=>/^[1-7]$/.test(zone) && known(sec) && sec>0)
+      .sort((a,b)=>Number(a[0])-Number(b[0]));
+    if (!zones.length) return "";
+    const total=sum(zones,entry=>entry[1]);
+    const label="Recorded power zones · "+zones.map(([zone,sec])=>"Z"+zone+" "+number(100*sec/total)+"%").join(" · ");
+    return '<span class="calendar-zone-strip" role="img" aria-label="'+escape(label)+'" title="'+escape(label)+'">'+
+      zones.map(([zone,sec])=>'<i class="studio-z'+(Number(zone)-1)+'" style="width:'+100*sec/total+'%"></i>').join("")+'</span>';
   }
   function canMove(w, matches) {
     return canEdit() && P.canReschedule(w,today,matches || (w?.plannedRide ? plannedMatches() : undefined));
@@ -288,10 +341,10 @@
       return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+
         '" data-type="'+t+'" draggable="'+movable+'"><span class="week-workout-heading"><span class="workout-title">'+
         escape(label)+'</span><span class="workout-meta">'+escape([recorded,rideTypeLabel(w),t!=="rest"?difficulty(w):"",status].filter(Boolean).join(" · "))+
-        '</span></span>'+metrics+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
+        '</span></span>'+metrics+calendarPowerProfile(w)+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
     }
     const meta=t==="rest"?"":(w.plannedRide?.kind ? escape(rideTypeLabel(w))+' · ' : '')+duration(w.minutes)+' · '+number(P.stress(w))+' TSS';
-    return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+meta+'</span>':'')+profile(t)+'</button>';
+    return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+meta+'</span>':'')+calendarPowerProfile(w)+'</button>';
   }
   function actualCard(a, planned, startTime, detailed) {
     if (detailed) {
@@ -301,18 +354,42 @@
         ["Duration",known(a.minutes)?duration(a.minutes):null],
         ["Distance",known(a.km)?number(a.km*0.621371,1)+" mi":null],
         ["Training stress",known(a.tss)?number(a.tss,1)+" TSS":null],
+        ["Avg. HR",a.avgHR>0?number(a.avgHR)+" bpm":null],
         ["Avg. power",known(a.avgPower)?number(a.avgPower)+" W":null],
         ["Normalized power",known(a.np)?number(a.np)+" W":null],
         ["Energy",known(a.kcal)?number(a.kcal)+" kcal":null]
       ]);
       return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+
         '"><span class="week-workout-heading"><span class="workout-title">'+icon("check")+escape(planned?.title || a.title)+
-        '</span><span class="workout-meta">'+escape(context)+'</span></span>'+metrics+'</button>';
+        '</span><span class="workout-meta">'+escape(context)+'</span></span>'+metrics+calendarZoneStrip(a)+'</button>';
     }
     const label = planned ? timeLabel(startTime) + " · " + planned.title : a.title;
-    return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+duration(a.minutes)+(known(a.tss)?' · '+number(a.tss)+' TSS':'')+'</span></button>';
+    return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+duration(a.minutes)+(known(a.tss)?' · '+number(a.tss)+' TSS':'')+'</span>'+calendarZoneStrip(a)+'</button>';
   }
-  function weekSummary(records,plans,totals,history) {
+
+  function dayRecovery(row) {
+    if (!row) return "";
+    const items=[[row.sleepMinutes>0,"Sleep",()=>duration(row.sleepMinutes)],
+      [row.restingHR>0,"Resting HR",()=>number(row.restingHR)+" bpm"],[row.hrv>0,"HRV",()=>number(row.hrv)+" ms"],
+      [row.weightKg>0,"Weight",()=>number(row.weightKg*2.20462,1)+" lb"]];
+    const values=items.filter(([has])=>has).map(([,name,format])=>'<div><dt>'+name+'</dt><dd>'+format()+'</dd></div>').join("");
+    return values?'<dl class="calendar-day-readings" aria-label="Recovery readings">'+values+'</dl>':"";
+  }
+  function weekLoadChart(days) {
+    const largest=Math.max(1,...days.map(d=>Math.max(d.recorded,d.planned)));
+    if (!days.some(d=>d.planned>0 || d.recorded>0)) return "";
+    const bars=days.map(d=>{
+      const recorded=d.date<=today;
+      const label=weekday(d.date)+' · '+(recorded?number(d.recorded)+' recorded TSS · ':'')+number(d.planned)+' planned TSS';
+      return '<li title="'+escape(label)+'" aria-label="'+escape(label)+'"><span class="week-load-values" aria-hidden="true">'+
+        '<i class="week-load-plan" style="height:'+d.planned/largest*100+'%"></i>'+
+        (recorded?'<i class="week-load-recorded" style="height:'+d.recorded/largest*100+'%"></i>':'')+
+        '</span><small aria-hidden="true">'+escape(fmt(d.date,{weekday:"short"}))+'</small></li>';
+    }).join("");
+    return '<figure class="week-load-chart"><figcaption><strong>Daily training stress</strong><span>Planned</span><span>Recorded</span></figcaption>'+
+      '<ol>'+bars+'</ol></figure>';
+  }
+  function weekSummary(records,plans,totals,history,days) {
     const minutes=sum(records,r=>r.minutes), target=sum(plans,w=>w.minutes);
     const range=duration(minutes)+(target>0?" of "+duration(target):"");
     const percent=target>0?number(100*minutes/target)+"% of planned time":totals.hasPlan?"Rest scheduled":"No time target";
@@ -339,7 +416,7 @@
       zones.map((seconds,i)=>seen.has(i+1)?metric("Z"+(i+1),zoneTime(seconds)):"").join("")+'</dl></div>':"";
     const latest=history.at(-1), prior=latest && history.find(d=>d.date===P.addDays(latest.date,-7));
     const extra=coverage("Distance","km",.621371,"mi",1)+coverage("Climbing","ascent",3.28084,"ft")+coverage("Energy","kcal",1,"kcal");
-    const model=latest?'<h4>Load balance · '+escape(short(latest.date))+'</h4><dl class="week-details-grid">'+
+    const model=latest?'<h4>'+(latest.projected?'Projected load balance':'Load balance')+' · '+escape(short(latest.date))+'</h4><dl class="week-details-grid">'+
       metric("Fitness",number(latest.fitness,1))+metric("Fatigue",number(latest.fatigue,1))+metric("Form",number(latest.form,1))+
       (prior?metric("7-day ramp",number(latest.fitness-prior.fitness,1),"Fitness change"):"")+'</dl>':"";
     const details=extra || model || breakdown?'<details class="week-more"><summary>Week details</summary>'+
@@ -347,7 +424,7 @@
     return '<section class="week-overview" aria-label="Week summary"><h3>Week summary</h3><dl class="week-primary">'+
       metric("Training time",range,percent)+metric("TSS so far",number(totals.completed),stressNote)+
       metric("Recorded sessions",String(records.length),rides.length+(rides.length===1?" ride":" rides"))+'</dl>'+
-      (totals.estimated?'<small class="week-estimate">Includes estimated TSS</small>':'')+details+'</section>';
+      (totals.estimated?'<small class="week-estimate">Includes estimated TSS</small>':'')+weekLoadChart(days)+details+'</section>';
   }
   function weekTssFooter(start, end, totals) {
     const range = escape(short(start) + " – " + short(end));
@@ -369,6 +446,8 @@
     $("#calendar-title").textContent=period==="month"?fmt(selected,{month:"long",year:"numeric"}):short(start)+' – '+short(end)+', '+asDate(end).getFullYear();
     const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], plans=byDate(state.workouts),
       acts=byDate(recordsForView(), a => recordedStarts.get(a.id)?.date || window.RideAdaptive.recordedRideStart(a)?.date || a.date);
+    const wellness=detailed?byDate(api.reportWellness()):new Map();
+    const daily=[];
     let html=detailed?"":days.map(d=>'<div class="weekday">'+d+'</div>').join("");
     let weekStart = start;
     let totals;
@@ -379,9 +458,11 @@
       // The prescription stays in the goal when its recording arrives. Only
       // recordings contribute to progress, including rides without a plan.
       totals.hasPlan ||= wo.length > 0;
-      totals.goal += sum(wo, P.stress);
+      const planned=sum(wo,P.stress), recorded=d<=today?sum(actual,a=>window.RideAdaptive.activityLoad(a,state.settings.ftp)):0;
+      totals.goal += planned;
+      if (detailed) daily.push({date:d,planned,recorded});
       if (d <= today) {
-        totals.completed += sum(actual, a => window.RideAdaptive.activityLoad(a,state.settings.ftp));
+        totals.completed += recorded;
         totals.estimated ||= actual.some(a => !known(a.tss) || a.tss < 0 || /estimat|reconstruct/i.test(a.tssSource || ""));
       }
       const cards = actual.map(a => {
@@ -395,21 +476,26 @@
       html+='<div class="day'+(outside?' is-outside':'')+(d===today?' is-today':'')+(d===selected?' is-selected':'')+
         '" data-date="'+d+'"><div class="day-head"><button type="button" class="day-number" data-select="'+d+
         '" aria-label="View '+weekday(d)+'" aria-pressed="'+(d===selected)+'"'+(d===today?' aria-current="date"':'')+'>'+escape(header)+'</button>'+
-        (d===today?'<span class="day-tag">Today</span>':'')+'</div>'+
+        (d===today?'<span class="day-tag">Today</span>':'')+(detailed?dayRecovery(wellness.get(d)?.[0]):'')+'</div>'+
         (detailed ? '<div class="week-sessions">'+(sessions || '<span class="week-empty">No sessions</span>')+'</div>' : sessions)+'</div>';
       if (d === P.addDays(weekStart,6)) {
         if (detailed) {
           const through = end < today ? end : today;
           const dates = Array.from({length:7},(_,i)=>P.addDays(start,i));
           const records = dates.filter(day=>day<=through).flatMap(day=>acts.get(day) || []);
-          const history = start<=through ? window.RidePerformance.fitnessHistory(recordsForView(),P.addDays(through,-7),through,state.settings.ftp,window.RideAdaptive) : [];
-          html = weekSummary(records,dates.flatMap(day=>plans.get(day) || []),totals,history)+html;
+          const history=window.RidePerformance.fitnessHistory(recordsForView(),P.addDays(through,-7),through,state.settings.ftp,window.RideAdaptive);
+          if (end>today) {
+            const forecast=replan(state.workouts);
+            history.push(...window.RidePerformance.projectFitness(history.at(-1),forecast.days,today,end,P.addDays(end,-7)));
+          }
+          html = weekSummary(records,dates.flatMap(day=>plans.get(day) || []),totals,history,daily)+html;
         } else html += weekTssFooter(weekStart,d,totals);
         weekStart = P.addDays(d,1);
       }
     }
     $("#calendar-grid").innerHTML=html;
     $("#calendar-grid").classList.toggle("week-view",period==="week");
+    window.RideCalendarWeather?.calendar($("#calendar-grid"),{start,end,today,selected});
     document.querySelectorAll("[data-period]").forEach(b=>{const on=b.dataset.period===period;b.classList.toggle("active",on);b.setAttribute("aria-pressed",on);});
   }
   function goalEvent(upcomingOnly=false) {
@@ -600,9 +686,11 @@
       '<div class="plan-progress"><strong>'+escape(progress)+'</strong>'+
       (week?.phase ? '<span>'+escape(week.phase)+'</span>' : '')+
       '<progress aria-label="Elapsed plan weeks" value="'+(scheduled?0:finished?weekTotal:weekNumber)+'" max="'+weekTotal+'"></progress></div>'+
-      '<div class="plan-cover-footer">'+schedule+removeButton+'</div></section><div class="plan-dashboard-grid"><section class="workspace-card"><div class="plan-panel-head"><h3>Upcoming workouts</h3>'+
+      '<div class="plan-cover-footer">'+schedule+removeButton+'</div></section><section class="workspace-card" id="plan-annual"></section><div class="plan-dashboard-grid"><section class="workspace-card"><div class="plan-panel-head"><h3>Upcoming workouts</h3>'+
       planCalendarLink(reference,"View week")+'</div>'+upcoming+'</section>'+planEvents(plan,rows)+'</div>'+
       '<section class="workspace-card plan-timeline"><h3>Phase timeline</h3>'+planTimeline(weeks,plan,openPhases)+'</section>';
+    const annual = summary.querySelector?.("#plan-annual");
+    if (annual) window.RidePlanBuilder.renderAnnual(annual,state,plan,api);
   }
   function reviewPlanRemoval(planId) {
     if (!canEdit()) return;
@@ -642,6 +730,7 @@
   function render() {
     $("#landing").hidden = signedIn();
     $("#app-shell").hidden = !signedIn();
+    window.RideCalendarWeather?.setRider(signedIn() ? (hosted?"rider-"+accounts.username():"local") : "");
     if (!signedIn()) return;
     const waiting = hosted && !boardLoaded;
     const calendar = view==="calendar";
@@ -674,6 +763,8 @@
       if (active) control.setAttribute("aria-current","page");
       else control.removeAttribute("aria-current");
     });
+    const reportNames={home:"Overview",power:"Power Rankings",health:"Health"};
+    $("#reports-label").textContent=reportNames[view] || "More reports";
     $("#page-title").textContent=data ? "Training Data" : pageTitles[view];
     const event=calendar ? goalEvent() : null;
     const subtitle=$("#page-subtitle");
@@ -688,6 +779,7 @@
     $("#plans-view").hidden=waiting || view!=="plans";
     $("#account-view").hidden=view!=="account";
     $("#settings-view").hidden=view!=="settings";
+    if (view==="settings") window.RideCalendarWeather?.settings($("#settings-view"));
     $("#data-nav").hidden=waiting || !data;
     $("#secondary-view").hidden=waiting || (!data && view!=="readiness");
     $("#help-view").hidden=view!=="help";
@@ -708,7 +800,7 @@
       rail(matches,recordedStarts);
       window.RideSmartTraining?.render(today,selected,matches);
     }
-    else if (view === "activities") window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
+    else if (analysisViews.has(view)) window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
     else if (view === "health") window.RideLogs.render(view,$("#secondary-view"),state,api);
     else if (view==="account") window.RideSmartTraining?.renderSummary(today);
     else if (data || view==="readiness") window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
@@ -789,7 +881,9 @@
       ["Scheduled start",weekday(planned.date)+" · "+timeLabel(planned.plannedRide.startTime)+" ET"],
       ["Recorded start",weekday(recordedStart.date)+" · "+timeLabel(recordedStart.time)+" ET"]);
     const review=reviewableRide(a) ? rideReview(a,planned) : null;
-    modal(modalHead("Recorded activity",a.title)+'<div class="dialog-body"><p class="muted">'+weekday(recordedStart?.date || a.date)+'</p>'+metricRows(metrics)+(review?.html || "")+'</div>');
+    modal(modalHead("Recorded activity",a.title)+'<div class="dialog-body"><p class="muted">'+weekday(recordedStart?.date || a.date)+'</p>'+metricRows(metrics)+
+      '<div class="dialog-actions"><button type="button" class="button primary" data-analyze="'+escape(a.id)+'">Analyze activity</button></div>'+
+      (review?.html || "")+'</div>');
     review?.bind();
   }
   function metricRows(rows) { return rows.map(([k,v])=>'<div class="info-row"><span>'+escape(k)+'</span><strong>'+escape(v)+'</strong></div>').join(""); }
@@ -1187,7 +1281,49 @@
     if (memberSession()) accounts.openMember();
     else window.RideConnect.open();
   }
-  const api={goalEvent,reviewableRide,reportWellness:()=>D.merge({wellness:riderReports.wellness || []},{wellness:state.wellness}).wellness,save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
+  function openActivity(id,fallbackRow) {
+    if (!signedIn() || !id) return;
+    close();
+    window.RideLogs.openActivity(String(id),fallbackRow);
+    pendingSection="";
+    view="activities";
+    if (location.hash!=="#activities") window.history.pushState(null,"","#activities");
+    render();
+    $("#page-title").focus();
+  }
+  function saveActivityMetadata(id, patch) {
+    if (!canEdit() || !patch || typeof patch!=="object") return false;
+    const existing=state.settings.activityMetadata || [];
+    const source=recordsForView().find(row=>row.id===id || row.aliases?.includes(id));
+    const ids=new Set([String(id),...(source?.aliases || []),source?.id]);
+    const rows=existing.filter(row=>!ids.has(row.activityId));
+    const fields=Object.entries(patch).filter(([field])=>field!=="activityId");
+    if (fields.length) {
+      const changed={...existing.find(row=>ids.has(row.activityId)),activityId:source?.id || id};
+      for (const [field,value] of fields) {
+        if (value==null) delete changed[field];
+        else changed[field]=value;
+      }
+      if (Object.keys(changed).length>1) rows.push(changed);
+    }
+    try {
+      const activityMetadata=window.RidePublicBoard.activityMetadata(rows);
+      return applyPlan({workouts:state.workouts,settings:{activityMetadata}});
+    } catch (error) {
+      notify(error.message);
+      return false;
+    }
+  }
+  const noTelemetry = () => ({status:"unconnected",activities:[],streams:{},intervals:[]});
+  const api={openActivity,saveActivityMetadata,importRecording,reportActivities:recordsForView,reportBundle:()=>riderReports,
+    activityDetail:(activity,signal)=>{
+      const imported=importedFor(activity);
+      if (imported && signedIn()) return Promise.resolve(imported.detail);
+      return memberSession() && !accounts.isDemo() && !locked
+        ? accounts.activityDetail(activity,signal) : Promise.resolve(noTelemetry());
+    },
+    activitySummaries:(oldest,newest,signal)=>memberSession() && !accounts.isDemo() && !locked
+      ? accounts.activitySummaries(oldest,newest,signal) : Promise.resolve(noTelemetry()),goalEvent,reviewableRide,reportWellness:()=>D.merge({wellness:riderReports.wellness || []},{wellness:state.wellness}).wellness,save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
   window.RideTrainingHost={...api,get today(){return today;},getState:()=>state,applySettings,setFollowUp,canReviewReplacement,replacementRides,canDeleteRide,previewDeleteRide};
   function openWorkoutTools(workoutId, focus, offer) {
     close();
@@ -1279,6 +1415,7 @@
     const b=e.target.closest("button,[data-nav]");
     if (b===menu) {setMenu(menu.getAttribute("aria-expanded")!=="true");return;}
     if (!e.target.closest(".masthead")) setMenu(false);
+    if (!e.target.closest("#data-reports") || b?.dataset.nav) $("#data-reports").open=false;
     if(!b)return;
     if(b.hasAttribute("data-close")){close();return;}
     if (b.id==="landing-signin") {
@@ -1294,6 +1431,15 @@
     if(b.dataset.nav){
       if (b.tagName==="A" && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
       e.preventDefault();
+      if (b.dataset.nav==="activities") {
+        let range;
+        if (b.hasAttribute("data-calendar-list")) {
+          const start=period==="week" ? monday(selected) : selected.slice(0,7)+"-01";
+          const next=asDate(start);next.setMonth(next.getMonth()+1);
+          range={start,end:period==="week" ? P.addDays(start,6) : P.addDays(localKey(next),-1)};
+        }
+        window.RideLogs.showList(range);
+      }
       if (b.dataset.planWeek) {selected=b.dataset.planWeek;period="week";}
       if (b.dataset.nav==="plans" && b.dataset.planId) selectedPlanId=b.dataset.planId;
       setMenu(false);
@@ -1321,6 +1467,7 @@
       return;
     }
     if(b.dataset.workout){planDetails(b.dataset.workout);return;}
+    if(b.dataset.analyze){openActivity(b.dataset.analyze);return;}
     if(b.dataset.activity){activityDetails(b.dataset.activity);return;}
     if(b.dataset.zwiftDownload && (devicesReady || (hosted && boardLoaded))){window.RideDevices.download(b.dataset.zwiftDownload);return;}
     if(b.dataset.action==="ftp" && canEdit()){ftpDetails();return;}
@@ -1440,6 +1587,8 @@
     $(".workout-picker[open]")?.close();
     clearAccountPage();
     window.RideWorkoutWorkspace?.reset();
+    window.RideLogs?.reset?.();
+    importedRecordings.clear();
     delete $("#plan-summary").dataset.timelinePlan;
     setMenu(false);
     if ($("#smart-dialog").open) $("#smart-dialog").close();

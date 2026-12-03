@@ -19,6 +19,59 @@
   function daysBetween(a, b) { return Math.round((stamp(b) - stamp(a)) / DAY); }
   function monday(date) { return addDays(date, -((new Date(stamp(date)).getUTCDay() + 6) % 7)); }
 
+  // The builder and account service use the same limits when reading a saved target plan.
+  function targetSettings(raw, start, end) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid plan targets.");
+    const settings = {};
+    function copyRange(source, target, key, min, max, whole = false) {
+      const value = source[key];
+      if (value === undefined) return;
+      if (!Number.isFinite(value) || value < min || value > max || (whole && !Number.isInteger(value)))
+        throw Error("Plan target " + key + " must be between " + min + " and " + max + ".");
+      target[key] = value;
+    }
+    copyRange(raw, settings, "recoveryEvery", 2, 8, true);
+    copyRange(raw, settings, "buildStep", 0, 20);
+    copyRange(raw, settings, "recoveryCut", 10, 70);
+    copyRange(raw, settings, "speedKmh", 3, 80);
+    if (raw.sports !== undefined) {
+      if (!Array.isArray(raw.sports) || raw.sports.length > 4) throw Error("Choose up to four cross-training sports.");
+      const used = new Set();
+      settings.sports = raw.sports.map(row => {
+        if (!row || !["run","swim","walk","strength"].includes(row.sport) || used.has(row.sport) ||
+            !Number.isInteger(row.day) || row.day < 0 || row.day > 6)
+          throw Error("Choose one target day for each cross-training sport.");
+        used.add(row.sport);
+        const item = {sport:row.sport,day:row.day};
+        copyRange(row,item,"minutes",0,1500,true);
+        copyRange(row,item,"load",0,3000);
+        copyRange(row,item,"km",0,1000);
+        if (!item.minutes && !item.load && !item.km) throw Error("Enter a weekly cross-training target.");
+        return item;
+      });
+    }
+    if (raw.weeks !== undefined) {
+      if (!Array.isArray(raw.weeks) || raw.weeks.length > 106) throw Error("Too many weekly targets.");
+      const seen = new Set();
+      settings.weeks = raw.weeks.map(row => {
+        if (!row || !isDate(row.week) || monday(row.week) !== row.week || row.week < monday(start) ||
+            row.week > end || seen.has(row.week)) throw Error("Choose a different plan week for each custom target.");
+        seen.add(row.week);
+        const item = {week:row.week};
+        if (row.phase !== undefined) {
+          if (!["Base","Build","Race preparation","Recovery","Taper"].includes(row.phase)) throw Error("Choose a valid weekly phase.");
+          item.phase = row.phase;
+        }
+        copyRange(row, item, "minutes", 0, 1500, true);
+        copyRange(row, item, "load", 0, 3000);
+        copyRange(row, item, "km", 0, 2000);
+        if (Object.keys(item).length === 1) throw Error("Set a phase or at least one target for the selected week.");
+        return item;
+      }).sort((a,b) => a.week.localeCompare(b.week));
+    }
+    return settings;
+  }
+
   function stress(workout) {
     if (Number.isFinite(workout.tss) && workout.tss >= 0) return workout.tss;
     if (workout.type === "rest" || !(workout.minutes > 0) || !(workout.ifactor > 0)) return 0;
@@ -175,5 +228,5 @@
     return {workouts:revised, changes};
   }
 
-  return {addDays, stress, generatePlan, canReschedule, reschedule, rideTypes};
+  return {addDays, stress, targetSettings, generatePlan, canReschedule, reschedule, rideTypes};
 });

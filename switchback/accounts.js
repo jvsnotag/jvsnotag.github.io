@@ -12,10 +12,14 @@
     let token = "";
     let username = "";
     let demoSeed;
+    const telemetryCache = new Map();
+    let telemetryEpoch = 0;
+    function clearTelemetry() { telemetryCache.clear(); telemetryEpoch++; }
     try { token = root.sessionStorage.getItem(storageKey) || ""; } catch {}
 
     function clearSession() {
       token = username = "";
+      clearTelemetry();
       try { root.sessionStorage.removeItem(storageKey); root.sessionStorage.removeItem(demoKey); } catch {}
       onSessionEnd();
     }
@@ -186,7 +190,7 @@
     const providers = {garmin:"Garmin Connect",intervals:"Intervals.icu"};
     const providerHelp = {
       garmin:'<a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/" target="_blank" rel="noopener noreferrer">Create a Garmin Personal API key</a> to import activities and wellness automatically.',
-      intervals:'Optional. Get your key in <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu Developer Settings</a>. Connect Zwift there and enable planned workout uploads.'
+      intervals:'Read your activity summaries, sensor recordings and GPS routes for analysis. Get your key in <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu Developer Settings</a>. Connect Zwift there to deliver planned workouts.'
     };
     function accountPage(section, html, signal) {
       section.innerHTML='<h2></h2>'+html+'<p class="notice" role="status" data-account-message hidden></p>';
@@ -254,6 +258,7 @@
         try {
           const result = await request("connections",{method:"PUT",body:changes,signal});
           if (signal.aborted) return;
+          clearTelemetry();
           showConnections(result);
           message("Connections saved. Your next sync will use these settings.");
           refreshBoard();
@@ -261,6 +266,37 @@
           if (!signal.aborted) message(err.message);
         } finally { submit.disabled = false; }
       };
+    }
+    async function cachedTelemetry(query, signal) {
+      if (signal?.aborted) throw new DOMException("Aborted","AbortError");
+      const path = "activity-telemetry?" + new URLSearchParams(query).toString();
+      const entry = telemetryCache.get(path);
+      if (entry && entry.until > Date.now()) return entry.value;
+      const generation = telemetryEpoch;
+      const value = await request(path,{signal});
+      if (generation === telemetryEpoch && value.status !== "unavailable" && !value.partialCurves && value.status !== "partial") {
+        telemetryCache.delete(path);
+        const kind = query.id ? "detail" : "summaries";
+        const same = [...telemetryCache.entries()].filter(([,v])=>v.kind === kind);
+        if (same.length >= (query.id ? 4 : 8)) telemetryCache.delete(same[0][0]);
+        telemetryCache.set(path,{kind,until:Date.now()+5*60000,value});
+      }
+      return value;
+    }
+    async function activitySummaries(oldest,newest,signal) {
+      if (!username || demoAccounts.has(username)) return {activities:[],status:"unconnected"};
+      return cachedTelemetry({oldest,newest},signal);
+    }
+    async function activityDetail(activity,signal) {
+      const empty = {streams:{},intervals:[]};
+      if (!username || demoAccounts.has(username)) return {...empty,status:"unconnected"};
+      let id = activity.providerId;
+      if (!id) {
+        const result = await activitySummaries(activity.date,activity.date,signal);
+        if (result.status !== "ok") return {...empty,status:result.status};
+        id = root.RideTelemetry.mergeActivities([activity],result.activities)[0].providerId;
+      }
+      return id ? cachedTelemetry({id,date:activity.providerDate || activity.date},signal) : {...empty,status:"unmatched"};
     }
     function getDemoSeed(date) {
       if (demoSeed?.date !== date) {
@@ -277,7 +313,7 @@
       root.sessionStorage.setItem(demoKey,JSON.stringify(initial));
       return initial;
     }
-    return {restore, logout, openLogin, openMember, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username, isDemo:()=>demoAccounts.has(username),
+    return {restore, logout, openLogin, openMember, activitySummaries, activityDetail, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username, isDemo:()=>demoAccounts.has(username),
       async readEditableBoard() {
         const result = await request("editable-board");
         if (!demoAccounts.has(username)) return result;
