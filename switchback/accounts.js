@@ -144,7 +144,7 @@
     }
     function openPasswordReset() {
       const {section,message,signal} = panel("Reset password", `
-        <p>Enter the recovery code you saved from your account settings.</p>
+        <p>Enter your saved recovery code or the one-time code the Switchback owner gave you.</p>
         <form><label class="field">Username<input name="username" autocomplete="username" required></label>
           <label class="field">Recovery code<input name="code" type="password" autocomplete="off" required></label>
           ${passwordField}
@@ -187,6 +187,44 @@
         message("Save this code somewhere private. It appears only here.");
       },message,signal);
     }
+    async function openRiderReset() {
+      const {section,message,signal}=panel("Reset a rider’s password", `
+        <p>Give the rider a one-time code privately. It expires in 24 hours. Their current password works until they use the code.</p>
+        <form>
+          <label class="field">Rider<select name="username" required><option value="">Select a rider</option></select></label>
+          ${currentField}
+          <div class="dialog-actions"><button type="submit" class="button primary" disabled>Generate reset code</button></div>
+        </form>
+        <label class="field" data-reset-code hidden>One-time reset code<textarea readonly rows="2"></textarea></label>
+      `, "Owner account");
+      const form=section.querySelector("form"), picker=form.elements.username;
+      const output=section.querySelector("[data-reset-code]"), code=output.querySelector("textarea");
+      const clearCode=()=>{ code.value=""; output.hidden=true; };
+      picker.onchange=()=>{clearCode();message("");};
+      section.closest("dialog").addEventListener("close",clearCode,{once:true});
+      try {
+        const {riders}=await request("owner/rider-reset",{signal});
+        if (signal.aborted) return;
+        for (const rider of riders) picker.add(new Option(rider,rider));
+        form.querySelector("button").disabled=false;
+      } catch (error) {
+        if (!signal.aborted) message(error.message);
+        return;
+      }
+      submitPassword(form,async body=>{
+        clearCode();
+        picker.disabled=true;
+        try {
+          const result=await request("owner/rider-reset",{method:"POST",body,signal});
+          if (signal.aborted) return;
+          output.hidden=false;
+          code.value=result.code;
+          code.focus();
+          code.select();
+          message("Give "+result.username+" this code and ask them to choose Forgot password? on the sign-in screen.");
+        } finally { picker.disabled=false; }
+      },message,signal);
+    }
     const providers = {garmin:"Garmin Connect",intervals:"Intervals.icu"};
     const providerHelp = {
       garmin:'<a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/" target="_blank" rel="noopener noreferrer">Create a Garmin Personal API key</a> to import activities and wellness automatically.',
@@ -212,6 +250,7 @@
           demo ? '<p>This sample calendar uses synthetic rides and no provider keys. Changes stay in this browser tab until you sign out.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
         '<div class="dialog-actions">'+(username && !demo ? '<button class="button" data-password-settings>Password &amp; recovery</button>' : '')+
+        (owner ? '<button class="button" data-rider-reset>Reset a rider’s password</button>' : '')+
         '<button class="button" data-account-logout>Sign out</button></div>';
       const {section,message,signal} = target ? accountPage(target,content,pageSignal) :
         panel(username && !owner && !demo ? "Account connections" : "Rider account",content,username || "Switchback");
@@ -220,6 +259,7 @@
         await logout().catch(() => {});
       };
       if (username && !demo) section.querySelector("[data-password-settings]").onclick = () => openPasswordSettings(target ? close : undefined);
+      if (owner) section.querySelector("[data-rider-reset]").onclick=openRiderReset;
       if (owner || demo) return;
       if (!username) return message("Your session could not be loaded. Retry the dashboard, or sign out.");
       const form = section.querySelector("form");
