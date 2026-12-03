@@ -270,13 +270,14 @@ th, td { padding: 10px 9px; text-align: left; border-bottom: 1px solid var(--lin
 th { color: var(--muted); font-size: .79rem; background: #f5f7f3; font-weight: 650; }
 .empty-state { text-align: center; padding: 25px; color: var(--muted); }
 .row-summary { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-dialog { width: min(540px, calc(100% - 30px)); max-height: min(87vh, 800px); padding: 0; border: 1px solid #d1dbd0; border-radius: 15px; color: var(--ink); background: var(--surface); box-shadow: 0 22px 75px #0b251e35; }
+dialog { --dialog-inset: clamp(1rem, 4vw, 1.5rem); width: min(540px, calc(100% - 30px)); max-height: min(87vh, 800px); max-height: min(87dvh, 800px); padding: 0; border: 1px solid var(--line); border-radius: 15px; color: var(--ink); background: var(--surface); box-shadow: 0 22px 75px #0b251e35; }
 dialog::backdrop { background: #142b245e; backdrop-filter: blur(2px); }
 body:has(dialog[open]) { overflow: hidden; }
-#dialog-content { padding: 23px; }
-.dialog-head { align-items: flex-start; margin-bottom: 14px; }
+#dialog-content { padding: var(--dialog-inset); }
+.dialog-head { align-items: flex-start; gap: .75rem; margin-bottom: 1rem; }
+.dialog-head > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .dialog-head h2, #dialog-title { font-size: 1.5rem; line-height: 1.17; letter-spacing: -.04em; margin: 0; }
-.dialog-head .icon-button { border-color: transparent; }
+.dialog-head .icon-button { flex: 0 0 36px; width: 36px; min-height: 36px; border-color: transparent; }
 .eyebrow { color: #5b765f; font-size: .73rem; text-transform: uppercase; font-weight: 700; letter-spacing: .07em; margin: 0 0 4px; }
 .dialog-body { color: #384b3d; }
 .dialog-body p { margin-bottom: 10px; }
@@ -289,7 +290,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .changes-list strong { font-size: .9rem; font-weight: 650; }
 .changes-list span { color: var(--muted); font-size: .79rem; }
 .changes-list b { flex-shrink: 0; color: var(--pine); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+.dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; margin-top: 1.125rem; flex-wrap: wrap; }
+.dialog-actions > .button { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
 .field { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin-top: 11px; }
 .field label, label.field, .field > span:first-child { color: var(--muted); font-size: .85rem; font-weight: 600; }
 input, textarea, select { max-width: 100%; border: 1px solid #bdccbc; border-radius: 6px; padding: 7px 9px; background-color: white; color: var(--ink); }
@@ -366,8 +368,13 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
   .race-countdown { margin-top: 10px; }
   .legend { gap: 5px 10px; padding: 9px 11px; }
   .legend-item { font-size: .7rem; }
-  #dialog-content { padding: 17px; }
   .field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .calendar-toolbar { flex-wrap: wrap; gap: .6rem .75rem; }
+  .calendar-toolbar-start { flex: 1 1 100%; gap: .4rem; }
+  .step-buttons .icon-button { width: 30px; min-height: 34px; }
+  .today-button, .period-switch button { min-height: 34px; padding-inline: .6rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }

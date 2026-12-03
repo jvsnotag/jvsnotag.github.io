@@ -1,4 +1,4 @@
-#smart-summary, #smart-review p, #smart-access-note { color: var(--muted); font-size: .9rem; line-height: 1.45; margin: .6rem 0; }
+#smart-summary, #smart-review p { color: var(--muted); font-size: .9rem; line-height: 1.45; margin: .6rem 0; }
 #smart-load-signal { border-inline-start: 3px solid #ab7e20; padding-inline-start: .65rem; margin: .75rem 0; font-size: .9rem; line-height: 1.45; }
 #smart-training .button { margin: .25rem 0; }
 #smart-review { border-block: 1px solid var(--line); padding-block: .4rem; margin-block: .7rem; }
@@ -6,12 +6,28 @@
 #smart-review .smart-alternative-actions { justify-items: center; margin-block: .75rem .4rem; }
 #smart-review .button { margin: 0; max-width: 100%; text-align: center; justify-content: center; overflow-wrap: anywhere; }
 #smart-review .smart-replacement-actions .button { width: 100%; }
-#smart-dialog { width: min(29rem, 93vw); max-height: 90vh; overflow: auto; }
-#smart-fields { padding: 0; margin: 0; border: 0; }
-.smart-zones { margin: .5rem 0; font-size: .9rem; }
-.smart-zones summary { cursor: pointer; }
-#smart-zone-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(10rem,1fr)); gap: .5rem .75rem; margin-top: .6rem; }
-.smart-option { display: flex; align-items: flex-start; gap: .75rem; border-bottom: 1px solid var(--line); padding: .75rem 0; cursor: pointer; }
-.smart-option input { flex: 0 0 auto; margin: .22rem 0 0; accent-color: #245943; }
+#smart-dialog { width: min(32rem, calc(100% - 24px)); }
+#smart-form { padding: var(--dialog-inset); }
+#smart-fields { min-inline-size: 0; padding: 0; margin: 0; border: 0; }
+#smart-fields > .field { margin-top: 0; }
+#smart-fields select { width: 100%; min-width: 0; min-height: 42px; }
+.smart-zones {
+  margin: .85rem 0 .45rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: .9rem;
+}
+.smart-zones summary { cursor: pointer; padding-block: .2rem; }
+#smart-zone-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 10rem),1fr)); gap: .65rem .75rem; margin-top: .7rem; }
+#smart-zone-fields .field { margin: 0; min-width: 0; }
+.smart-option { display: flex; align-items: flex-start; gap: .75rem; padding: .8rem 0; cursor: pointer; }
+.smart-option + .smart-option { border-top: 1px solid var(--line); }
+.smart-option input { flex: 0 0 auto; width: 1rem; height: 1rem; margin: .18rem 0 0; }
 .smart-option strong,.smart-option small { display: block; }
 .smart-option small { margin-top: .2rem; color: var(--muted); font-size: .89rem; line-height: 1.4; }
+#smart-form .dialog-actions { border-top: 1px solid var(--line); padding-top: .85rem; margin-top: .35rem; }
+#smart-save { min-height: 42px; }
+#smart-access-note { flex: 1 1 12rem; color: var(--muted); font-size: .875rem; line-height: 1.45; }
+#smart-access-note:empty { display: none; }
