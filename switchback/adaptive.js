@@ -424,6 +424,16 @@
     // Reserve the rest of the week's planned minutes before considering an
     // extension. Completed dates use their real durations, including other sports.
     const weekOf = day => day - ((day + 3) % 7 + 7) % 7;
+    const upcomingCommitments = new Map();
+    for (const [date,{planned,unlinked}] of dates) {
+      if (date<=today) continue;
+      const day = dayNumber(date);
+      const fixed = planned.map(i=>workouts[i]).filter(row=>row.type!=="race" && isPinned(row) &&
+        includePrescription(row,day,unlinked));
+      const load = fixed.reduce((total,row)=>total+planLoad(row),0);
+      if (load>0) upcomingCommitments.set(day,{load,hard:fixed.some(row=>row.minutes>=40 &&
+        (QUALITY.has(row.type) || row.ifactor>=0.82))});
+    }
     const weekMinutes = new Map();
     const dayMinutes = new Map();
     for (const [date, {actuals, planned, unlinked}] of dates) {
@@ -457,7 +467,10 @@
       if (day >= start) days[date] = {...signals, acute:round(history.acute), chronic:round(history.chronic)};
       let dayLevel = -1;
       let {load, hard} = estimateDay(actuals, ftp);
+      let minutes = actuals.reduce((total,row)=>total+(row.minutes || 0),0);
+      let adjusted = false;
       const hardLimit = cap(history.chronic * 2, 85, 125) * approach;
+      const tomorrow = upcomingCommitments.get(day+1);
       const ordered = planned.slice().sort((i, j) => priority(workouts[j]) - priority(workouts[i]) ||
         String(workouts[i].id).localeCompare(String(workouts[j].id)));
       for (const i of ordered) {
@@ -492,6 +505,11 @@
             level = "easy";
             reason = `Keep the ride easy with ${race.title} ${race.before === 1 ? "tomorrow" : "in two days"}.`;
           }
+          if (tomorrow && options.fatigueDetection !== false && LEVELS.indexOf(level)<2 &&
+              (tomorrow.hard || tomorrow.load>=hardLimit) && (QUALITY.has(base.type) || planLoad(base)>=hardLimit)) {
+            level = "easy";
+            reason = `Tomorrow has a fixed ride or commitment worth ${Math.round(tomorrow.load)} load points. Keep this workout easy to leave room for it.`;
+          }
           if (LEVELS.indexOf(level) > dayLevel) {
             days[date] = {...days[date], level, reason};
             dayLevel = LEVELS.indexOf(level);
@@ -524,10 +542,13 @@
           weekMinutes.set(week, weekMinutes.get(week) + delta);
           dayMinutes.set(day, dayMinutes.get(day) + delta);
         }
+        adjusted ||= !!result.adaptive && ["reduce","easy","rest"].includes(result.adaptive.level);
+        minutes += result.minutes || 0;
         const stress = planLoad(result);
         load += stress;
         hard ||= QUALITY.has(result.type) || result.type === "race" || (result.type === "strength" && result.minutes >= 45);
       }
+      if (day>=start) Object.assign(days[date],{load:round(load),minutes,adjusted});
       hard ||= load >= hardLimit || (history.lastHard === day - 1 && load >= 0.85 * hardLimit);
       history.acute += (load - history.acute) / 7;
       history.chronic += (load - history.chronic) / 42;
