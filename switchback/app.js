@@ -738,9 +738,9 @@
     const workouts = view==="workouts";
     const data = dataViews.has(view);
     const editing = canEdit();
-    const syncVisible=memberSession() && ((calendar && manualSource==="garmin") || (workouts && manualSource==="zwift"));
+    const syncVisible=memberSession() && (calendar || (workouts && manualSource==="zwift"));
     const demo=accounts?.isDemo();
-    for (const [id,action] of [["#refresh-garmin","garmin"],["#push-zwift","zwift"]]) {
+    for (const [id,action] of [["#refresh-garmin","garmin"],["#calendar-push-zwift","zwift"],["#push-zwift","zwift"]]) {
       const button=$(id);
       button.hidden=!memberSession() || demo;
       button.disabled=waiting || Boolean(manualAction);
@@ -754,7 +754,7 @@
     $("#working-ftp").hidden=!editing;
     $("#working-ftp-value").textContent=state.settings.ftp>0 ? number(state.settings.ftp)+" W" : "Set your FTP to see workout targets in watts.";
     $("#calendar-actions").hidden=!calendar || waiting;
-    $("#planned-ride-open").hidden=!editing;
+    $("#calendar-add-actions").hidden=!calendar || !editing;
     $("#calendar-instructions").textContent=canEdit()
       ? "Select a ride for details. Drag it or use its date picker to move it."
       : "Select a ride to see its details.";
@@ -966,7 +966,7 @@
       const edit=canMove(w);
       const actions='<div class="prescription-actions">'+
         (edit?'<button type="button" class="button" id="planned-edit">Edit ride</button>':'')+deleteRideAction(w)+'</div>';
-      modal(modalHead("Planned ride",w.title)+'<div class="dialog-body"><p>'+escape(weekday(w.date))+' · '+escape(timeLabel(w.plannedRide.startTime))+' ET</p>'+
+      modal(modalHead("Calendar-only ride",w.title)+'<div class="dialog-body"><p>'+escape(weekday(w.date))+' · '+escape(timeLabel(w.plannedRide.startTime))+' ET</p>'+
         metricRows([["Planned duration",duration(w.minutes)],["Ride type",rideTypeLabel(w)],["Estimated intensity",number(w.ifactor,2)+" IF"],["Estimated stress",number(P.stress(w),1)+" TSS"]])+actions+(edit ? moveForm(w) : "")+'</div>');
       if (edit) $("#planned-edit").onclick=()=>plannedRideEditor(w);
       return;
@@ -1176,8 +1176,9 @@
       groups.get(preset.group).push('<option value="'+key+'">'+escape(preset.label)+'</option>');
     }
     const options=[...groups].map(([group,items])=>'<optgroup label="'+escape(group)+'">'+items.join("")+'</optgroup>').join("");
-    modal(modalHead("Training calendar", existing ? "Edit planned ride" : "Add planned ride")+
-      '<form id="planned-ride-form" class="dialog-body"><label class="field">Ride name<input name="rideTitle" maxlength="120" required></label>'+
+    modal(modalHead("Training calendar", existing ? "Edit planned ride" : "Plan a ride")+
+      '<form id="planned-ride-form" class="dialog-body"><p class="muted">This ride stays on your calendar. Its estimated load helps Switchback adjust the workouts around it.</p>'+
+      '<label class="field">Ride name<input name="rideTitle" maxlength="120" required></label>'+
       '<div class="field-grid"><label class="field">Date<input type="date" name="rideDate" min="'+today+'" required></label>'+
       '<label class="field">Start time (Eastern)<input type="time" name="startTime" required></label>'+
       '<label class="field">Duration (minutes)<input type="number" name="minutes" min="1" max="1440" step="1" required></label>'+
@@ -1265,7 +1266,7 @@
     const adjustments=forecastReview(result,workouts);
     const matched=matches.get(ride.id);
     const detail=rideTypeLabel(ride)+" · "+timeLabel(ride.plannedRide.startTime)+" ET · "+duration(ride.minutes)+" · "+number(ride.tss,1)+" estimated TSS";
-    modal(modalHead("Save ride", ride.title)+'<div class="dialog-body"><p>'+escape(weekday(date))+
+    modal(modalHead("Calendar-only ride", ride.title)+'<div class="dialog-body"><p>'+escape(weekday(date))+
       '</p><p>'+escape(detail)+'</p>'+(replaceId ? '<p>Replaces '+escape(prescription(previous.get(replaceId)))+'.</p>' : '')+
       (repeat>1?'<p>Adds '+rides.length+' weekly rides. '+removed.size+' scheduled workouts replaced.'+
         (skipped?' '+skipped+' dates skipped due to a conflict or time off.':'')+' Open any occurrence to edit it.</p>':'')+
@@ -1490,6 +1491,15 @@
       return;
     }
     if (b.dataset.deleteRide) {previewDeleteRide(b.dataset.deleteRide);return;}
+    if (b.id==="calendar-workout-open" && canEdit()) {
+      window.RideWorkoutStudio.open(state,api,{mode:"calendar",date:selected<today ? today : selected,
+        onScheduled(date) {
+          selected=date;
+          render();
+          grid.querySelector('[data-select="'+date+'"]')?.focus({preventScroll:true});
+        }});
+      return;
+    }
     if (b.id==="planned-ride-open" && canEdit()) {plannedRideEditor(null);return;}
     if (b.dataset.removePlan && canEdit()) {reviewPlanRemoval(b.dataset.removePlan);return;}
     if (b.dataset.planMode && canEdit()) {window.RidePlanBuilder.open(state,api,{mode:b.dataset.planMode,planId:b.dataset.planId,step:b.dataset.planStep});return;}

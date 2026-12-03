@@ -137,7 +137,7 @@
       <div class="page-actions" id="calendar-actions" hidden>
         <button type="button" class="button" id="calendar-forecast">Four-week forecast</button>
         <button type="button" id="refresh-garmin" data-manual="garmin" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh from Garmin</button>
-        <button type="button" id="planned-ride-open" class="button primary" hidden><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Add planned ride</button>
+        <button type="button" id="calendar-push-zwift" data-manual="zwift" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Push workouts to Zwift</button>
       </div>
     </div>
     <p id="manual-status" class="manual-status" aria-live="polite" hidden></p>
@@ -150,6 +150,16 @@
       </div>
     </div>
 
+    <div id="calendar-add-actions" class="calendar-add-actions" role="group" aria-label="Add to your training calendar" hidden>
+      <button type="button" id="calendar-workout-open" class="calendar-add-action" aria-labelledby="calendar-workout-label" aria-describedby="calendar-workout-hint" aria-haspopup="dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>
+        <span><strong id="calendar-workout-label">Add workout</strong><span id="calendar-workout-hint">Choose a structured session. Indoor workouts can sync to Zwift through Intervals.icu.</span></span>
+      </button>
+      <button type="button" id="planned-ride-open" class="calendar-add-action" aria-labelledby="calendar-ride-label" aria-describedby="calendar-ride-hint" aria-haspopup="dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>
+        <span><strong id="calendar-ride-label">Plan a ride</strong><span id="calendar-ride-hint">Calendar only. Set a time and expected effort for a group ride or free ride.</span></span>
+      </button>
+    </div>
     <div id="calendar-view" class="calendar-layout">
       <section class="calendar-card" aria-labelledby="calendar-title">
         <header class="calendar-toolbar">
@@ -326,7 +336,7 @@
         <ol>
           <li>Copy your API key from the Intervals.icu developer settings. Save it under <strong>Account → Intervals.icu</strong> in Switchback.</li>
           <li>In Intervals.icu, connect your Zwift account and enable <strong>Upload planned workouts</strong> for <strong>Virtual Ride</strong>.</li>
-          <li>Schedule a structured session in Switchback. Select <strong>Push workouts to Zwift</strong> in Workouts to send upcoming sessions now. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>.</li>
+          <li>Choose <strong>Calendar → Add workout</strong> and schedule an indoor session. Switchback checks workouts scheduled from today through seven days ahead. To send eligible workouts now, select <strong>Push workouts to Zwift</strong> on the Calendar or Workouts page. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>.</li>
         </ol>
         <p><a href="https://intervals.icu/settings">Open Intervals.icu settings</a></p>
         <h3>If a ride or workout hasn’t appeared</h3>
@@ -352,7 +362,8 @@
           </details>
           <details class="help-topic">
             <summary>I have a group ride or need to move a workout</summary>
-            <p>Use <strong>Add planned ride</strong> for timed sessions such as endurance rides, VO₂ max intervals, or group rides. Pick a ride type and adjust the estimated intensity for the whole ride. To move one ride from a busy day, drag its card or open it and choose a new date. A recording with a close start time and duration can replace its estimate when there’s one clear match. If you stack two rides on Wednesday, preview whether Thursday’s intervals should change. Pin a workout if you want to keep its current duration and effort.</p>
+            <p>Use <strong>Plan a ride</strong> for a club ride, a Zwift meetup, or a solo spin. Enter its start time, duration, and expected effort so your plan can account for the load. A recording with a close start time and duration can replace the estimate when there’s one clear match. Use <strong>Add workout</strong> when you want power targets to follow in Zwift.</p>
+            <p>To move a ride, drag its card or open it and choose a new date. If you stack two rides on Wednesday, preview whether Thursday’s intervals should change. Pin a workout to keep its current duration and effort.</p>
           </details>
         </div>
       </section>

@@ -138,11 +138,28 @@
     return {kind,seconds:kind==="steady"?600:180,power:kind==="steady"?70:50};
   }
   const fromWorkout=workout=>zwift.templateFromWorkout(workout);
+  function calendarWorkoutOptions(custom) {
+    function group(label,templates) {
+      if (!templates.length) return "";
+      const rows=templates.map(t=>{
+        const seconds=library.blocks(t).reduce((total,block)=>total+block.seconds,0);
+        const duration=seconds%60 ? clock(seconds) : seconds/60+" min";
+        return '<option value="'+escape(t.id)+'">'+escape(t.name)+' · '+duration+'</option>';
+      });
+      return '<optgroup label="'+escape(label)+'">'+rows.join("")+'</optgroup>';
+    }
+    return group("My workouts",custom)+Object.entries(library.focuses).map(([key,label])=>
+      group(label,library.catalog.filter(t=>t.focus===key))).join("");
+  }
   function open(state,api,options={}) {
+    const fromCalendar=options.mode==="calendar";
+    if (fromCalendar && !api.canEdit()) return;
     const member=()=>library.library(state.settings.workoutLibrary);
     const scheduled=options.workoutId && state.workouts.find(w=>w.id===options.workoutId);
     if (options.workoutId && !scheduled) {api.notify("This workout is no longer on the calendar.");return;}
     const initialLibrary=member(), all=[...library.catalog,...initialLibrary.templates];
+    const picker=fromCalendar ? '<label class="field">Workout<select id="calendar-workout-template"><option value="">Choose a workout</option>'+
+      calendarWorkoutOptions(initialLibrary.templates)+'</select></label>' : "";
     const stored=options.templateId && all.find(t=>t.id===options.templateId);
     if (options.templateId && !stored && !options.recipe) {api.notify("This workout is no longer in the library.");return;}
     let target=scheduled, personal=stored && initialLibrary.templates.find(t=>t.id===stored.id);
@@ -159,7 +176,7 @@
         draft={...seed(original.type,original.minutes),id:library.newId(),
           name:String(original.title).slice(0,80),description:String(original.notes||"").slice(0,1000)};
       }
-    } else draft=options.recipe || stored || seed(options.focus,options.minutes);
+    } else if (!fromCalendar) draft=options.recipe || stored || seed(options.focus,options.minutes);
     draft=structuredClone(draft);
     if (options.mode==="duplicate") {draft=library.copyTemplate(draft);personal=null;target=null;}
     if (options.mode==="create") {draft={...draft,id:library.newId(),name:"New workout"};personal=null;}
@@ -356,6 +373,26 @@
     function schedule() {
       if (!api.canEdit()) return;
       if (!stillCurrent()) {api.notify("This workout changed. Reopen it to use the current version.");return;}
+      function bindPicker(root) {
+        const select=root.querySelector("#calendar-workout-template");
+        if (!select) return;
+        select.value=durationSource?.id || "";
+        select.addEventListener("change",event=>{
+          const chosen=all.find(t=>t.id===event.target.value);
+          personal=initialLibrary.templates.find(t=>t.id===chosen?.id);
+          sourceDigest=JSON.stringify(personal || null);
+          durationSource=draft=chosen && structuredClone(chosen);
+          schedule();
+          document.querySelector("#calendar-workout-template")?.focus();
+        });
+      }
+      if (fromCalendar && !draft) {
+        const root=panel("Training calendar","Add workout",'<p class="studio-description">'+escape(dateLabel(selectedDate()?date:api.today))+'</p>'+
+          picker+'<div class="dialog-actions">'+button("back","Cancel")+'</div>');
+        bindPicker(root);click(root,"back",api.close);
+        root.querySelector("select").focus();
+        return;
+      }
       const rows=state.workouts.filter(w=>w.date===date);
       const recorded=recordings(state);
       const candidates=rows.filter(w=>canEditScheduled(state,w,api.today,recorded));
@@ -365,7 +402,8 @@
       const availability=adaptive.dayAvailability(adaptive.planForDate(adaptive.seasonPlans(state.settings),date),date);
       const notes=[availability?.timeOff?"Your plan has time off on this date.":availability?.minutes===0?"Your plan has a rest day on this date.":"",
         (recorded.get(date)||[]).length?"This day includes a recorded ride. Adding a workout keeps it as a separate session.":""].filter(Boolean);
-      const root=panel("Schedule workout",draft.name,'<p class="studio-description">'+escape(library.focuses[draft.focus])+'</p>'+
+      const root=panel(fromCalendar?"Training calendar":"Schedule workout",fromCalendar?"Add workout":draft.name,picker+
+        '<p class="studio-description">'+escape(fromCalendar?draft.description:library.focuses[draft.focus])+'</p>'+
         durationControl(draft)+
         '<div class="field-grid"><label class="field">Workout date<input name="date" type="date" min="'+api.today+'" value="'+escape(date)+'"'+(target?' disabled':'')+'></label>'+
         '<label class="field">Calendar action<select name="replace"'+(target?' disabled':'')+'>'+opts(options,replaceId)+'</select></label></div>'+
@@ -373,12 +411,13 @@
           rows.map(w=>'<li>'+escape(w.title)+' · '+escape(api.duration(w.minutes))+'</li>').join("")+'</ul></details>':'')+
         notes.map(n=>'<p class="studio-note">'+escape(n)+'</p>').join("")+'<label class="studio-check"><input type="checkbox" name="keep"'+(keep?' checked':'')+'>Keep workout as written</label>'+
         '<p class="studio-hint">Pinning keeps these steps and targets through future adaptive updates.</p>'+
-        '<div class="dialog-actions">'+button("back","Back")+button("review","Preview changes",true)+'</div>');
+        '<div class="dialog-actions">'+button("back",fromCalendar?"Cancel":"Back")+button("review","Preview changes",true)+'</div>');
+      bindPicker(root);
       root.querySelector('[name="date"]').addEventListener("change",e=>{date=e.target.value;replaceId="";schedule();});
       root.querySelector('[name="replace"]').addEventListener("change",e=>{replaceId=e.target.value;});
       root.querySelector('[name="keep"]').addEventListener("change",e=>{keep=e.target.checked;});
       bindDuration(root,setDuration,["review"]);
-      click(root,"back",()=>scheduleBack());click(root,"review",()=>review(false));
+      click(root,"back",fromCalendar?api.close:()=>scheduleBack());click(root,"review",()=>review(false));
     }
     function review(remove) {
       if (!api.canEdit()) return;
@@ -399,8 +438,13 @@
             try {visual=summary(fromWorkout(chosen),state.settings.ftp);}
             catch {visual='<p>'+escape(api.duration(chosen.minutes))+' · '+Math.round(planner.stress(chosen))+' estimated TSS</p>';}
           }
+          let delivery;
+          if (chosen.type==="rest") delivery="A rest day has no workout steps to send to Zwift.";
+          else if (!zwift.scheduledForZwift(chosen)) delivery="This session keeps its calendar ride format. Use Download .zwo to take its steps into Zwift yourself.";
+          else delivery="With Intervals.icu connected and Zwift uploads enabled, indoor workouts sync when they are seven days away or closer.";
           body='<p class="studio-description">'+escape(dateLabel(date))+' · '+(result.previous?'Replaces '+escape(result.previous.title):'Additional calendar session')+'</p>'+
-            '<h3>'+escape(chosen.title)+'</h3>'+visual+(result.reason?'<p class="studio-note">'+escape(result.reason)+'</p>':'');
+            '<h3>'+escape(chosen.title)+'</h3>'+visual+(result.reason?'<p class="studio-note">'+escape(result.reason)+'</p>':'')+
+            '<p class="studio-hint">'+delivery+'</p>';
         }
         const changes=result.changes.length ? '<details class="studio-scheduled" open><summary>'+result.changes.length+' other calendar '+(result.changes.length===1?'change':'changes')+'</summary><ul>'+
           result.changes.map(c=>'<li><strong>'+escape(dateLabel(c.date))+'</strong> · '+(c.reasonOnly ? escape(c.toTitle)+' · '+escape(c.reason) :
@@ -437,10 +481,13 @@
           reviewed.expectedWellness!==state.wellness || reviewed.settings!==JSON.stringify(state.settings)) throw Error("The calendar changed. Go back and preview again.");
         const {workouts,expectedWorkouts,expectedActivities,expectedWellness}=reviewed;
         if(!api.applyPlan({workouts,expectedWorkouts,expectedActivities,expectedWellness}))throw Error("The calendar could not be saved. Review the workout again.");
-        api.close();api.notify((remove?"Removed "+reviewed.previous.title:"Scheduled "+reviewed.selected.title)+" · "+dateLabel(date));
+        api.close();
+        if (fromCalendar) options.onScheduled?.(date);
+        api.notify((remove?"Removed "+reviewed.previous.title:"Scheduled "+reviewed.selected.title)+" · "+dateLabel(date));
       });
     }
-    if (["edit","create","duplicate"].includes(options.mode) && api.canEdit()) editor();
+    if (fromCalendar) schedule();
+    else if (["edit","create","duplicate"].includes(options.mode) && api.canEdit()) editor();
     else details();
   }
   return {open,chart,zoneDurations,canEditScheduled,schedulePreview,parseClock};

@@ -433,6 +433,29 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
 
 
 .page-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.calendar-add-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: .65rem;
+  margin-bottom: 1rem;
+}
+.calendar-add-action {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.calendar-add-action:hover { border-color: var(--pine); background: var(--soft); }
+.calendar-add-action .icon { flex: none; color: var(--pine); margin-top: .15rem; }
+.calendar-add-action strong, .calendar-add-action span span { display: block; }
+.calendar-add-action span span { margin-top: .2rem; font-size: .9rem; line-height: 1.4; color: var(--muted); }
 .workspace-card {
   padding: clamp(1rem, 2.5vw, 1.6rem);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
