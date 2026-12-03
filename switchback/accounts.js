@@ -189,13 +189,13 @@
     }
     async function openRiderReset() {
       const {section,message,signal}=panel("Reset a rider’s password", `
-        <p>Give the rider a one-time code privately. It expires in 24 hours. Their current password works until they use the code.</p>
+        <p>Each code expires in 24 hours and replaces any earlier recovery code for that rider. Current passwords work until riders use their codes.</p>
         <form>
           <label class="field">Rider<select name="username" required><option value="">Select a rider</option></select></label>
           ${currentField}
           <div class="dialog-actions"><button type="submit" class="button primary" disabled>Generate reset code</button></div>
         </form>
-        <label class="field" data-reset-code hidden>One-time reset code<textarea readonly rows="2"></textarea></label>
+        <label class="field" data-reset-code hidden>Reset codes<textarea readonly rows="2" wrap="off"></textarea></label>
       `, "Owner account");
       const form=section.querySelector("form"), picker=form.elements.username;
       const output=section.querySelector("[data-reset-code]"), code=output.querySelector("textarea");
@@ -205,6 +205,7 @@
       try {
         const {riders}=await request("owner/rider-reset",{signal});
         if (signal.aborted) return;
+        if (riders.length) picker.add(new Option("All riders (except the owner and demo)","*"));
         for (const rider of riders) picker.add(new Option(rider,rider));
         form.querySelector("button").disabled=false;
       } catch (error) {
@@ -213,15 +214,19 @@
       }
       submitPassword(form,async body=>{
         clearCode();
+        const bulk=body.username==="*";
         picker.disabled=true;
         try {
-          const result=await request("owner/rider-reset",{method:"POST",body,signal});
+          const payload=bulk ? {all:true,currentPassword:body.currentPassword} : body;
+          const result=await request("owner/rider-reset",{method:"POST",body:payload,signal});
           if (signal.aborted) return;
           output.hidden=false;
-          code.value=result.code;
+          code.rows=bulk ? Math.min(10,result.codes.length+1) : 2;
+          code.value=bulk ? ["Username\tReset code",...result.codes.map(r=>r.username+"\t"+r.code)].join("\n") : result.code;
           code.focus();
           code.select();
-          message("Give "+result.username+" this code and ask them to choose Forgot password? on the sign-in screen.");
+          message(bulk ? result.codes.length+" codes generated. Give each rider only their own code and ask them to choose Forgot password? at sign-in." :
+            "Give "+result.username+" this code and ask them to choose Forgot password? on the sign-in screen.");
         } finally { picker.disabled=false; }
       },message,signal);
     }
