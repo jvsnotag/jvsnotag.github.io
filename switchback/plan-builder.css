@@ -118,7 +118,15 @@
 .builder-review-events li > span:last-child { color: var(--muted); }
 
 /* The target, calendar and recording share a common zero baseline and scale. */
-#plan-annual,.builder-form [data-target-preview] { min-width:0; }
+#plan-annual,.builder-form [data-target-preview] {
+  min-width:0;
+  --annual-target-color:#7450a6;
+  --annual-recorded-color:#a66c11;
+}
+:root[data-color-mode="dark"] :is(#plan-annual,.builder-form [data-target-preview]) {
+  --annual-target-color:#bf9ef2;
+  --annual-recorded-color:#ff9c82;
+}
 .annual-head,.annual-controls,.annual-legend,.annual-footer { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem 1rem; }
 .annual-head { justify-content:space-between; }
 .annual-head h3 { margin:0; }
@@ -127,9 +135,11 @@
 .annual-legend { margin:1rem 0 .4rem; }
 .annual-legend span { display:inline-flex; align-items:center; gap:.35rem; font-size:.85rem; }
 .annual-legend i { width:.85rem; height:.6rem; border-radius:2px; }
-.annual-target { background:var(--surface); border:1.5px solid var(--muted); }
+.annual-target {
+  background:var(--annual-target-color) repeating-linear-gradient(135deg,transparent 0 3px,rgb(0 0 0 / 24%) 3px 5px);
+}
 .annual-scheduled { background:var(--pine); }
-.annual-actual { background:var(--ochre,#ba811e); }
+.annual-actual { background:var(--annual-recorded-color); }
 .annual-axis { color:var(--muted); font-size:.78rem; font-variant-numeric:tabular-nums; }
 .annual-scroll { position:relative; overflow-x:auto; overscroll-behavior-x:contain; padding:.12rem; }
 .annual-chart { display:grid; grid-template-columns:repeat(var(--periods),minmax(3.6rem,1fr)); align-items:start; }
@@ -138,7 +148,13 @@ button.annual-column:is([aria-pressed="true"],:focus-visible) { border-color:var
 button.annual-column:hover { background:var(--soft); }
 .annual-bars { display:flex; align-items:flex-end; justify-content:center; gap:2px; background:repeating-linear-gradient(to top,transparent,transparent calc(25% - 1px),var(--line) 25%); border-bottom:1px solid var(--outline,var(--line)); }
 .annual-bars i { box-sizing:border-box; width:min(23%,1rem); border-radius:2px 2px 0 0; }
-.annual-bars i[style="height:0.00%"] { border:0; }
+@media (forced-colors:active) {
+  .annual-legend i,.annual-bars i { forced-color-adjust:none; }
+  .annual-target { background:CanvasText repeating-linear-gradient(135deg,transparent 0 3px,Canvas 3px 5px); border:1px solid CanvasText; }
+  .annual-scheduled { background:CanvasText; }
+  .annual-actual { background:Highlight; }
+  .annual-bars i[style="height:0.00%"] { border:0; }
+}
 .annual-phase-band { display:block; background:#549176; }
 [data-phase="build"]>.annual-phase-band { background:#488ec1; }
 [data-phase="race"]>.annual-phase-band { background:#d7a13e; }
