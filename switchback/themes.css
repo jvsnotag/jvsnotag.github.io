@@ -274,3 +274,36 @@ input::placeholder, .sl-page input::placeholder, textarea::placeholder { color: 
 }
 .theme-options-inline legend { position: static; padding: .15rem 0 .5rem; }
 .theme-options-inline label { border: 1px solid var(--line); }
+
+@media (max-width: 600px) {
+  .workspace .page-header:has(#calendar-actions:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .75rem;
+  }
+  #calendar-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
+    gap: .375rem;
+  }
+  #calendar-actions .button {
+    min-width: 0;
+    min-height: 44px;
+    padding: .45rem .4rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  #calendar-actions .icon { display: none; }
+  .calendar-add-actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .5rem;
+  }
+  .calendar-add-action {
+    display: block;
+    min-width: 0;
+    padding: .65rem .75rem;
+    overflow-wrap: anywhere;
+  }
+  .calendar-add-action .icon { display: none; }
+  .calendar-add-action span span { font-size: .875rem; }
+}
