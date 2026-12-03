@@ -2,7 +2,10 @@
 #smart-load-signal { border-inline-start: 3px solid #ab7e20; padding-inline-start: .65rem; margin: .75rem 0; font-size: .9rem; line-height: 1.45; }
 #smart-training .button { margin: .25rem 0; }
 #smart-review { border-block: 1px solid var(--line); padding-block: .4rem; margin-block: .7rem; }
-#smart-review .button { margin-right: .35rem; }
+#smart-review .smart-replacement-actions, #smart-review .smart-alternative-actions { display: grid; gap: .5rem; }
+#smart-review .smart-alternative-actions { justify-items: center; margin-block: .75rem .4rem; }
+#smart-review .button { margin: 0; max-width: 100%; text-align: center; justify-content: center; overflow-wrap: anywhere; }
+#smart-review .smart-replacement-actions .button { width: 100%; }
 #smart-dialog { width: min(29rem, 93vw); max-height: 90vh; overflow: auto; }
 #smart-fields { padding: 0; margin: 0; border: 0; }
 .smart-zones { margin: .5rem 0; font-size: .9rem; }

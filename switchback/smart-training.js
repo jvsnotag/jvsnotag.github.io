@@ -98,7 +98,7 @@
     const signal = byId("smart-load-signal");
     signal.hidden = true;
     if (selected >= today && settings.fatigueDetection) {
-      const inputs = [today,state.workouts,state.activities,state.wellness,state.settings.adaptive,state.settings.ftp,state.settings.plan,state.settings.plans];
+      const inputs = [today,state.workouts,state.activities,state.wellness,state.settings.adaptive,state.settings.ftp,state.settings.plan,state.settings.plans,state.settings.rideReviews];
       if (!cachedForecast || !inputs.every((v,i) => v === cachedForecast.inputs[i])) {
         cachedForecast = {inputs,days:host().replan(state.workouts).days};
       }
@@ -128,22 +128,33 @@
     const prompt = document.createElement("p");
     prompt.textContent = candidates.length === 1 ?
       'Did “' + candidates[0].title + '” replace “' + pending.title + '”?' :
-      'Choose which recording replaced “' + pending.title + '”.';
+      'Did any of these recordings replace “' + pending.title + '”?';
     panel.append(prompt);
-    const actions = candidates.length === 1 ?
-      [["replace","It replaced the workout",[String(candidates[0].id)]]] :
-      candidates.map(a => ["replace",a.title,[String(a.id)]]);
-    if (selected === today && ids.length) actions.push(["keep","Still riding this workout",ids]);
-    for (const [choice, label, activityIds] of actions) {
+    const replacements = document.createElement("div");
+    replacements.className = "smart-replacement-actions";
+    const alternatives = document.createElement("div");
+    alternatives.className = "smart-alternative-actions";
+    function addButton(container,label,action,danger=false) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "button";
+      button.className = danger ? "button danger" : "button";
       button.textContent = label;
       button.onclick = () => {
-        if (visibleDay === selected && host().canEdit()) host().setFollowUp(pending.id, choice, activityIds);
+        if (visibleDay === selected && host().canEdit()) action();
       };
-      panel.append(button);
+      container.append(button);
     }
+    for (const activity of candidates) {
+      const label = candidates.length===1 ? "It replaced the workout" : activity.title;
+      addButton(replacements,label,()=>host().setFollowUp(pending.id,"replace",[String(activity.id)]));
+    }
+    if (selected === today && ids.length) {
+      addButton(alternatives,"Still riding this workout",()=>host().setFollowUp(pending.id,"keep",ids));
+    }
+    if (host().canDeleteRide(pending)) {
+      addButton(alternatives,"Delete planned ride",()=>host().previewDeleteRide(pending.id),true);
+    }
+    panel.append(replacements,alternatives);
   }
 
   window.RideSmartTraining = {render,renderSummary};

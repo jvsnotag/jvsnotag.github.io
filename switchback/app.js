@@ -1188,7 +1188,7 @@
     else window.RideConnect.open();
   }
   const api={goalEvent,reviewableRide,reportWellness:()=>D.merge({wellness:riderReports.wellness || []},{wellness:state.wellness}).wellness,save,canEdit,hosted,restoreSave:()=>save(true),render,notify,icon,escape,duration,get today(){return today;},close,modal,modalHead,replan,applyPlan,connect:openConnections,refreshUndo:()=>{undoMove=null;}};
-  window.RideTrainingHost={...api,get today(){return today;},getState:()=>state,applySettings,setFollowUp,canReviewReplacement,replacementRides};
+  window.RideTrainingHost={...api,get today(){return today;},getState:()=>state,applySettings,setFollowUp,canReviewReplacement,replacementRides,canDeleteRide,previewDeleteRide};
   function openWorkoutTools(workoutId, focus, offer) {
     close();
     const workspaceDate=view==="workouts" && $("#suggestion-date").value;
