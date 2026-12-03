@@ -25,7 +25,8 @@
   const sectionTabs = new Map([
     ["health-restingHR","health"], ["health-hrv","health"], ["health-sleepMinutes","health"],
     ["power-ftp","power"], ["power-vo2","power"], ["readiness-load","readiness"],
-    ["readiness-status","readiness"], ["activity-list","activities"]
+    ["readiness-status","readiness"], ["activity-list","activities"],
+    ["help-start","help"], ["help-connections","help"], ["help-planning","help"], ["help-about","help"]
   ]);
   const analysisViews = new Set(["activities","compare","totals","best-efforts"]);
   const dataViews = new Set(["home","power","health",...analysisViews]);
@@ -783,6 +784,7 @@
     $("#data-nav").hidden=waiting || !data;
     $("#secondary-view").hidden=waiting || (!data && view!=="readiness");
     $("#help-view").hidden=view!=="help";
+    if (view==="help") renderHelp();
     if (view==="account" && memberSession() && !accountPageController) {
       accountPageController=new AbortController();
       accounts.openMember($("#account-content"),accountPageController.signal);
@@ -808,6 +810,16 @@
       const target=document.getElementById(pendingSection);
       if (target) {target.focus();pendingSection="";}
     }
+  }
+  function renderHelp() {
+    const section = addressSection();
+    const active = sectionTabs.get(section)==="help" ? section : "help-start";
+    document.querySelectorAll(".help-nav [data-section]").forEach(link=>{
+      const selected = link.dataset.section===active;
+      if (selected) link.setAttribute("aria-current","page");
+      else link.removeAttribute("aria-current");
+      document.getElementById(link.dataset.section).hidden=!selected;
+    });
   }
   function reviewableRide(activity) {
     return canEdit() && activity.id && activity.date<=today && activity.minutes>=1 && window.RideAdaptive.isRecordedRide(activity);

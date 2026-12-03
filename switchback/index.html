@@ -285,45 +285,62 @@
     </nav>
     <section id="secondary-view" hidden></section>
     <div id="help-view" class="sl-page" hidden>
-      <section class="sl-box help-card" aria-labelledby="help-value">
-        <h2 id="help-value">Why use Switchback?</h2>
-        <p>Use Switchback if you want your training calendar to decide what to ride next. Give it an event, the days you can ride, and your weekly hours. It builds a schedule of specific workouts and can adjust them as your real week changes.</p>
+      <nav class="help-nav" aria-label="Help topics">
+        <a class="button" href="#help-start" data-nav="help" data-section="help-start" aria-current="page">Get started</a>
+        <a class="button" href="#help-connections" data-nav="help" data-section="help-connections">Connect accounts</a>
+        <a class="button" href="#help-planning" data-nav="help" data-section="help-planning">Plan and adapt</a>
+        <a class="button" href="#help-about" data-nav="help" data-section="help-about">About</a>
+      </nav>
+      <section id="help-start" class="sl-box help-card" aria-labelledby="help-start-title" tabindex="-1">
+        <h2 id="help-start-title">Get started</h2>
+        <p>Start with a plan for an event or fitness goal, or build one ride to try it out. You can start with an empty activity log and connect accounts later.</p>
+        <ol>
+          <li>Open <strong>Training Plans</strong>, choose a goal, and enter the days and hours you can ride. Preview the weeks and workouts, then apply the plan to Calendar.</li>
+          <li>For a single ride, open <strong>Workouts</strong>. Pick a session from the library, try <strong>Recommended</strong>, or build your own.</li>
+          <li>In <strong>Account → Working FTP</strong>, enter your functional threshold power if you know it. Switchback uses it to show targets in watts. You can set it later.</li>
+        </ol>
+        <p>Try <strong>test / test</strong> for a demo with sample rides and a 150 W FTP. Demo changes clear when you sign out.</p>
+        <h3>Where to find things</h3>
         <dl class="help-tabs">
-          <dt>Garmin Connect</dt>
-          <dd>See recorded rides and recovery metrics, and use Garmin’s own cycling plans if they fit your routine. Switchback can use your Garmin data to adjust a cycling plan that also includes group rides and changes you make to the calendar. <a href="https://support.garmin.com/en-ZA/?faq=9WEulyuZyf6aDpcxPH1PI9">Garmin cycling plans</a></dd>
-          <dt>Intervals.icu</dt>
-          <dd>Build or import workouts, set weekly training targets, and sync planned workouts to Zwift. If you already know what you want to ride, that’s enough. Switchback can fill your calendar with specific sessions and send updated versions through Intervals.icu. <a href="https://www.intervals.icu/features/plan/">Intervals.icu planning</a></dd>
-          <dt>Zwift</dt>
-          <dd>Ride indoors, join events, and follow Zwift’s own workouts and plans. Use Switchback to plan the whole week across indoor rides, outdoor rides, and group commitments, then ride its structured sessions in Zwift. <a href="https://support.zwift.com/training-plans-for-cycling-SkmwCFnTY">Zwift training plans</a></dd>
+          <dt>Calendar</dt><dd>Schedule, move, and review rides. Week shows individual sessions. Open <strong>Week details</strong> for totals, training load, and available power-zone time.</dd>
+          <dt>Training Readiness</dt><dd>Review recovery factors and use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
+          <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Preview its power targets, save it for later, schedule a ride, or export to Zwift.</dd>
+          <dt>Training Plans</dt><dd>Review your plan’s weekly targets, compare them with completed training, or select a week to see its rides on the calendar.</dd>
+          <dt>Training Data</dt><dd>Opens your activity list. Choose two or more rides to compare them, use Totals &amp; zones for a training block, or open Best efforts to see how your power or pace changed. Overview, Power Rankings, and Health are also available here.</dd>
+          <dt>Activity Log</dt><dd>Open a recorded activity to explore its power, heart rate, route, and intervals. You can also edit its title, sport, gear, tags, and notes in Switchback. Detailed charts use your linked Intervals.icu recordings. You can also open a TCX or GPX file for this tab. Closing the tab clears the file.</dd>
+          <dt>Power Rankings</dt><dd>Compare your best efforts across durations and see the rider type suggested by your power curve.</dd>
+          <dt>Account</dt><dd>Change your working FTP and adaptive ride preferences, manage connections, and update account security.</dd>
+          <dt>Settings</dt><dd>Choose the dashboard theme.</dd>
+          <dt>Health</dt><dd>Review weight, resting heart rate, overnight HRV, and sleep trends.</dd>
         </dl>
       </section>
-      <div class="help-grid">
-        <section class="sl-box help-card" aria-labelledby="help-start">
-          <h2 id="help-start">Get started</h2>
-          <ol>
-            <li>Open <strong>Training Plans</strong> to review your current plan or build one for an event or fitness goal. Open <strong>Workouts</strong> to create one ride.</li>
-            <li>Choose a training approach, lay out your riding week, and review the phases and sessions before applying the plan to Calendar.</li>
-            <li>If you know your FTP (functional threshold power), open <strong>Account → Working FTP</strong> to see power targets in watts. You can add it later.</li>
-          </ol>
-          <p>You can build a plan with an empty activity log and no connections. Try <strong>test / test</strong> for a demo with sample data and a 150 W FTP. Demo changes clear at sign-out.</p>
-        </section>
-        <section class="sl-box help-card" aria-labelledby="help-sync">
-          <h2 id="help-sync">Connect your accounts</h2>
-          <dl>
-            <dt>Garmin Connect brings your data in</dt>
-            <dd>In <strong>Account → Garmin Connect</strong>, save your Personal API key. Rides and health readings sync periodically. In Calendar, choose <strong>Refresh from Garmin</strong> to check now. <a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/">Get a Garmin Personal API key</a></dd>
-            <dt>Intervals.icu delivers workouts to Zwift</dt>
-            <dd>Save your Intervals.icu API key in <strong>Account → Intervals.icu</strong>. In Intervals.icu, connect Zwift and enable <strong>Upload planned workouts</strong> for Virtual Ride. In Workouts, choose <strong>Push workouts to Zwift</strong> to send upcoming sessions to Intervals.icu now. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>. <a href="https://intervals.icu/settings">Open Intervals.icu settings</a></dd>
-          </dl>
-          <p>Both connections are optional. You can also download a structured session as a <strong>.zwo</strong> file. Your synced data is saved in your private account. Manage your password and recovery code under <strong>Account → Password &amp; recovery</strong>.</p>
-        </section>
-      </div>
-      <section class="sl-box help-card" aria-labelledby="help-planning">
-        <h2 id="help-planning">Building and adapting a plan</h2>
-        <p>Open <strong>Training Plans</strong> to find your plan by name. A phased calendar schedule leading up to a race can appear here even if it predates the builder. Open any week to see its calendar or select an upcoming workout to review its prescription.</p>
-        <p>Choose <strong>Edit plan</strong> to change your goals, event dates and priorities, training approach, days, or time off. Review the revised weeks, then apply the changes. Your completed rides and pinned sessions stay on the calendar. To change a race on your plan, open its Calendar card and choose <strong>Edit plan events</strong>.</p>
-        <p>For an event plan, Switchback works backward from your goals to schedule endurance, intervals, long rides, and recovery. A fitness plan uses the dates and goal you choose. Your available time sets the starting point. With enough ride history, Switchback also uses your recent riding volume.</p>
-        <p>Switchback compares your recent and longer-term training load, checks how close your hard days are, and can factor in recovery readings when it has a personal baseline. With automatic swaps on, a later workout can get shorter, easier, or become a rest day. If you move a ride back, Switchback recalculates upcoming sessions from their original targets. A session returns to its original prescription when the reason clears. If another demanding ride still affects it, open the <strong>Adapted</strong> workout to see why.</p>
+      <section id="help-connections" class="sl-box help-card" aria-labelledby="help-connections-title" tabindex="-1" hidden>
+        <h2 id="help-connections-title">Connect accounts</h2>
+        <h3>Garmin Connect brings your data in</h3>
+        <ol>
+          <li>Get a Garmin Personal API key and save it under <strong>Account → Garmin Connect</strong>.</li>
+          <li>Open <strong>Calendar → Refresh from Garmin</strong> to check now. Scheduled sync also checks for new rides and available health readings.</li>
+        </ol>
+        <p><a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/">Get a Garmin Personal API key</a></p>
+        <h3>Intervals.icu delivers workouts to Zwift</h3>
+        <ol>
+          <li>Copy your API key from the Intervals.icu developer settings. Save it under <strong>Account → Intervals.icu</strong> in Switchback.</li>
+          <li>In Intervals.icu, connect your Zwift account and enable <strong>Upload planned workouts</strong> for <strong>Virtual Ride</strong>.</li>
+          <li>Schedule a structured session in Switchback. Select <strong>Push workouts to Zwift</strong> in Workouts to send upcoming sessions now. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>.</li>
+        </ol>
+        <p><a href="https://intervals.icu/settings">Open Intervals.icu settings</a></p>
+        <h3>If a ride or workout hasn’t appeared</h3>
+        <p>For a completed ride, check Garmin Connect first, then refresh Switchback. For an upcoming structured workout, check the Intervals.icu calendar first. If it’s there, check the Zwift connection and upload setting in Intervals.icu.</p>
+        <p>Both connections are optional. You can also download a structured workout as a <strong>.zwo</strong> file. Manage sign-in and recovery under <strong>Account → Password &amp; recovery</strong>.</p>
+      </section>
+      <section id="help-planning" class="sl-box help-card" aria-labelledby="help-planning-title" tabindex="-1" hidden>
+        <h2 id="help-planning-title">Plan and adapt</h2>
+        <h3>Build or edit a plan</h3>
+        <p>Open <strong>Training Plans</strong> to find your plan by name, review a week, or choose <strong>Edit plan</strong>. You can revise goals, event dates and priorities, riding days, and time off. Review the preview before saving. Completed rides and pinned sessions stay on your calendar. To change a race, open its calendar card and choose <strong>Edit plan events</strong>.</p>
+        <h3>What makes a workout change?</h3>
+        <p>Switchback uses both planned and recorded load. Training Stress Score (TSS) summarizes how long and how hard a session was. Switchback uses recorded training stress when available and estimates it when needed. It compares recent load with your longer-term training, checks the spacing of hard days, and can use sleep, resting heart rate, and heart rate variability (HRV) when it has enough readings to establish your baseline.</p>
+        <p>With fatigue detection and automatic swaps enabled in <strong>Account → Adaptive rides</strong>, an eligible workout can get shorter, easier, or become a rest day. Open an <strong>Adapted</strong> workout to see why. If the reason clears, Switchback can restore its original prescription. Pin a workout to keep its duration and effort, or choose <strong>Allow automatic changes</strong> to release it.</p>
+        <h3>Try these calendar scenarios</h3>
         <div class="help-grid">
           <details class="help-topic">
             <summary>How does Switchback learn from a ride?</summary>
@@ -339,20 +356,21 @@
           </details>
         </div>
       </section>
-      <section class="sl-box help-card" aria-labelledby="help-tabs">
-        <h2 id="help-tabs">Where to find things</h2>
+      <section id="help-about" class="sl-box help-card" aria-labelledby="help-about-title" tabindex="-1" hidden>
+        <h2 id="help-about-title">About</h2>
+        <h3>Why use Switchback?</h3>
+        <p>Switchback helps you decide <strong>what to ride next, given what you’ve done and what’s already on your calendar.</strong> It creates specific workouts from your goal and available time, then recalculates eligible sessions as your week changes. Indoor workouts, outdoor rides, and group rides all feed into the same plan.</p>
+        <p>Say you add a hard Wednesday group ride. Switchback can account for its estimated load before you ride. If the recording syncs and matches, the actual load replaces the estimate. If that puts too much strain close to Thursday’s intervals, Switchback can shorten them or make them easier. You can see the reason and preview changes when moving rides.</p>
+        <h3>How the tools fit together</h3>
         <dl class="help-tabs">
-          <dt>Calendar</dt><dd>Schedule, move, and review rides. Week shows individual sessions. Open <strong>Week details</strong> for totals, training load, and available power-zone time.</dd>
-          <dt>Training Readiness</dt><dd>Review recovery factors and use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
-          <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Preview its power targets, save it for later, schedule a ride, or export to Zwift.</dd>
-          <dt>Training Plans</dt><dd>Review your plan’s weekly targets, compare them with completed training, or select a week to see its rides on the calendar.</dd>
-          <dt>Training Data</dt><dd>Opens your activity list. Choose two or more rides to compare them, use Totals &amp; zones for a training block, or open Best efforts to see how your power or pace changed. Overview, Power Rankings, and Health are also available here.</dd>
-          <dt>Activity Log</dt><dd>Open a recorded activity to explore its power, heart rate, route, and intervals. You can also edit its title, sport, gear, tags, and notes in Switchback. Detailed charts use your linked Intervals.icu recordings. You can also open a TCX or GPX file for this tab. Closing the tab clears the file.</dd>
-          <dt>Power Rankings</dt><dd>Compare your best efforts across durations and see the rider type suggested by your power curve.</dd>
-          <dt>Account</dt><dd>Change your working FTP and adaptive ride preferences, manage connections, and update account security.</dd>
-          <dt>Settings</dt><dd>Choose the dashboard theme.</dd>
-          <dt>Health</dt><dd>Review weight, resting heart rate, overnight HRV, and sleep trends.</dd>
+          <dt>Garmin Connect</dt>
+          <dd>Tracks rides and recovery, and <strong>Garmin Cycling Coach also adapts workouts</strong> using performance and health metrics on compatible devices. Switchback is useful if you want to move workouts yourself, see the effects across your calendar, and send revised structured sessions to Zwift through Intervals.icu. <a href="https://support.garmin.com/en-US/?faq=9WEulyuZyf6aDpcxPH1PI9">Garmin cycling plans</a></dd>
+          <dt>Intervals.icu</dt>
+          <dd>Analyzes training load, builds seasonal phases and weekly targets, and lets you build or import workouts and send them to Zwift. An AI connector and third-party tools can also help create or edit workouts. Switchback adds automatic recalculation of specific upcoming workouts on its calendar as ride load or the schedule changes. <a href="https://www.intervals.icu/features/annual-training-plan/">Intervals.icu planning</a> · <a href="https://www.intervals.icu/connector/tools/">Intervals.icu connector</a></dd>
+          <dt>Zwift</dt>
+          <dd>Runs structured workouts, hosts group rides, and offers its own training plans. Switchback helps coordinate the rest of your week around the rides you do there. <a href="https://support.zwift.com/training-plans-for-cycling-SkmwCFnTY">Zwift training plans</a></dd>
         </dl>
+        <p>If you already know which workouts you want, you can schedule them directly in Intervals.icu. Switchback is most useful when you want the plan to respond as your week changes.</p>
       </section>
     </div>
   </main>
