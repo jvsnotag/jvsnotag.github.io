@@ -52,8 +52,11 @@
         throw new Error("Your session expired. Sign in again.");
       }
       if (manual && !res.ok) {
-        const failure=await res.json().catch(()=>({}));
-        throw new Error(typeof failure.error==="string"?failure.error:"Sync could not finish. Try again.");
+        const failure=await res.json().catch(()=>null);
+        const error=requestError(typeof failure?.error==="string" && failure.error.trim()
+          ? failure.error : "Sync could not finish. Try again.");
+        error.message=supportMessage(error);
+        throw error;
       }
       if (res.status === 401 || res.status === 403) throw requestError("Sign-in or access was denied.");
       if (res.status === 429) throw requestError("Too many attempts. Try again later.");
