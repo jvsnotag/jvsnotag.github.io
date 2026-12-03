@@ -165,7 +165,7 @@
     if (options.mode==="create") {draft={...draft,id:library.newId(),name:"New workout"};personal=null;}
     let date=target?.date || options.date || api.today, replaceId=target?.id || "", keep=false;
     let sourceDigest=JSON.stringify(target || personal || null);
-    let reviewed=null;
+    let durationSource=draft, scheduleBack=details;
     const selectedDate=()=>validDate(date) && date>=api.today;
     const stillCurrent=()=>{
       const current=target ? state.workouts.find(w=>w.id===target.id) : personal ? member().templates.find(t=>t.id===personal.id) : null;
@@ -178,7 +178,7 @@
       return document.querySelector("#dialog .workout-studio");
     }
     function error(root,err) {
-      const field=root.querySelector(".studio-error");
+      const field=root.querySelector(".studio-error[role=alert]");
       field.hidden=false;field.textContent=err.message || String(err);field.scrollIntoView({block:"nearest"});
     }
     function click(root,action,fn) {
@@ -196,8 +196,47 @@
     function workSteps(template) {
       return '<ol class="studio-step-list">'+template.steps.map(s=>'<li><b>'+escape(s.label || labels[s.kind])+'</b><span>'+escape(stepText(s,state.settings.ftp))+'</span></li>').join("")+'</ol>';
     }
+    function durationControl(template,resizeButton=false) {
+      let limits={min:1,max:360}, seconds=0;
+      try {
+        limits=library.durationLimits(resizeButton ? template : durationSource);
+        seconds=library.metrics(template).seconds;
+      } catch (failure) {if (!resizeButton) throw failure;}
+      const minutes=seconds/60;
+      const bounds=limits.min+" to "+limits.max;
+      return '<div class="studio-duration"><label class="field">Duration (minutes)<input type="number" inputmode="numeric" min="'+limits.min+'" max="'+limits.max+'" step="1" data-studio-duration '+
+        (seconds && Number.isInteger(minutes)?'value="'+minutes+'"':seconds?'placeholder="'+clock(seconds)+' currently"':'')+
+        '></label>'+(resizeButton?button("resize","Resize workout"):"")+
+        '<p class="studio-hint">Choose a whole minute from '+bounds+'.</p><p class="studio-error" data-duration-error role="status" hidden></p></div>';
+    }
+    function bindDuration(root,onResize,actions=[],manual=false) {
+      const input=root.querySelector("[data-studio-duration]");
+      if (!input) return;
+      const message=root.querySelector("[data-duration-error]");
+      const controls=actions.map(action=>root.querySelector('[data-studio="'+action+'"]')).filter(Boolean);
+      function resize() {
+        let detail="";
+        try {
+          if (!input.value || !input.validity.valid) throw Error("Enter a whole number from "+input.min+" to "+input.max+" minutes.");
+          onResize(input.valueAsNumber);
+        } catch (failure) {detail=failure.message;}
+        input.setAttribute("aria-invalid",String(Boolean(detail)));
+        message.textContent=detail;
+        message.hidden=!detail;
+        for (const control of controls) control.disabled=Boolean(detail);
+      }
+      if (manual) click(root,"resize",resize);
+      else input.addEventListener("input",resize);
+      input.addEventListener("keydown",event=>{
+        if (event.key==="Enter") {event.preventDefault();resize();}
+      });
+    }
+    function setDuration(minutes) {
+      draft=library.resizeDuration(durationSource,minutes);
+      return draft;
+    }
     function duplicate() {
-      draft=library.copyTemplate(draft); target=null;personal=null;replaceId="";sourceDigest="null";fallback=false;
+      draft=library.copyTemplate(draft);durationSource=draft;target=null;personal=null;replaceId="";sourceDigest="null";fallback=false;
       if (!selectedDate()) date=api.today;
       editor();
     }
@@ -212,12 +251,16 @@
         '<p>'+escape(api.duration(target.minutes))+' · '+escape(target.type)+'</p>'+
         (target.type==="rest" ? "" : '<p class="studio-note">This session has written instructions. Customize it to choose structured power targets.</p>');
       const root=panel(target?"Scheduled workout":personal?"My workouts":"Workout library",target?.title || draft.name,
-        '<p class="studio-description">'+escape(desc)+'</p>'+content+'<div class="dialog-actions">'+
+        '<p class="studio-description">'+escape(desc)+'</p>'+(!target?durationControl(draft):"")+'<div data-duration-preview>'+content+'</div><div class="dialog-actions">'+
         (shown && (!target || !target.done && target.type!=="rest" && !target.plannedRide && target.followUp?.choice!=="replace")?button("download","Download .zwo"):"")+
         (api.canEdit() ? (target && mutable ? button("remove","Remove from calendar") : "")+
           (mutable ? button("edit",personal||target?"Edit workout":"Customize"):"")+button("duplicate",fallback?"Create similar workout":"Duplicate")+
           (!target ? button("schedule","Add to calendar",true):"") : "")+'</div>');
-      click(root,"edit",editor);click(root,"duplicate",duplicate);click(root,"schedule",schedule);
+      bindDuration(root,minutes=>{
+        setDuration(minutes);
+        root.querySelector("[data-duration-preview]").innerHTML=summary(draft,state.settings.ftp)+workSteps(draft);
+      },["edit","duplicate","schedule","download"]);
+      click(root,"edit",()=>editor());click(root,"duplicate",duplicate);click(root,"schedule",()=>{scheduleBack=details;schedule();});
       click(root,"download",()=>download(draft,target));click(root,"remove",()=>review(true));
     }
     function stepFields(s,i) {
@@ -246,7 +289,7 @@
         '<form id="workout-studio-editor"><div class="field-grid"><label class="field">Workout name<input name="name" maxlength="80" required value="'+escape(draft.name)+'"></label>'+
         '<label class="field">Training focus<select name="focus">'+opts(library.focuses,draft.focus)+'</select></label></div>'+
         '<label class="field">Description<textarea name="description" rows="2" maxlength="1000">'+escape(draft.description)+'</textarea></label>'+
-        '<div data-studio-profile></div><h3>Workout steps</h3><div class="studio-steps">'+draft.steps.map(stepFields).join("")+'</div>'+
+        durationControl(draft,true)+'<div data-studio-profile></div><h3>Workout steps</h3><div class="studio-steps">'+draft.steps.map(stepFields).join("")+'</div>'+
         '<div class="studio-add"><label class="field">New step<select data-new-kind>'+opts(labels,"steady")+'</select></label>'+button("addStep","Add step")+'</div>'+
         '<div class="dialog-actions">'+(target?button("remove","Remove from calendar"):"")+button("download","Download .zwo")+
         button("save",target?"Save as new workout":"Save workout",!target)+button("schedule",target?"Review calendar edit":"Review schedule",!!target)+'</div></form>');
@@ -265,12 +308,12 @@
       }
       function profile() {
         const view=form.querySelector("[data-studio-profile]");
-        try {view.innerHTML=summary(library.validateTemplate(draft),state.settings.ftp);root.querySelector(".studio-error").hidden=true;}
+        try {view.innerHTML=summary(library.validateTemplate(draft),state.settings.ftp);root.querySelector(".studio-error[role=alert]").hidden=true;}
         catch {view.innerHTML='<p class="studio-note">Complete the workout name and step targets to see the power profile.</p>';}
       }
       function ready() {update();if (!form.reportValidity()) return false;draft=library.validateTemplate(draft);return true;}
       profile();
-      form.addEventListener("input",()=>{update();profile();});
+      form.addEventListener("input",event=>{if (!event.target.matches("[data-studio-duration]")) {update();profile();}});
       form.addEventListener("submit",e=>e.preventDefault());
       form.addEventListener("change",e=>{
         if (!e.target.matches("[data-kind]")) return;
@@ -289,8 +332,14 @@
       });
       click(root,"addStep",()=>{update();if(draft.steps.length>=80)throw Error("A workout can contain up to 80 steps.");
         draft.steps.push(defaultStep(form.querySelector("[data-new-kind]").value));editor('[data-step="'+(draft.steps.length-1)+'"] [data-kind]');});
+      bindDuration(root,minutes=>{
+        if (!ready()) return;
+        durationSource=draft;
+        setDuration(minutes);
+        editor("[data-studio-duration]");
+      },[],true);
       click(root,"remove",()=>{replaceId=target.id;review(true);});
-      click(root,"schedule",()=>{if(ready())schedule();});click(root,"download",()=>{if(ready())download(draft);});
+      click(root,"schedule",()=>{if(ready()){durationSource=draft;scheduleBack=editor;schedule();}});click(root,"download",()=>{if(ready())download(draft);});
       click(root,"save",()=>{
         if (!ready() || !api.canEdit()) return;
         if(!stillCurrent())throw Error("This workout changed. Reopen it before saving edits.");
@@ -316,7 +365,8 @@
       const availability=adaptive.dayAvailability(adaptive.planForDate(adaptive.seasonPlans(state.settings),date),date);
       const notes=[availability?.timeOff?"Your plan has time off on this date.":availability?.minutes===0?"Your plan has a rest day on this date.":"",
         (recorded.get(date)||[]).length?"This day includes a recorded ride. Adding a workout keeps it as a separate session.":""].filter(Boolean);
-      const root=panel("Schedule workout",draft.name,'<p class="studio-description">'+escape(api.duration(library.metrics(draft).minutes))+' · '+escape(library.focuses[draft.focus])+'</p>'+
+      const root=panel("Schedule workout",draft.name,'<p class="studio-description">'+escape(library.focuses[draft.focus])+'</p>'+
+        durationControl(draft)+
         '<div class="field-grid"><label class="field">Workout date<input name="date" type="date" min="'+api.today+'" value="'+escape(date)+'"'+(target?' disabled':'')+'></label>'+
         '<label class="field">Calendar action<select name="replace"'+(target?' disabled':'')+'>'+opts(options,replaceId)+'</select></label></div>'+
         (rows.length?'<details class="studio-scheduled"><summary>'+rows.length+' scheduled '+(rows.length===1?'entry':'entries')+'</summary><ul>'+
@@ -327,39 +377,67 @@
       root.querySelector('[name="date"]').addEventListener("change",e=>{date=e.target.value;replaceId="";schedule();});
       root.querySelector('[name="replace"]').addEventListener("change",e=>{replaceId=e.target.value;});
       root.querySelector('[name="keep"]').addEventListener("change",e=>{keep=e.target.checked;});
-      click(root,"back",()=>editor());click(root,"review",()=>review(false));
+      bindDuration(root,setDuration,["review"]);
+      click(root,"back",()=>scheduleBack());click(root,"review",()=>review(false));
     }
     function review(remove) {
       if (!api.canEdit()) return;
-      if(!stillCurrent()) throw Error("This workout changed. Reopen it before changing the calendar.");
-      const result=schedulePreview(state,draft,{date,replaceId,keep,remove},api.today);
-      reviewed={...result,expectedWorkouts:state.workouts,expectedActivities:state.activities,expectedWellness:state.wellness,
-        settings:JSON.stringify(state.settings),today:api.today};
-      const chosen=result.selected;
-      const action=remove?"Remove workout":result.previous?"Replace workout":"Add workout";
-      let body='';
-      if (remove) body='<p>Remove <strong>'+escape(result.previous.title)+'</strong> from '+escape(dateLabel(date))+'?</p>';
-      else {
-        let visual="";
-        if (chosen.type!=="rest") {
-          try {visual=summary(fromWorkout(chosen),state.settings.ftp);}
-          catch {visual='<p>'+escape(api.duration(chosen.minutes))+' · '+Math.round(planner.stress(chosen))+' estimated TSS</p>';}
-        }
-        body='<p class="studio-description">'+escape(dateLabel(date))+' · '+(result.previous?'Replaces '+escape(result.previous.title):'Additional calendar session')+'</p>'+
-          '<h3>'+escape(chosen.title)+'</h3>'+visual+(result.reason?'<p class="studio-note">'+escape(result.reason)+'</p>':'')+
-          (chosen.pinned?'<p class="studio-hint">Pinned to the chosen workout.</p>':'');
+      function projection() {
+        if (!stillCurrent()) throw Error("This workout changed. Reopen it before changing the calendar.");
+        return {...schedulePreview(state,draft,{date,replaceId,keep,remove},api.today),
+          expectedWorkouts:state.workouts,expectedActivities:state.activities,expectedWellness:state.wellness,
+          settings:JSON.stringify(state.settings),today:api.today};
       }
-      const changes=result.changes.length ? '<details class="studio-scheduled" open><summary>'+result.changes.length+' other calendar '+(result.changes.length===1?'change':'changes')+'</summary><ul>'+
-        result.changes.map(c=>'<li><strong>'+escape(dateLabel(c.date))+'</strong> · '+(c.reasonOnly ? escape(c.toTitle)+' · '+escape(c.reason) :
-          escape(c.fromTitle)+' ('+escape(api.duration(c.fromMinutes))+') → '+escape(c.toTitle)+' ('+escape(api.duration(c.toMinutes))+')')+'</li>').join("")+'</ul></details>' : '<p class="studio-hint">No other workout changes.</p>';
-      const root=panel("Calendar preview",action,body+changes+'<div class="dialog-actions">'+button("back","Back")+button("apply",action,true)+'</div>');
+      let reviewed=projection();
+      function previewMarkup(result) {
+        const chosen=result.selected;
+        let body='';
+        if (remove) body='<p>Remove <strong>'+escape(result.previous.title)+'</strong> from '+escape(dateLabel(date))+'?</p>';
+        else {
+          let visual="";
+          if (chosen.type!=="rest") {
+            try {visual=summary(fromWorkout(chosen),state.settings.ftp);}
+            catch {visual='<p>'+escape(api.duration(chosen.minutes))+' · '+Math.round(planner.stress(chosen))+' estimated TSS</p>';}
+          }
+          body='<p class="studio-description">'+escape(dateLabel(date))+' · '+(result.previous?'Replaces '+escape(result.previous.title):'Additional calendar session')+'</p>'+
+            '<h3>'+escape(chosen.title)+'</h3>'+visual+(result.reason?'<p class="studio-note">'+escape(result.reason)+'</p>':'');
+        }
+        const changes=result.changes.length ? '<details class="studio-scheduled" open><summary>'+result.changes.length+' other calendar '+(result.changes.length===1?'change':'changes')+'</summary><ul>'+
+          result.changes.map(c=>'<li><strong>'+escape(dateLabel(c.date))+'</strong> · '+(c.reasonOnly ? escape(c.toTitle)+' · '+escape(c.reason) :
+            escape(c.fromTitle)+' ('+escape(api.duration(c.fromMinutes))+') → '+escape(c.toTitle)+' ('+escape(api.duration(c.toMinutes))+')')+'</li>').join("")+'</ul></details>' : '<p class="studio-hint">No other workout changes.</p>';
+        return body+changes;
+      }
+      const action=remove?"Remove workout":reviewed.previous?"Replace workout":"Add workout";
+      const keepControl='<label class="studio-check"><input type="checkbox" data-preview-keep'+(keep?' checked':'')+'>Keep workout as written</label>'+
+        '<p class="studio-hint">Pin this workout to keep the chosen duration and targets when your plan adapts.</p>';
+      const root=panel("Calendar preview",action,(remove?"":durationControl(draft)+keepControl)+'<div data-duration-preview>'+previewMarkup(reviewed)+'</div>'+
+        '<div class="dialog-actions">'+button("back","Back")+(remove?"":button("download","Download .zwo"))+button("apply",action,true)+'</div>');
+      const downloadButton=root.querySelector('[data-studio="download"]');
+      if (downloadButton) downloadButton.hidden=reviewed.selected?.type==="rest";
+      function refreshPreview() {
+        reviewed=projection();
+        root.querySelector("[data-duration-preview]").innerHTML=previewMarkup(reviewed);
+        downloadButton.hidden=reviewed.selected?.type==="rest";
+      }
+      bindDuration(root,minutes=>{
+        setDuration(minutes);
+        refreshPreview();
+      },["apply","download"]);
+      const pin=root.querySelector("[data-preview-keep]");
+      pin?.addEventListener("change",()=>{
+        const previous=keep;
+        keep=pin.checked;
+        try {refreshPreview();}
+        catch (failure) {keep=pin.checked=previous;error(root,failure);}
+      });
+      click(root,"download",()=>download(draft,reviewed.selected));
       click(root,"back",()=>remove ? details() : schedule());click(root,"apply",()=>{
         if(!api.canEdit())return;
         if(reviewed.today!==api.today || reviewed.expectedWorkouts!==state.workouts || reviewed.expectedActivities!==state.activities ||
           reviewed.expectedWellness!==state.wellness || reviewed.settings!==JSON.stringify(state.settings)) throw Error("The calendar changed. Go back and preview again.");
         const {workouts,expectedWorkouts,expectedActivities,expectedWellness}=reviewed;
         if(!api.applyPlan({workouts,expectedWorkouts,expectedActivities,expectedWellness}))throw Error("The calendar could not be saved. Review the workout again.");
-        api.close();api.notify((remove?"Removed "+result.previous.title:"Scheduled "+chosen.title)+" · "+dateLabel(date));
+        api.close();api.notify((remove?"Removed "+reviewed.previous.title:"Scheduled "+reviewed.selected.title)+" · "+dateLabel(date));
       });
     }
     if (["edit","create","duplicate"].includes(options.mode) && api.canEdit()) editor();

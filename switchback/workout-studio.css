@@ -5,6 +5,16 @@
 .workout-studio :is(label, input, select, fieldset) { min-width: 0; }
 .workout-studio .dialog-actions { border-top: 1px solid var(--line); padding-top: .85rem; }
 .studio-description { color: var(--muted); white-space: pre-line; }
+.studio-duration {
+  display: flex; flex-wrap: wrap; align-items: end; gap: .4rem .75rem;
+  margin: .85rem 0; padding: .75rem .9rem;
+  background: var(--soft); border: 1px solid var(--line); border-radius: 8px;
+}
+.studio-duration .field { margin: 0; }
+.studio-duration input { width: 8rem; max-width: 100%; min-height: 42px; }
+.studio-duration .button { min-height: 42px; }
+.studio-duration :is(.studio-hint,.studio-error) { flex-basis: 100%; margin: 0; }
+.studio-duration input[aria-invalid="true"] { border-color: var(--error); }
 .studio-power { margin: 1rem 0 .55rem; }
 .studio-power figcaption, .studio-power > div { display: flex; align-items: baseline; justify-content: space-between; gap: .4rem; }
 .studio-power figcaption { font-size: .88rem; font-weight: 680; padding-bottom: .35rem; }

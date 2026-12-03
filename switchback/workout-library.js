@@ -10,6 +10,7 @@
   const zones=Object.freeze({recovery:"recovery",endurance:"endurance",tempo:"tempo",sweetSpot:"threshold",threshold:"threshold",
     overUnder:"threshold",vo2:"vo2",anaerobic:"vo2",sprint:"vo2",climbing:"threshold"});
   const kinds=["warmup","cooldown","ramp","steady","recovery","repeat"];
+  const maxSteps=80;
   const maxSeconds=6*60*60;
   const integer=(n,min,max)=>Number.isInteger(n) && n>=min && n<=max;
   const object=value=>value!==null && typeof value==="object" && !Array.isArray(value);
@@ -21,7 +22,7 @@
   const duration=steps=>steps.reduce((n,step)=>n+stepSeconds(step),0);
 
   function validateSteps(raw) {
-    if (!Array.isArray(raw) || !raw.length || raw.length>80) throw Error("Use between 1 and 80 workout steps.");
+    if (!Array.isArray(raw) || !raw.length || raw.length>maxSteps) throw Error("Use between 1 and 80 workout steps.");
     const steps=raw.map((step,i)=>{
       const prefix="Step "+(i+1);
       if (!object(step) || !kinds.includes(step.kind)) throw Error(prefix+" needs a valid step type.");
@@ -117,8 +118,8 @@
   }
 
   // Retiming keeps repeats intact and accounts for whole-second ERG blocks.
-  // Any fractional remainder is assigned to a single non-repeated segment.
-  function fitDuration(input,minutes) {
+  // Assign leftover seconds to a single segment or add a short recovery.
+  function fitDuration(input,minutes,allowShorterRepeatSet=false) {
     const t=validateTemplate(input), target=Math.round(minutes*60);
     if (!Number.isFinite(minutes) || !integer(target,1,maxSeconds)) throw Error("Choose a workout length between one second and six hours.");
     const original=duration(t.steps);
@@ -143,13 +144,75 @@
     if (remaining) {
       const single=fields.find(f=>f.weight===1);
       if (single) single.step[single.field]+=remaining;
-      else {
-        if (t.steps.length>=80) throw Error("This duration needs an extra recovery step. Choose another duration or simplify the workout.");
+      else if (t.steps.length===maxSteps && allowShorterRepeatSet) {
+        // A full, repeat-only recipe has no room for an extra recovery step.
+        // Keep one effort in the smallest set and use its remaining time to spin easy.
+        const set=t.steps.reduce((smallest,step)=>step.count < smallest.count ? step : smallest);
+        set.offSeconds=stepSeconds(set)+remaining-set.onSeconds;
+        set.count=1;
+      } else {
+        if (t.steps.length>=maxSteps) throw Error("This duration needs an extra recovery step. Choose another duration or simplify the workout.");
         const last=t.steps.at(-1);
         t.steps.push({kind:"recovery",seconds:remaining,power:last.offPower});
       }
     }
     return t;
+  }
+
+  function durationLimits(input) {
+    const steps=validateSteps(input?.steps);
+    // Preserve every authored step, with at least one effort and one recovery in each set.
+    const minimum=steps.reduce((seconds,step)=>seconds+(step.kind==="repeat" ? 2 : 1),0);
+    return {min:Math.ceil(minimum/60),max:maxSeconds/60};
+  }
+
+  function resizeDuration(input,minutes) {
+    const t=validateTemplate(input), {min,max}=durationLimits(t);
+    if (!integer(minutes,min,max)) throw Error(`Choose a whole number from ${min} to ${max} minutes.`);
+    const target=minutes*60, difference=target-duration(t.steps);
+    if (!difference) return t;
+
+    const isSteady=step=>step.kind==="steady" || step.kind==="recovery";
+    const isBookend=step=>step.kind==="warmup" || step.kind==="cooldown";
+    const body=t.steps.filter(isSteady);
+    const steadyRide=["recovery","endurance"].includes(t.focus) && body.length &&
+      t.steps.every(step=>isSteady(step) || isBookend(step));
+    const bodySeconds=duration(body)+difference;
+    if (steadyRide && bodySeconds>=body.length) {
+      const resized=fitDuration({...t,steps:body},bodySeconds/60).steps;
+      let i=0;
+      return {...t,steps:t.steps.map(step=>isSteady(step) ? resized[i++] : step)};
+    }
+
+    if (difference>0) {
+      // Longer interval sessions get easy riding, with the original efforts intact.
+      const filler=t.steps.findLast(step=>isSteady(step) && step.power<=70);
+      if (filler) {
+        filler.seconds+=difference;
+        return t;
+      }
+      if (t.steps.length<maxSteps) {
+        let slot=t.steps.length;
+        while (t.steps[slot-1]?.kind==="cooldown") slot--;
+        const power=t.focus==="recovery" ? 50 : t.focus==="endurance" ? 65 : 55;
+        t.steps.splice(slot,0,{kind:"steady",seconds:difference,power});
+        return t;
+      }
+    } else if (t.steps.length<maxSteps && t.steps.some(step=>step.kind==="repeat")) {
+      const shorter=shortenIntervals(t,minutes);
+      if (shorter) return shorter;
+    }
+
+    // In tight time windows, first make room for one-second steps. Then retime
+    // proportionally so all the original steps and their power targets still fit.
+    const repeats=t.steps.filter(step=>step.kind==="repeat");
+    const floor=t.steps.length+repeats.length;
+    const full=t.steps.length-repeats.length+2*repeats.reduce((count,step)=>count+step.count,0);
+    if (target<full) {
+      const scale=(target-floor)/(full-floor);
+      for (const step of repeats) step.count=1+Math.floor((step.count-1)*scale);
+    }
+    return fitDuration(t,minutes,true);
   }
 
   const warm=(seconds=600,from=45,to=75)=>({kind:"warmup",seconds,from,to});
@@ -373,6 +436,6 @@
     return blocks(structure).filter(step=>Math.min(step.from,step.to)>=min).reduce((sum,step)=>sum+step.seconds,0) || undefined;
   }
 
-  return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,reviewedInterval,shortenIntervals,focuses,zones,catalog,validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,
+  return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,reviewedInterval,shortenIntervals,focuses,zones,catalog,validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,resizeDuration,durationLimits,
     library,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite};
 });
