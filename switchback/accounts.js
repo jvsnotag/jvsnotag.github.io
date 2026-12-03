@@ -4,6 +4,9 @@
   const storageKey = "switchback.rider.session.v1";
   const demoAccounts = new Set(["test"]);
   const demoKey = "switchback.demo.board.v1";
+  function supportMessage(error) {
+    return error.message+(error.requestId ? " Support reference: "+error.requestId : "");
+  }
 
   function create({modal, modalHead, close, refreshBoard, demoToday, onSessionEnd = () => {}}) {
     const configured = root.SwitchbackAccountConfig?.api;
@@ -39,6 +42,10 @@
       } catch {
         throw new Error("The rider account service is unreachable. Try again.");
       }
+      const requestId=res.headers.get("X-Request-ID");
+      const requestError=message=>Object.assign(new Error(message),{
+        status:res.status,requestId:/^[a-f0-9-]{36}$/i.test(requestId || "") ? requestId : null
+      });
       if (res.status === 401 && authenticated) {
         clearSession();
         root.location.reload();
@@ -48,10 +55,10 @@
         const failure=await res.json().catch(()=>({}));
         throw new Error(typeof failure.error==="string"?failure.error:"Sync could not finish. Try again.");
       }
-      if (res.status === 401 || res.status === 403) throw new Error("Sign-in or access was denied.");
-      if (res.status === 429) throw new Error("Too many attempts. Try again later.");
-      if (!res.ok) throw Object.assign(new Error(res.status === 400 ? "Check your entries and try again." :
-        "The account service could not complete the request. Try again."),{status:res.status});
+      if (res.status === 401 || res.status === 403) throw requestError("Sign-in or access was denied.");
+      if (res.status === 429) throw requestError("Too many attempts. Try again later.");
+      if (!res.ok) throw requestError(res.status === 400 ? "Check your entries and try again." :
+        "The account service could not complete the request. Try again.");
       if (res.status === 204) return null;
       try { return await res.json(); }
       catch { throw new Error("The account service returned an unreadable response. Try again."); }
@@ -120,7 +127,7 @@
           root.location.reload();
         } catch (failure) {
           form.elements.password.value = "";
-          if (!signal.aborted) message(failure.message);
+          if (!signal.aborted) message(supportMessage(failure));
         } finally { button.disabled = false; }
       };
     }
@@ -138,7 +145,7 @@
           form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ""; });
           await action(body);
         } catch (err) {
-          if (!signal.aborted) message(err.message);
+          if (!signal.aborted) message(supportMessage(err));
         } finally { button.disabled = false; }
       };
     }
@@ -153,7 +160,10 @@
       section.querySelector("[data-back]").onclick = () => openLogin();
       submitPassword(section.querySelector("form"), async body => {
         try { await request("password/reset",{method:"POST",body,authenticated:false,signal}); }
-        catch (err) { throw new Error(err.message === "Sign-in or access was denied." ? "Check your username and recovery code." : err.message); }
+        catch (err) {
+          if (err.status === 403) err.message="Check your username and recovery code.";
+          throw err;
+        }
         if (!signal.aborted) openLogin("Password reset. Sign in with your new password.");
       },message,signal);
     }
@@ -230,6 +240,44 @@
         } finally { picker.disabled=false; }
       },message,signal);
     }
+    function openAuditLog() {
+      const {section,message,signal}=panel("Activity and sign-in log", `
+        <p>View the latest 100 events or look up a support reference from a rider’s error message. Times are shown in UTC.</p>
+        <form>
+          <label class="field">Support reference<input name="reference" maxlength="36" spellcheck="false" autocomplete="off"></label>
+          <div class="dialog-actions"><button type="submit" class="button primary">Search or refresh</button></div>
+        </form>
+        <div class="table-wrap">
+          <table><caption>Account audit events</caption><thead><tr><th scope="col">Time (UTC)</th><th scope="col">Event</th><th scope="col">Actor / rider</th><th scope="col">HTTP status</th><th scope="col">Support reference</th></tr></thead><tbody></tbody></table>
+        </div>
+      `,"Owner account");
+      const form=section.querySelector("form"), submit=form.querySelector("button"), list=section.querySelector("tbody");
+      const format=new Intl.DateTimeFormat(undefined,{dateStyle:"short",timeStyle:"medium",timeZone:"UTC"});
+      async function loadEvents() {
+        const reference=form.elements.reference.value.trim();
+        if (reference && !/^[a-f0-9-]{36}$/i.test(reference)) return message("Enter the full support reference.");
+        submit.disabled=true;
+        message("Loading events…");
+        list.replaceChildren();
+        try {
+          const {events}=await request("owner/audit"+(reference ? "?request="+encodeURIComponent(reference) : ""),{signal});
+          if (signal.aborted) return;
+          for (const event of events) {
+            const row=list.insertRow();
+            const people=[...new Set([event.actor,event.subject].filter(Boolean))].join(" / ");
+            const label=event.event.replace(":", " · ").replaceAll("_"," ");
+            for (const value of [format.format(new Date(event.occurred_at)),label,people || "—",event.status,event.request_id]) {
+              row.insertCell().textContent=value;
+            }
+          }
+          message(events.length ? events.length+" events shown." : "No events found.");
+        } catch (error) {
+          if (!signal.aborted) message(supportMessage(error));
+        } finally { submit.disabled=false; }
+      }
+      form.onsubmit=event=>{event.preventDefault();loadEvents();};
+      loadEvents();
+    }
     const providers = {garmin:"Garmin Connect",intervals:"Intervals.icu"};
     const providerHelp = {
       garmin:'<a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/" target="_blank" rel="noopener noreferrer">Create a Garmin Personal API key</a> to import activities and wellness automatically.',
@@ -255,7 +303,7 @@
           demo ? '<p>This sample calendar uses synthetic rides and no provider keys. Changes stay in this browser tab until you sign out.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
         '<div class="dialog-actions">'+(username && !demo ? '<button class="button" data-password-settings>Password &amp; recovery</button>' : '')+
-        (owner ? '<button class="button" data-rider-reset>Reset a rider’s password</button>' : '')+
+        (owner ? '<button class="button" data-rider-reset>Reset a rider’s password</button><button class="button" data-audit-log>Audit log</button>' : '')+
         '<button class="button" data-account-logout>Sign out</button></div>';
       const {section,message,signal} = target ? accountPage(target,content,pageSignal) :
         panel(username && !owner && !demo ? "Account connections" : "Rider account",content,username || "Switchback");
@@ -264,7 +312,10 @@
         await logout().catch(() => {});
       };
       if (username && !demo) section.querySelector("[data-password-settings]").onclick = () => openPasswordSettings(target ? close : undefined);
-      if (owner) section.querySelector("[data-rider-reset]").onclick=openRiderReset;
+      if (owner) {
+        section.querySelector("[data-rider-reset]").onclick=openRiderReset;
+        section.querySelector("[data-audit-log]").onclick=openAuditLog;
+      }
       if (owner || demo) return;
       if (!username) return message("Your session could not be loaded. Retry the dashboard, or sign out.");
       const form = section.querySelector("form");
