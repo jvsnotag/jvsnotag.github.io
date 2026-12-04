@@ -134,7 +134,7 @@ h1, h2, h3 { font-family: var(--head); }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 650px; }
 .weekday { display: flex; justify-content: flex-start; align-items: center; min-height: 34px; padding: 5px 10px; color: #617064; background: #f6f8f4; border-block: 1px solid var(--line); font-size: .73rem; font-weight: 690; text-transform: uppercase; letter-spacing: .065em; }
 .day { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; min-height: 105px; padding: 6px; border-right: 1px solid #dde4db; border-bottom: 1px solid #dde4db; background: white; transition: background-color .12s ease; }
-.day:has(+ .week-tss) { border-right: 0; }
+.month-grid .day:is(:has(+ .calendar-week-totals), :last-child) { border-right: 0; }
 .day.is-outside { background: #f8faf6; }
 .day.is-outside .day-number { color: #79857b; }
 .day.is-today { background: #f4f8ee; }
@@ -169,33 +169,21 @@ h1, h2, h3 { font-family: var(--head); }
 .profile svg, svg.profile { display: block; width: 100%; height: 100%; }
 .workout[data-type="rest"] { background: #f2f4f0; border-left-color: #c7d0c5; }
 .workout.is-done { box-shadow: inset 0 0 0 1px #ffffff90; }
-/* Each footer spans its calendar week. Keep the figures in reach when the
-   seven-day month grid scrolls sideways on a phone. */
-.week-tss { grid-column: 1 / -1; background: var(--soft); border-bottom: 1px solid var(--line); }
-.week-tss-inner {
-  position: sticky; left: 0; max-width: 100cqi; padding: .55rem .8rem;
-  display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem;
-  color: var(--ink); font-size: .84rem; font-variant-numeric: tabular-nums;
+.calendar-grid.month-grid { grid-template-columns: minmax(6.6rem, 13%) repeat(7, minmax(0, 1fr)); }
+.calendar-week-totals {
+  min-width: 0; padding: .45rem .55rem .55rem; background: var(--soft);
+  border-inline-end: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  color: var(--ink); font-variant-numeric: tabular-nums;
 }
 .tss-week-link, .tss-range { font-weight: 650; }
 .tss-week-link { padding: .3rem 0; background: transparent; border: 0; color: var(--pine); }
 .tss-week-link:hover { text-decoration: underline; }
 .tss-week-link .icon { width: .85rem; height: .85rem; }
-.tss-values { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-inline-start: auto; color: var(--muted); }
-.tss-values span { white-space: nowrap; }
-.tss-values strong { margin-inline-start: .18rem; color: var(--ink); font-size: 1rem; }
-.week-tss progress { width: 5rem; height: .4rem; border: 0; border-radius: 1rem; overflow: hidden; background: var(--line); color: var(--pine); accent-color: var(--pine); }
-.week-tss progress::-webkit-progress-bar { background: var(--line); }
-.week-tss progress::-webkit-progress-value { background: var(--pine); }
-.week-tss progress::-moz-progress-bar { background: var(--pine); }
-.week-tss small { color: var(--muted); }
-@container (max-width: 32rem) {
-  .week-tss-inner { display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem; }
-  .tss-week-link, .tss-range { justify-self: start; }
-  .tss-values { grid-row: 2; grid-column: 1 / -1; margin: 0; }
-  .week-tss progress { grid-column: 2; grid-row: 1; }
-  .week-tss small { grid-column: 1 / -1; }
-}
+.calendar-week-dates, .calendar-week-estimate { display: block; color: var(--muted); font-size: .72rem; }
+.calendar-week-totals dl { display: grid; gap: .4rem; margin: .5rem 0 0; }
+.calendar-week-totals dt { color: var(--muted); font-size: .73rem; line-height: 1.25; }
+.calendar-week-totals dd { margin: .08rem 0 0; font-size: .85rem; font-weight: 650; overflow-wrap: anywhere; }
+.calendar-week-estimate { margin-top: .5rem; }
 .calendar-grid.week-view { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .week-view .day {
   display: grid;

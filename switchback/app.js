@@ -432,22 +432,30 @@
       metric("Recorded sessions",String(records.length),rides.length+(rides.length===1?" ride":" rides"))+'</dl>'+
       (totals.estimated?'<small class="week-estimate">Includes estimated TSS</small>':'')+weekLoadChart(days)+details+'</section>';
   }
-  function weekTssFooter(start, end, totals) {
+  function weekTotalsColumn(start, end, totals) {
     const range = escape(short(start) + " – " + short(end));
-    const heading =
-      '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">'+range+' '+icon("chevron-right")+'</button>';
-    const progress = totals.goal > 0 ? '<progress aria-hidden="true" max="'+totals.goal+'" value="'+Math.min(totals.completed,totals.goal)+'"></progress>' : "";
-    const estimate = totals.estimated ? '<small>Includes estimated TSS</small>' : "";
-    return '<section class="week-tss" aria-label="Weekly training stress, '+range+'"><div class="week-tss-inner">'+heading+
-      '<div class="tss-values"><span>TSS so far <strong>'+number(totals.completed)+'</strong></span>'+
-      '<span>TSS goal <strong>'+(totals.hasPlan ? number(totals.goal) : "No plan")+'</strong></span></div>'+
-      progress+estimate+'</div></section>';
+    // ISO weeks belong to the calendar year of their Thursday.
+    const thursday = P.addDays(start,3);
+    const first = thursday.slice(0,4)+"-01-01";
+    const week = 1 + Math.floor((Date.parse(thursday)-Date.parse(first))/604800000);
+    const entry = (label,value) => '<div><dt>'+label+'</dt><dd>'+escape(value)+'</dd></div>';
+    const note = totals.estimated ? '<small class="calendar-week-estimate">Includes estimated TSS</small>' : "";
+    return '<section class="calendar-week-totals" aria-label="Weekly totals, '+range+'">'+
+      '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">Week '+week+' '+icon("chevron-right")+'</button>'+
+      '<span class="calendar-week-dates">'+range+'</span><dl>'+
+      entry("Recorded time",duration(totals.minutes))+
+      (totals.plannedMinutes>0?entry("Planned time",duration(totals.plannedMinutes)):"")+
+      entry("TSS so far",number(totals.completed))+
+      (totals.hasPlan?entry("TSS goal",number(totals.goal)):"")+
+      (totals.km===null?"":entry("Distance",number(totals.km*.621371,1)+" mi"))+
+      (totals.ascent===null?"":entry("Climbing",number(totals.ascent*3.28084)+" ft"))+
+      '</dl>'+note+'</section>';
   }
   function agendaWeek(start,end,totals,days,open) {
     const range=escape(short(start)+" – "+short(end));
     const load=number(totals.completed)+(totals.hasPlan?" of "+number(totals.goal):"")+" TSS";
     return '<details class="agenda-week" data-week-start="'+start+'"'+(open?' open':'')+'>'+
-      '<summary><strong>'+range+'</strong><span>'+escape(load)+'</span></summary>'+days+
+      '<summary><strong>'+range+'</strong><span>'+escape(duration(totals.minutes)+' · '+load)+'</span></summary>'+days+
       '<div class="agenda-week-end">'+(totals.estimated?'<small>Includes estimated TSS</small>':'')+
       '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">Week details '+icon("chevron-right")+'</button></div></details>';
   }
@@ -456,6 +464,7 @@
     const detailed=period==="week";
     const list=period==="list";
     const agenda=period==="month" && phoneWidth?.matches;
+    const monthGrid=!detailed && !agenda && !list;
     const grid=$("#calendar-grid");
     const priorWeeks=agenda ? new Map(Array.from(grid.querySelectorAll(".agenda-week"),week=>[week.dataset.weekStart,week.open])) : null;
     const start=weekRange()?monday(selected):monday(first);
@@ -467,11 +476,11 @@
     const wellness=detailed?byDate(api.reportWellness()):new Map();
     const daily=[];
     let weekRows="";
-    let html=(detailed || agenda || list)?"":days.map(d=>'<div class="weekday">'+d+'</div>').join("");
+    let html=monthGrid?["Week",...days].map(d=>'<div class="weekday">'+d+'</div>').join(""):"";
     let weekStart = start;
     let totals;
     for(let d=start;d<=end;d=P.addDays(d,1)){
-      if (d === weekStart) totals = {completed:0, goal:0, hasPlan:false, estimated:false};
+      if (d === weekStart) totals = {completed:0,goal:0,hasPlan:false,estimated:false,minutes:0,plannedMinutes:0,km:null,ascent:null};
       const outside=!weekRange() && (d<first || d>last);
       const wo=plans.get(d)||[], actual=acts.get(d)||[];
       // The prescription stays in the goal when its recording arrives. Only
@@ -479,9 +488,14 @@
       totals.hasPlan ||= wo.length > 0;
       const planned=sum(wo,P.stress), recorded=d<=today?sum(actual,a=>window.RideAdaptive.activityLoad(a,state.settings.ftp)):0;
       totals.goal += planned;
+      totals.plannedMinutes += sum(wo,w=>w.minutes);
       if (detailed) daily.push({date:d,planned,recorded});
       if (d <= today) {
         totals.completed += recorded;
+        totals.minutes += sum(actual,a=>a.minutes);
+        for (const entry of actual) for (const key of ["km","ascent"]) {
+          if (known(entry[key]) && entry[key]>=0) totals[key]=(totals[key] ?? 0)+entry[key];
+        }
         totals.estimated ||= actual.some(a => !known(a.tss) || a.tss < 0 || /estimat|reconstruct/i.test(a.tssSource || ""));
       }
       const cards = actual.map(a => {
@@ -505,7 +519,7 @@
           const selectionChanged=grid.dataset.selectedDay!==selected;
           const open=(selectionChanged && isSelected) || (priorWeeks.get(weekStart) ?? isSelected);
           html+=agendaWeek(weekStart,d,totals,weekRows,open);
-        } else html+=weekRows;
+        } else html+=(monthGrid?weekTotalsColumn(weekStart,d,totals):"")+weekRows;
         weekRows="";
         if (detailed) {
           const through = end < today ? end : today;
@@ -517,11 +531,12 @@
             history.push(...window.RidePerformance.projectFitness(history.at(-1),forecast.days,today,end,P.addDays(end,-7)));
           }
           html = weekSummary(records,dates.flatMap(day=>plans.get(day) || []),totals,history,daily)+html;
-        } else if (!agenda && !list) html += weekTssFooter(weekStart,d,totals);
+        }
         weekStart = P.addDays(d,1);
       }
     }
     grid.dataset.selectedDay=selected;
+    grid.classList.toggle("month-grid",monthGrid);
     grid.classList.toggle("month-agenda",Boolean(agenda || list));
     grid.classList.toggle("calendar-session-list",list);
     grid.innerHTML=html || (list ? '<p class="calendar-list-empty">No sessions scheduled or recorded this '+(weekRange()?'week':'month')+'.</p>' : "");
