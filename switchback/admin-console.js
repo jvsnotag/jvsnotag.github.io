@@ -38,20 +38,25 @@
       return;
     }
     section.innerHTML=`<nav class="admin-tabs" aria-label="Admin tools">
-      <button type="button" aria-pressed="true" data-tab="log">Activity log</button>
-      <button type="button" aria-pressed="false" data-tab="signin">Sign-ins</button>
-      <button type="button" aria-pressed="false" data-tab="accounts">Account access</button></nav>
+      <button type="button" data-tab="accounts">Account access</button>
+      <button type="button" data-tab="log">Activity log</button>
+      <button type="button" data-tab="signin">Sign-ins</button></nav>
       <section data-log class="workspace-card admin-card">
         <header><h2>Activity and sign-in log</h2><p>Filter account events or look up the support reference from an error message.</p></header>
-        <form class="admin-filters">
+        <form id="audit-filters" class="admin-filters">
           <label class="field">Event category<select name="group"></select></label>
           <label class="field">Outcome<select name="outcome"><option value="">All outcomes</option><option value="error">Failed</option><option value="ok">Successful</option></select></label>
           <label class="field">Time range<select name="period"><option value="1">Last 24 hours</option><option selected value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="">All time</option></select></label>
-          <label class="field">Account<input name="rider" maxlength="80" autocomplete="off" placeholder="Actor or affected rider"></label>
+          <label class="field">Actor<input name="actor" list="audit-account-names" maxlength="80" autocomplete="off" placeholder="Type or select a name"></label>
+          <label class="field">Related account<input name="rider" list="audit-account-names" maxlength="80" autocomplete="off" placeholder="Exact name"></label>
+          <datalist id="audit-account-names"></datalist>
           <label class="field admin-ref">Support reference<input name="request" maxlength="36" spellcheck="false" autocomplete="off" placeholder="Request ID"></label>
           <div class="admin-filter-actions"><button type="submit" class="button primary">Apply filters</button><button type="reset" class="button">Clear</button></div>
         </form>
-        <div class="admin-results-head"><h3>Events</h3><button type="button" class="button" data-refresh>Refresh</button></div>
+        <div class="admin-results-head"><h3>Events</h3>
+          <label class="admin-page-size">Show <select name="page-size" form="audit-filters">
+            ${Array.from({length:10},(_,i)=>'<option>'+(i+1)*50+'</option>').join("")}<option value="all">All matching events</option>
+          </select></label><button type="button" class="button" data-refresh>Refresh</button></div>
         <p class="admin-status" data-status role="status"></p><div class="admin-events"></div>
         <nav class="admin-pages" aria-label="Event pages"><button class="button" data-prev type="button">Newer</button><span data-page></span><button class="button" data-next type="button">Older</button></nav>
       </section>
@@ -66,7 +71,8 @@
     for (const [value,label] of categories) form.elements.group.add(new Option(label,value));
     get("[data-reset]").onclick=resetRider;
     if (owner) get("[data-issue]").onclick=issueAdminPassword;
-    section.querySelectorAll("[data-tab]").forEach(tab=>tab.onclick=()=>{
+    const tabs=section.querySelectorAll("[data-tab]");
+    function openTab(tab) {
       currentTab=tab.dataset.tab;
       log.hidden=currentTab==="accounts"; accounts.hidden=!log.hidden;
       if (!log.hidden) {
@@ -74,12 +80,16 @@
         log.querySelector("h2").textContent=currentTab==="signin" ? "Sign-in history" : "Activity and sign-in log";
         firstPage();
       }
-      section.querySelectorAll("[data-tab]").forEach(item=>item.setAttribute("aria-pressed",String(item===tab)));
-    });
-    let currentTab="log", cursors=[null], following=null, filters, sequence=0;
+      tabs.forEach(item=>item.setAttribute("aria-pressed",String(item===tab)));
+      if (log.hidden) sequence++;
+    }
+    for (const tab of tabs) tab.onclick=()=>openTab(tab);
+    let currentTab, cursors=[null], following=null, filters, sequence=0;
+    const size=form.elements["page-size"];
+    const choices=get("#audit-account-names");
     function readFilters() {
       const result=new URLSearchParams();
-      for (const name of ["group","outcome","rider","request"]) {
+      for (const name of ["group","outcome","actor","rider","request"]) {
         const value=form.elements[name].value.trim();
         if (value) result.set(name,value);
       }
@@ -98,7 +108,12 @@
         make("span",outcome,"admin-outcome "+(event.status<400 ? "ok" : "failed")));
       const detail=make("dl",undefined,"admin-detail");
       for (const [label,value] of [["Actor",event.actor],["Affected account",event.subject],["HTTP status",String(event.status)],
-          ["Recorded at (UTC)",event.occurred_at],["Support reference",event.request_id],["Event",event.event]]) {
+          ["Recorded at (UTC)",event.occurred_at],["Support reference",event.request_id],["Event",event.event],
+          ["Actor role",event.actor_role],["Method",event.method],["Route",event.route],
+          ["Response time",Number.isFinite(event.duration_ms) ? event.duration_ms+" ms" : null],
+          ["Source IP",event.client_ip],["IP country",event.country],["Network ASN",event.asn],
+          ["Cloudflare Ray ID",event.edge_request_id],["User agent",event.user_agent],
+          ["Affected accounts",event.targets ? JSON.parse(event.targets).join(", ") : null]]) {
         detail.append(make("dt",label),make("dd",value || "—"));
       }
       wrap.append(summary);
@@ -108,6 +123,7 @@
       if (event.subject || event.actor) {
         const filter=make("button","Filter by account","button"); filter.type="button";
         filter.onclick=()=>{
+          form.elements.actor.value="";
           form.elements.rider.value=event.subject || event.actor;
           form.elements.request.value="";
           firstPage(); form.elements.rider.focus();
@@ -128,18 +144,28 @@
       const version=++sequence;
       const query=new URLSearchParams(filters);
       if (cursors.at(-1)) query.set("before",String(cursors.at(-1)));
+      const showAll=size.value==="all";
+      query.set("limit",showAll ? "250" : size.value);
       prev.disabled=next.disabled=true;
       following=null; rows.replaceChildren();
       status.textContent="Loading events…"; get("[data-page]").textContent="";
       try {
-        const {events,next:cursor}=await request("owner/audit?"+query,{signal});
-        if (signal.aborted || sequence!==version) return;
+
         const zone=root.RidePlanner?.clock?.zone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
         const format=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
-        for (const event of events) showEvent(event,format);
-        following=cursor;
-        status.textContent=events.length ? events.length+" events · "+zone+" · Select an event for details." : "No events match these filters.";
-        get("[data-page]").textContent="Page "+cursors.length;
+        let total=0;
+        do {
+          const {events,next:cursor,actors}=await request("owner/audit?"+query,{signal});
+          if (signal.aborted || sequence!==version) return;
+          if (actors) choices.replaceChildren(...actors.map(actor=>new Option(actor)));
+          for (const event of events) showEvent(event,format);
+          total+=events.length;
+          following=cursor;
+          if (cursor) query.set("before",String(cursor));
+          status.textContent=showAll && cursor ? "Loaded "+total+" events. Loading more…" :
+            total ? total+" events · "+zone+" · Select an event for details." : "No events match these filters.";
+        } while (showAll && following);
+        get("[data-page]").textContent=showAll ? "All matching events" : "Page "+cursors.length;
       } catch (error) {
         if (signal.aborted || sequence!==version) return;
         status.textContent=error.message+(error.requestId ? " Support reference "+error.requestId : "");
@@ -155,7 +181,8 @@
     form.onsubmit=e=>{e.preventDefault();firstPage();};
     form.onreset=()=>queueMicrotask(firstPage);
     get("[data-refresh]").onclick=firstPage;
-    firstPage();
+    size.onchange=firstPage;
+    openTab(tabs[0]);
   }
   root.SwitchbackAdmin={mount};
 })(window);

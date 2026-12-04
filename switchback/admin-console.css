@@ -37,3 +37,6 @@
   .admin-detail {grid-template-columns:1fr;gap:0}.admin-detail dd {padding-bottom:.45rem}
   .admin-access-row {display:grid;justify-items:start}
 }
+
+.admin-page-size {display:flex;align-items:center;gap:.5rem}
+.admin-page-size select {min-height:44px}

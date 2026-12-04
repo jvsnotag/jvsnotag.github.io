@@ -273,6 +273,10 @@
     }
     function renderAdmin(section,signal) {
       if (!canAdmin()) return;
+      if (!root.SwitchbackAdmin) {
+        section.textContent="Admin tools could not load. Reload Switchback and try again.";
+        return;
+      }
       root.SwitchbackAdmin.mount(section,{request,signal,owner:role==="owner-viewer",mustChangePassword,
         resetRider:openRiderReset, issueAdminPassword:openAdminPassword, changePassword:()=>openPasswordSettings(close)});
     }

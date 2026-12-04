@@ -1782,6 +1782,8 @@
       try {
         await accounts.restore();
         if (accounts.isDedicatedAdmin()) {
+          if (!adminController) view="admin";
+          if (view==="admin") window.history?.replaceState(null,"","#admin");
           $("#public-board-bar").hidden=true;
           render();
           return;
