@@ -1,8 +1,8 @@
 /* Same daily load model for calendar edits and the unattended Garmin publisher. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("./workout-library.js"));
-  else root.RideAdaptive = factory(root.RideWorkoutLibrary);
-})(typeof globalThis === "undefined" ? this : globalThis, function (library) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./workout-library.js"), require("./planner.js").clock);
+  else root.RideAdaptive = factory(root.RideWorkoutLibrary, root.RidePlanner.clock);
+})(typeof globalThis === "undefined" ? this : globalThis, function (library, clock) {
   "use strict";
 
   const DAY = 86400000;
@@ -204,38 +204,41 @@
     return eligible.length > 0 && eligible.every(a => ids.has(a.id));
   }
 
-  const easternClock = new Intl.DateTimeFormat("en-CA", {
-    timeZone:"America/New_York", year:"numeric", month:"2-digit", day:"2-digit",
-    hour:"2-digit", minute:"2-digit", hourCycle:"h23"
-  });
   function localMinute(date, time) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return NaN;
     const midnight = dayNumber(date);
     if (!Number.isInteger(midnight) || new Date(midnight * DAY).toISOString().slice(0,10) !== date) return NaN;
     return midnight * 1440 + Number(time.slice(0,2)) * 60 + Number(time.slice(3));
   }
-  function activityMinute(row) {
+  function activityMinute(row, zone) {
     // Absolute stamps take precedence over the recorder's local date (including after travel).
     for (const stamp of [row.startTime, row.startLocal]) {
       if (typeof stamp !== "string" || !/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(stamp) ||
           !/(?:Z|[+-]\d\d:?\d\d)$/i.test(stamp)) continue;
       const instant = Date.parse(stamp);
       if (!Number.isFinite(instant)) continue;
-      const parts = Object.fromEntries(easternClock.formatToParts(instant).map(({type,value}) => [type,value]));
-      const minute = localMinute(parts.year + "-" + parts.month + "-" + parts.day, parts.hour + ":" + parts.minute);
+      const parts = clock.wall(instant, zone);
+      const minute = localMinute(parts.date, parts.time);
       return minute + (instant % 60000) / 60000;
     }
     const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::([0-5]\d(?:\.\d+)?))?$/.exec(row.startLocal || "");
     return local ? localMinute(local[1], local[2]) + Number(local[3] || 0) / 60 : NaN;
   }
 
-  function recordedRideStart(activity) {
-    const minute = activityMinute(activity);
+  function recordedRideStart(activity, zone) {
+    const minute = activityMinute(activity, zone);
     if (!Number.isFinite(minute)) return null;
     const wallClock = new Date(minute * 60000).toISOString();
     return {date:wallClock.slice(0,10), time:wallClock.slice(11,16)};
   }
 
+  function recordedDay(row, zone) {
+    return recordedRideStart(row, zone)?.date || row.date;
+  }
+  function inTimeZone(row, zone) {
+    const date = recordedDay(row, zone);
+    return date === row.date ? row : {...row, providerDate:row.providerDate || row.date, date};
+  }
   function isRecordedRide(row) {
     const subtype = String(row.activityType || "").toLowerCase();
     if (/running|walking|swimming|motorcycl|motorbik|strength|yoga/.test(subtype)) return false;
@@ -254,7 +257,7 @@
 
   // Match only unambiguous one-to-one pairs. Missing clocks and multiple plausible
   // candidates never consume a scheduled ride, regardless of array or sync order.
-  function matchPlannedRides(workouts, activities) {
+  function matchPlannedRides(workouts, activities, zone) {
     const plansByDay = new Map();
     for (const w of workouts) {
       if (!w.plannedRide || !positive(w.minutes)) continue;
@@ -267,7 +270,7 @@
     const candidates = new Map(), plansForActivity = new Map(), seen = new Set();
     if (plansByDay.size) for (const a of activities) {
       if (!a.id || seen.has(a.id) || !positive(a.minutes) || !isRecordedRide(a)) continue;
-      const start = activityMinute(a);
+      const start = activityMinute(a, zone);
       if (!Number.isFinite(start)) continue;
       seen.add(a.id);
       const environment = rideEnvironment([a.activityType, a.sport, a.title].filter(Boolean).join(" "));
@@ -299,7 +302,7 @@
     return ridePrescription(workout) ? rows.some(isRecordedRide) : rows.length > 0;
   }
 
-  function claimedRecordings(rows, matches, workouts) {
+  function claimedRecordings(rows, matches, workouts, zone) {
     const ids = new Set(Array.from(matches.values(), a => a.id));
     const reviewedDates = new Map();
     for (const w of workouts) {
@@ -311,13 +314,13 @@
     }
     if (reviewedDates.size) for (const a of rows) {
       const reviewed = reviewedDates.get(a.id);
-      if (reviewed?.has(recordedRideStart(a)?.date || a.date)) ids.add(a.id);
+      if (reviewed?.has(recordedRideStart(a, zone)?.date || a.date)) ids.add(a.id);
     }
     return ids;
   }
 
-  function unlinkedActivities(rows, matches, workouts = []) {
-    const linkedIds = claimedRecordings(rows, matches, workouts);
+  function unlinkedActivities(rows, matches, workouts = [], zone) {
+    const linkedIds = claimedRecordings(rows, matches, workouts, zone);
     return rows.filter(a => !linkedIds.has(a.id));
   }
 
@@ -377,17 +380,16 @@
       return dates.get(date);
     }
     on(today);
-    const matches = matchPlannedRides(workouts, activities);
+    const matches = matchPlannedRides(workouts, activities, options.timeZone);
     const fatigueReviews = new Set(rideReviews.filter(review=>review.reason==="recovery" &&
       (review.outcome==="shortened" || review.rating==="maximal")).map(review=>String(review.activityId)));
     const fatigueDates = new Set();
-    // An import may store the UTC date. Count confirmed matches on the local
-    // date where the rider scheduled them; other history retains its saved date.
-    const claimedIds = claimedRecordings(activities, matches, workouts);
+    // Count timestamped recordings on the same rider-local day shown in the calendar.
+    const claimedIds = claimedRecordings(activities, matches, workouts, options.timeZone);
     const recentRides = [];
     const seen = new Set();
     for (const a of activities) {
-      const date = (claimedIds.has(a.id) && recordedRideStart(a)?.date) || a.date;
+      const date = recordedRideStart(a, options.timeZone)?.date || a.date;
       const day = dayNumber(date);
       if (day < start - 112 || day > start || !Number.isInteger(day) || (a.id && seen.has(a.id))) continue;
       if (a.id) seen.add(a.id);
@@ -564,5 +566,5 @@
     }
     return {workouts:changes.length || reasonChanges.length ? output : workouts, changes, reasonChanges, days};
   }
-  return {replan, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, isRecordedRide, activityLoad, wellnessSignals, defaults};
+  return {replan, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, recordedDay, inTimeZone, isRecordedRide, activityLoad, wellnessSignals, defaults};
 });

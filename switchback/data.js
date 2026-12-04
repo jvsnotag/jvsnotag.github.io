@@ -1,8 +1,8 @@
 /* Garmin activity and wellness files are parsed entirely on the device. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.RideData = factory();
-})(typeof globalThis === 'undefined' ? this : globalThis, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require("./planner.js").clock);
+  else root.RideData = factory(root.RidePlanner.clock);
+})(typeof globalThis === 'undefined' ? this : globalThis, function (clock) {
   'use strict';
 
   const powerDurations = [1,2,5,10,20,30,60,120,300,600,1200,1800,3600,7200,18000];
@@ -190,6 +190,8 @@
           const activity = { date, title, minutes: round(minutes), sport: sportKey(field('sport')), source: 'CSV' };
           const clock = localClock(field('date'));
           if (clock) activity.startLocal = date + 'T' + clock;
+          const instant=absoluteTime(field('date'));
+          if (Number.isFinite(instant)) activity.startTime=new Date(instant).toISOString();
           const distance = plain(field('km'));
           const declaredUnit = /km|kilometer|mi(?:les?)?/i.exec(headers[col.km] || '')?.[0];
           const unit = /\b(km|mi|miles?)\b/i.exec(distance)?.[1] || declaredUnit || options.distanceUnit;
@@ -248,7 +250,7 @@
   const children = (element, name) => Array.from(element?.children || []).filter(child => child.localName === name);
   const childText = (element, name) => plain(children(element, name)[0]?.textContent);
 
-  function readTcx(filename, text, output) {
+  function readTcx(filename, text, output, zone) {
     if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new Error('TCX files with custom XML definitions are unsupported.');
     if (typeof DOMParser === 'undefined') throw new Error('Open the dashboard in a web browser to import TCX files.');
     const document = new DOMParser().parseFromString(text, 'application/xml');
@@ -259,8 +261,10 @@
     for (const entry of entries) {
       const laps = children(entry, 'Lap');
       const stamp = childText(entry, 'Id') || laps[0]?.getAttribute('StartTime');
-      const start = stamp && new Date(stamp);
-      const date = start && Number.isFinite(start.getTime()) && validDate(start.getFullYear(), start.getMonth() + 1, start.getDate());
+      const absolute = /(?:Z|[+-]\d\d:?\d\d)$/i.test(stamp || "");
+      const instant = absolute ? Date.parse(stamp) : NaN;
+      const local = /^(\d{4})-(\d\d)-(\d\d)[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/.exec(stamp || "");
+      const date = Number.isFinite(instant) ? clock.day(instant,zone) : local && validDate(+local[1],+local[2],+local[3]);
       const sum = tag => {
         const values = laps.map(lap => numeric(childText(lap, tag)));
         return values.length && values.every(v => v !== undefined) ? values.reduce((a, b) => a + b, 0) : undefined;
@@ -273,7 +277,8 @@
       const sport = sportKey(entry.getAttribute('Sport'));
       const basename = filename.replace(/^.*[/\\]/, '').replace(/\.tcx$/i, '');
       const title = childText(entry, 'Name') || (entries.length === 1 && !/^(?:activity[_-]?)?\d+$/i.test(basename) ? basename : 'Garmin ' + sport);
-      const activity = { id: 'tcx:' + sport + ':' + start.toISOString(), date, startTime: start.toISOString(), title, sport, minutes: round(seconds / 60), source: 'TCX' };
+      const timestamp = absolute ? new Date(instant).toISOString() : stamp;
+      const activity = { id: 'tcx:' + sport + ':' + timestamp, date, [absolute ? 'startTime' : 'startLocal']:timestamp, title, sport, minutes: round(seconds / 60), source: 'TCX' };
       if (sport === 'cycling') {
         const peaks = trackPeaks(laps.flatMap(lap => children(lap,'Track')));
         if (Object.keys(peaks).length) activity.powerPeaks = peaks;
@@ -290,7 +295,7 @@
     const output = result();
     try {
       if (!plain(text)) throw new Error('The file is empty.');
-      if (/\.tcx$/i.test(filename)) readTcx(filename, text, output);
+      if (/\.tcx$/i.test(filename)) readTcx(filename, text, output, options.timeZone);
       else if (/\.csv$/i.test(filename)) readCsv(text, options, output);
       else throw new Error('Choose a Garmin activities CSV, weight or wellness CSV, or activity TCX.');
       if (!output.activities.length && !output.wellness.length) throw new Error('No usable records found in this file.');
@@ -301,18 +306,28 @@
     return output;
   }
 
-  function startMillis(activity) {
-    const stamp = activity.startTime || activity.startLocal;
-    return stamp ? new Date(stamp).getTime() : NaN;
+  // Compare unqualified recorder times as wall clocks, independent of the host's zone.
+  const absoluteTime = stamp => typeof stamp === 'string' && /(?:Z|[+-]\d\d:?\d\d)$/i.test(stamp) ? Date.parse(stamp) : NaN;
+  function wallMillis(stamp, zone) {
+    if (!stamp) return NaN;
+    const instant = absoluteTime(stamp);
+    if (!Number.isFinite(instant)) return Date.parse(stamp+'Z');
+    const local = clock.wall(instant,zone);
+    return Date.parse(local.date+'T'+local.time+':00Z') + instant % 60000;
+  }
+  function startMillis(activity, zone) {
+    return wallMillis(activity.startTime || activity.startLocal,zone);
   }
 
-  function sameSession(previous, incoming) {
-    if (previous.date !== incoming.date || sportKey(previous.sport) !== sportKey(incoming.sport)) return false;
+  function sameSession(previous, incoming, zone) {
+    if (sportKey(previous.sport) !== sportKey(incoming.sport)) return false;
     // Distinct Garmin IDs denote distinct activities even when the user did them back-to-back.
     if ([previous.id, incoming.id].every(id => /^garmin-\d+$/.test(id))) return false;
-    const a = startMillis(previous), b = startMillis(incoming);
+    const delta = absoluteTime(previous.startTime) - absoluteTime(incoming.startTime);
+    if (Number.isFinite(delta)) return Math.abs(delta) < 2000;
+    const a = startMillis(previous,zone), b = startMillis(incoming,zone);
     if (Number.isFinite(a) && Number.isFinite(b)) return Math.abs(a - b) < 2000;
-    if (previous.source === 'CSV' && incoming.source === 'CSV') return false;
+    if (previous.date!==incoming.date || (previous.source === 'CSV' && incoming.source === 'CSV')) return false;
     const durationDelta = Math.abs(previous.minutes - incoming.minutes);
     if (durationDelta > 0.51) return false;
     const agrees = (field, tolerance) => Number.isFinite(previous[field]) && Number.isFinite(incoming[field]) && Math.abs(previous[field] - incoming[field]) <= tolerance;
@@ -321,14 +336,20 @@
 
   const definedFields = object => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined && value !== null && value !== ''));
 
-  function merge(existing = {}, incoming = {}) {
+  function merge(existing = {}, incoming = {}, zone = clock.zone()) {
     const activities = (existing.activities || []).map(activity => ({ ...activity }));
     const byId = new Map(), byDate = new Map();
+    const datesOf = activity => {
+      const instant=absoluteTime(activity.startTime);
+      return Number.isFinite(instant) ? new Set([activity.date,clock.day(instant,zone)]) : [activity.date];
+    };
     const indexRecord = (activity, index) => {
       for (const id of [activity.id, ...(activity.aliases || [])]) if (id) byId.set(String(id), index);
-      const bucket = byDate.get(activity.date) || new Set();
-      bucket.add(index);
-      byDate.set(activity.date, bucket);
+      for (const date of datesOf(activity)) {
+        const bucket = byDate.get(date) || new Set();
+        bucket.add(index);
+        byDate.set(date, bucket);
+      }
     };
     activities.forEach(indexRecord);
     for (const incomingActivity of incoming.activities || []) {
@@ -337,8 +358,9 @@
       for (const field of ['tss', 'np', 'avgPower']) if (activity[field] === 0) delete activity[field];
       let index = byId.get(String(activity.id));
       if (index === undefined) {
-        const bucket = byDate.get(activity.date) || [];
-        const candidates = [...bucket].filter(i => sameSession(activities[i], activity));
+        const bucket = new Set();
+        for (const date of datesOf(activity)) for (const i of byDate.get(date) || []) bucket.add(i);
+        const candidates = [...bucket].filter(i => sameSession(activities[i], activity, zone));
         if (candidates.length === 1) index = candidates[0];
       }
       if (index === undefined) {
@@ -369,15 +391,14 @@
       if (!calendarDate(row.date)) continue;
       const prior = days.get(row.date) || {};
       const merged = { ...prior, ...definedFields(row) };
-      // ISO timestamps from Garmin are UTC; CSV weight times are local on this device.
-      const earlier = prior.weightTime && (!row.weightTime || Date.parse(row.weightTime) < Date.parse(prior.weightTime));
+      const earlier = prior.weightTime && (!row.weightTime || wallMillis(row.weightTime,zone) < wallMillis(prior.weightTime,zone));
       if (prior.weightKg != null && row.weightKg != null && earlier) {
         merged.weightTime = prior.weightTime;
         merged.weightKg = prior.weightKg;
       }
       days.set(row.date, merged);
     }
-    activities.sort((a, b) => a.date.localeCompare(b.date) || ((startMillis(a) || 0) - (startMillis(b) || 0)) || String(a.id).localeCompare(String(b.id)));
+    activities.sort((a, b) => a.date.localeCompare(b.date) || ((startMillis(a,zone) || 0) - (startMillis(b,zone) || 0)) || String(a.id).localeCompare(String(b.id)));
     return { activities, wellness: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)) };
   }
 

@@ -400,6 +400,12 @@
       return fields(w, ["date","weightKg","restingHR","hrv","sleepMinutes"]);
     });
     const settings = targets(state.settings || {}, ["weightGoalLb","proteinTargetG"]);
+    if (state.settings?.timeZone !== undefined || state.settings?.timeZoneMode !== undefined) {
+      if (!planner.clock.validZone(state.settings.timeZone) ||
+          !["auto","fixed"].includes(state.settings.timeZoneMode)) bad("rider time zone");
+      settings.timeZone=state.settings.timeZone;
+      settings.timeZoneMode=state.settings.timeZoneMode;
+    }
     if (state.settings?.activityMetadata != null) settings.activityMetadata=activityMetadata(state.settings.activityMetadata);
     if (state.settings?.rideReviews != null) {
       settings.rideReviews=library.reviews(state.settings.rideReviews);

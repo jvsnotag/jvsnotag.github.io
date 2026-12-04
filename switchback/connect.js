@@ -14,10 +14,6 @@
   const shown = () => document.querySelector("#dialog[open] #connect-panel");
   const labelCount = (n, one, plural = one + "s") => n + " " + (n === 1 ? one : plural);
 
-  function isoDay(date) {
-    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-  }
-
   function validDate(value) {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const d = new Date(value + "T12:00:00Z");
@@ -126,6 +122,10 @@
     }, "date");
     errorAt(plain(data.settings) && (data.settings.ftp == null ||
       (finite(data.settings.ftp) && data.settings.ftp > 0)), "FTP");
+    if (data.settings.timeZone != null || data.settings.timeZoneMode != null) {
+      errorAt(window.RidePlanner.clock.validZone(data.settings.timeZone) &&
+        ["fixed","auto"].includes(data.settings.timeZoneMode), "rider time zone");
+    }
     if (data.settings.rideReviews != null) data.settings.rideReviews=window.RideWorkoutLibrary.reviews(data.settings.rideReviews);
     if (data.settings.workoutLibrary != null) data.settings.workoutLibrary=window.RidePublicBoard.workoutLibrary(data.settings.workoutLibrary);
     if (data.settings.plan != null) data.settings.plan = window.RidePublicBoard.planSettings(data.settings.plan);
@@ -159,7 +159,7 @@
     const url = URL.createObjectURL(new Blob([JSON.stringify(archive, null, 2)], {type:"application/json"}));
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "switchback-" + isoDay(now) + ".json";
+    anchor.download = "switchback-" + window.RidePlanner.clock.day(now) + ".json";
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();

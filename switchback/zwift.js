@@ -79,6 +79,7 @@
       const blocks=library.blocks(structured).map(s=>{
         const tag=s.kind==="warmup" ? "Warmup" : s.kind==="cooldown" ? "Cooldown" : "Ramp";
         const block=s.from===s.to ? steady(s.seconds,s.from/100) : ramp(tag,s.seconds,s.from/100,s.to/100);
+        if (s.cadence) block.attrs.Cadence=s.cadence;
         if (s.label) block.cue=s.label;
         return block;
       });

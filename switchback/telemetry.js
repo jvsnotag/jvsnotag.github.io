@@ -55,7 +55,7 @@
       for (const [i, options] of candidates) {
         if (options.length !== 1) continue;
         const other = options[0], original = rows[i];
-        const row = {...other,...original,providerId:other.providerId,providerDate:other.date};
+        const row = {...other,...original,providerId:other.providerId,providerDate:other.providerDate || other.date};
         row.aliases = [...new Set([...(original.aliases || []),other.id,other.garminId].filter(id=>id && id!==row.id))];
         for (const key of ["powerPeaks","hrPeaks","paceBestTimes"]) {
           if (original[key] || other[key]) row[key] = {...other[key],...original[key]};

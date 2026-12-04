@@ -313,7 +313,7 @@
     const forecast=api.replan(state.workouts);
     const signal=forecast.days[today];
     const signals=window.RideAdaptive.wellnessSignals(state.wellness,today);
-    const recent=P.periodRows(state.activities,today,28);
+    const recent=P.periodRows(state.activities.map(row=>window.RideAdaptive.inTimeZone(row)),today,28);
     const evaluable=signals.filter(s=>s.value && s.baseline);
     const enabled=state.settings.adaptive?.fatigueDetection!==false;
     const hasLoad=recent.some(r=>P.positive(r.minutes) || P.positive(r.tss));
@@ -369,7 +369,7 @@
       '</strong><small>'+esc(meta)+'</small></span>'+api.icon("chevron-right")+'</button>';
     const activityMeta=a=>[api.duration(a.minutes),Number.isFinite(a.km)?fmt(a.km*.621371,1)+" mi":null,
       P.positive(a.avgPower)?fmt(a.avgPower)+" W avg":null].filter(Boolean).join(" · ");
-    const todayList=scheduled.map(w=>detail("workout",w.id,w.title,[w.plannedRide?.startTime && w.plannedRide.startTime+" ET",
+    const todayList=scheduled.map(w=>detail("workout",w.id,w.title,[w.plannedRide?.startTime && w.plannedRide.startTime+" "+window.RidePlanner.clock.label(),
       w.type==="rest"?"Rest day":api.duration(w.minutes),w.minutes>0?fmt(window.RidePlanner.stress(w))+" planned TSS":null].filter(Boolean).join(" · ")))
       .concat(recent.filter(a=>a.date===today).map(a=>detail("activity",a.id,a.title,"Recorded · "+activityMeta(a))));
     const todayCard='<article class="sl-box home-card home-today"><h3>Today’s sessions</h3>'+

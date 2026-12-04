@@ -8,6 +8,52 @@
   const DAY = 86400000;
   const isoPattern = /^\d{4}-\d{2}-\d{2}$/;
 
+  // Workouts and wellness readings are civil dates. Only an actual instant crosses zones.
+  const legacyZone = "America/New_York";
+  const zoneFormats = new Map();
+  let deviceZone, lastDetection = -Infinity;
+  function detectZone(now = Date.now()) {
+    if (now < lastDetection || now - lastDetection >= 60000) {
+      deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      lastDetection = now;
+    }
+    return deviceZone;
+  }
+  function canonicalZone(value) {
+    if (typeof value !== "string" || value.length > 80 ||
+        !/^(?:UTC|GMT|[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+)$/.test(value)) return false;
+    try { return new Intl.DateTimeFormat("en", {timeZone:value}).resolvedOptions().timeZone; }
+    catch { return false; }
+  }
+  const validZone = value => Boolean(canonicalZone(value));
+  function zone(settings) {
+    if (typeof window !== "undefined") {
+      settings ??= window.RideTrainingHost?.getState()?.settings;
+      return settings?.timeZoneMode === "fixed" ? settings.timeZone : detectZone();
+    }
+    // Old boards have no zone until their first visit in the updated dashboard.
+    return settings?.timeZone || legacyZone;
+  }
+  function wall(instant = Date.now(), timeZone = zone()) {
+    if (!zoneFormats.has(timeZone)) {
+      const format = new Intl.DateTimeFormat("en-US", {timeZone, year:"numeric", month:"2-digit", day:"2-digit",
+        hour:"2-digit", minute:"2-digit", hourCycle:"h23", timeZoneName:"short"});
+      if (zoneFormats.size >= 100) zoneFormats.clear();
+      zoneFormats.set(timeZone, format);
+    }
+    const parts = Object.fromEntries(zoneFormats.get(timeZone).formatToParts(instant).map(p => [p.type, p.value]));
+    return {date:parts.year+"-"+parts.month+"-"+parts.day, time:parts.hour+":"+parts.minute, label:parts.timeZoneName};
+  }
+  const zoneLabels = new Map();
+  function label(timeZone = zone()) {
+    if (!zoneLabels.has(timeZone)) {
+      const display = new Intl.DateTimeFormat("en-US", {timeZone, timeZoneName:"shortGeneric"});
+      zoneLabels.set(timeZone, display.formatToParts().find(p => p.type === "timeZoneName").value);
+    }
+    return zoneLabels.get(timeZone);
+  }
+  const clock = {validZone, canonicalZone, detectZone, zone, wall, label, day:(now, timeZone)=>wall(now, timeZone).date};
+
   function isDate(value) {
     if (typeof value !== "string" || !isoPattern.test(value)) return false;
     const date = new Date(value + "T00:00:00Z");
@@ -95,6 +141,11 @@
     cadence:   {label:"Cadence drills", zone:"endurance", factor:.64, group:"Skills and events"},
     groupRide: {label:"Group ride", zone:"endurance", factor:.70, group:"Skills and events"},
     raceSim:   {label:"Race simulation", zone:"threshold", factor:.90, group:"Skills and events"},
+    timeTrial: {label:"Time trial", zone:"threshold", factor:.91, group:"Skills and events"},
+    openers:   {label:"Race openers", zone:"tempo", factor:.68, group:"Skills and events"},
+    strengthEndurance: {label:"Strength endurance", zone:"tempo", factor:.78, group:"Interval workouts"},
+    microbursts: {label:"Microbursts", zone:"vo2", factor:.86, group:"Interval workouts"},
+    durability: {label:"Durability", zone:"endurance", factor:.72, group:"Steady rides"},
     ftpTest:   {label:"FTP test", zone:"threshold", factor:.87, group:"Skills and events"}
   };
 
@@ -142,7 +193,7 @@
 
   // The local starter is a generic 20-week Monday-to-Sunday schedule.
   // Existing signed-in calendars come from the rider's authenticated board.
-  function generatePlan(start = monday(new Date().toISOString().slice(0,10)), end, race = {}) {
+  function generatePlan(start = monday(clock.day()), end, race = {}) {
     if (!isDate(start)) return [];
     const first = monday(start);
     const raceDay = addDays(first, 19 * 7 + 5);
@@ -228,5 +279,5 @@
     return {workouts:revised, changes};
   }
 
-  return {addDays, stress, targetSettings, generatePlan, canReschedule, reschedule, rideTypes};
+  return {clock, addDays, stress, targetSettings, generatePlan, canReschedule, reschedule, rideTypes};
 });

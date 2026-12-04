@@ -1,8 +1,8 @@
 /* Preview single rides and replacements against the same plan used by Garmin sync. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("./workout-library.js"));
-  else root.RideWorkoutTools = factory(root.RideWorkoutLibrary);
-})(typeof window === "undefined" ? undefined : window, function (library) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./workout-library.js"),require("./planner.js"));
+  else root.RideWorkoutTools = factory(root.RideWorkoutLibrary,root.RidePlanner);
+})(typeof window === "undefined" ? undefined : window, function (library,planner) {
   "use strict";
 
   const zones = library.focuses;
@@ -73,6 +73,8 @@
     return 'endurance';
   }
   function preview(state,options,adaptive) {
+    const zone=planner.clock.zone(state.settings);
+    state={...state,activities:state.activities.map(a=>adaptive.inTimeZone(a,zone))};
     const {date,today,workoutId,focus="auto",difficulty=1,minutes=60,structured=false,rideMode} = options;
     if (!validDate(date) || !validDate(today) || date < today) throw new Error("Choose today or a future date.");
     const occupying = state.workouts.filter(w=>w.date===date);
@@ -110,7 +112,7 @@
     if (rideMode && ["indoor","outdoor"].includes(rideMode)) workout.rideMode = rideMode;
     else if (previous?.rideMode) workout.rideMode = previous.rideMode;
     const list = state.workouts.filter(w=>w.id!==previous?.id).concat(workout).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
-    const result = adaptive.replan(list,{...state.settings?.adaptive,today,ftp:state.settings?.ftp,plan:state.settings?.plan,plans:state.settings?.plans,
+    const result = adaptive.replan(list,{...state.settings?.adaptive,today,timeZone:zone,ftp:state.settings?.ftp,plan:state.settings?.plan,plans:state.settings?.plans,
       activities:state.activities,rideReviews:state.settings?.rideReviews,wellness:state.wellness || []});
     const selected = result.workouts.find(w=>w.id===workout.id);
     const changedElsewhere = result.changes.filter(change=>change.id!==workout.id);
@@ -123,6 +125,7 @@
     const initial = getState().workouts.find(w=>w.id===workoutId);
     const dialog = document.createElement('dialog');
     dialog.className = 'workout-picker';
+    dialog.setAttribute('closedby', 'closerequest');
     dialog.setAttribute('aria-labelledby','workout-picker-title');
     // All interpolated options and UI markup are application-owned constants.
     dialog.innerHTML = `<div class="dialog-head"><h2 id="workout-picker-title">${workoutId?'Find an alternate':'Create workout'}</h2><button class="icon-button" data-close aria-label="Close">×</button></div>

@@ -1,0 +1,135 @@
+/* Surface and state roles are derived from each rider's selected palette. */
+:root {
+  --surface-container-low: color-mix(in srgb, var(--surface) 94%, var(--ink));
+  --surface-container: color-mix(in srgb, var(--surface) 90%, var(--ink));
+  --elevation-1: 0 1px 3px rgb(0 0 0 / .08), 0 1px 2px rgb(0 0 0 / .05);
+  --elevation-dialog: 0 8px 28px rgb(0 0 0 / .17), 0 24px 72px rgb(0 0 0 / .13);
+  --radius: 1.125rem;
+}
+
+.workspace .page-header h1 {
+  font-size: clamp(1.875rem, 3vw, 2.75rem);
+  font-weight: 620;
+  line-height: 1.16;
+  letter-spacing: -.045em;
+}
+.page-header p { line-height: 1.45; }
+:where(.workspace, dialog) h2 { text-wrap: pretty; }
+
+.main-nav a {
+  min-height: 3rem;
+  padding-inline: 1rem;
+  border-radius: 2rem;
+  font-size: .925rem;
+  font-weight: 550;
+}
+.main-nav a .icon { width: 1.2rem; height: 1.2rem; }
+.main-nav a[aria-current="page"] {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  box-shadow: none;
+  font-weight: 700;
+}
+.main-nav a[aria-current="page"] .icon { color: inherit; }
+.menu-toggle { border-radius: 2rem; }
+.masthead .main-nav { flex-wrap: nowrap; }
+
+.button, .icon-button, .workout-star { border-radius: 2rem; }
+.button { min-height: 2.5rem; padding-inline: 1rem; font-weight: 600; }
+.button.primary { background-color: var(--pine); color: var(--on-primary); }
+.button.danger { color: var(--error); }
+.button:disabled { cursor: default; }
+.main-nav a, .button, .icon-button, .workout-tabs button, .data-nav a {
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+:where(.metric, .sl-metric, .workspace-card, .rail-card, .calendar-card, .sl-box, .surface) {
+  box-shadow: var(--elevation-1);
+}
+.metric, .sl-metric {
+  background: var(--surface-container-low);
+  border-color: transparent;
+  border-radius: var(--radius);
+}
+.library-card, .adaptive-result {
+  border-radius: var(--radius);
+  background: var(--surface-container-low);
+}
+.workout-star { min-width: 2.5rem; min-height: 2.5rem; }
+.library-card h3 { font-weight: 640; line-height: 1.3; }
+.library-card-top > span, .focus-type { border-radius: .5rem; }
+.workout-card-foot > .button { min-height: 2.5rem; }
+.workout-card-tools button { min-height: 2.5rem; }
+.plan-cover { border-top-color: var(--pine); }
+.notice { border-radius: .75rem; }
+
+.workout-tabs, .data-nav {
+  border: 0;
+  padding: .25rem;
+  gap: .125rem;
+  background: var(--surface-container-low);
+  border-radius: 1.125rem;
+}
+.workout-tabs button, .data-nav a, .data-reports > summary, .help-nav a {
+  min-height: 2.65rem;
+  border-radius: 1.125rem;
+}
+.workout-tabs button[aria-current="page"], .data-nav a[aria-current="page"] {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  box-shadow: inset 0 -2px var(--pine);
+}
+.workout-tabs button:hover:not([aria-current="page"]),
+.data-nav a:hover:not([aria-current="page"]) { background: var(--surface-container); }
+
+dialog {
+  --dialog-inset: clamp(1.125rem, 3.5vw, 1.75rem);
+  border-radius: 1.75rem;
+  background: var(--surface-container-low);
+  box-shadow: var(--elevation-dialog);
+  overscroll-behavior: contain;
+}
+dialog::backdrop { background: rgb(12 19 28 / .54); backdrop-filter: blur(2px); }
+dialog .dialog-head { align-items: center; }
+dialog .dialog-head h2 { font-weight: 600; line-height: 1.25; }
+dialog .dialog-head .icon-button {
+  width: 2.75rem;
+  min-height: 2.75rem;
+  flex-basis: 2.75rem;
+  background: transparent;
+}
+dialog .dialog-head .icon-button:hover { background: var(--surface-container); }
+dialog .dialog-actions {
+  border-top: 1px solid var(--line);
+  padding-block-start: 1rem;
+  row-gap: .5rem;
+}
+dialog .dialog-actions .button { min-height: 2.75rem; }
+dialog .field :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select),
+.workout-filters :is(input,select) {
+  min-height: 2.75rem;
+  border-radius: .5rem;
+  background-color: var(--surface);
+}
+dialog .field textarea { border-radius: .5rem; }
+dialog .field > :is(input,select,textarea):focus-visible { outline-offset: 1px; }
+
+@media (max-width: 600px) {
+  .workspace .page-header h1 { font-size: clamp(1.65rem, 6vw, 2rem); }
+  .workout-tabs { gap: .25rem; }
+  .workout-tabs button { flex: 1 1 7.25rem; }
+  .main-nav a, .workout-tabs button, .data-nav a, .help-nav a { min-height: 2.75rem; }
+  /* Keep the iOS keyboard from zooming into form fields and hiding their actions. */
+  :where(.workspace, dialog) :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
+    font-size: max(1rem, 16px);
+  }
+  dialog { border-radius: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .main-nav a, .button, .icon-button, .workout-tabs button, .data-nav a { transition: none; }
+}
+@media (forced-colors: active) {
+  :is(.main-nav a,.workout-tabs button,.data-nav a)[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}

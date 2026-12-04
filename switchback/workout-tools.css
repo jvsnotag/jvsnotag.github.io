@@ -92,3 +92,8 @@
 .workout-request .field { flex: 1 1 14rem; }
 .workout-request p { flex-basis: 100%; margin: 0; }
 .workout-request p:empty { display: none; }
+
+#community-filters[hidden] { display: none; }
+#community-filters .field:first-child { flex: 1 1 12rem; }
+#community-filters input, #community-filters select { width: 100%; min-height: 44px; }
+.shared-author { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }

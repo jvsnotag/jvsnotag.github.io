@@ -6,9 +6,12 @@
 })(typeof globalThis==="undefined" ? this : globalThis,function() {
   "use strict";
   const focuses=Object.freeze({recovery:"Recovery",endurance:"Endurance",tempo:"Tempo",sweetSpot:"Sweet spot",
-    threshold:"Threshold",overUnder:"Over-unders",vo2:"VO₂ max",anaerobic:"Anaerobic",sprint:"Sprint",climbing:"Climbing"});
+    threshold:"Threshold",overUnder:"Over-unders",vo2:"VO₂ max",anaerobic:"Anaerobic",sprint:"Sprint",climbing:"Climbing",
+    cadence:"Cadence drills",strengthEndurance:"Strength endurance",timeTrial:"Time trial",raceSim:"Race simulation",
+    openers:"Race openers",microbursts:"Microbursts",durability:"Durability"});
   const zones=Object.freeze({recovery:"recovery",endurance:"endurance",tempo:"tempo",sweetSpot:"threshold",threshold:"threshold",
-    overUnder:"threshold",vo2:"vo2",anaerobic:"vo2",sprint:"vo2",climbing:"threshold"});
+    overUnder:"threshold",vo2:"vo2",anaerobic:"vo2",sprint:"vo2",climbing:"threshold",
+    cadence:"endurance",strengthEndurance:"tempo",timeTrial:"threshold",raceSim:"threshold",openers:"tempo",microbursts:"vo2",durability:"endurance"});
   const kinds=["warmup","cooldown","ramp","steady","recovery","repeat"];
   const maxSteps=80;
   const maxSeconds=6*60*60;
@@ -43,6 +46,11 @@
         if (!validPower(step[key])) throw Error(prefix+" needs power targets from 20 to 250% FTP, with up to three decimal places.");
         result[key]=step[key];
       }
+      for (const key of repeated ? ["onCadence","offCadence"] : ["cadence"]) {
+        if (step[key]==null) continue;
+        if (!integer(step[key],30,200)) throw Error(prefix+" needs cadence between 30 and 200 rpm.");
+        result[key]=step[key];
+      }
       return result;
     });
     if (duration(steps)>maxSeconds) throw Error("A workout can be up to six hours long.");
@@ -68,11 +76,11 @@
     for (const s of steps) {
       if (s.kind==="repeat") {
         for (let i=0;i<s.count;i++) {
-          result.push({kind:"steady",seconds:s.onSeconds,from:s.onPower,to:s.onPower,label:s.label},
-            {kind:"recovery",seconds:s.offSeconds,from:s.offPower,to:s.offPower});
+          result.push({kind:"steady",seconds:s.onSeconds,from:s.onPower,to:s.onPower,label:s.label,cadence:s.onCadence},
+            {kind:"recovery",seconds:s.offSeconds,from:s.offPower,to:s.offPower,cadence:s.offCadence});
         }
       } else {
-        result.push({kind:s.kind,seconds:s.seconds,from:s.power ?? s.from,to:s.power ?? s.to,label:s.label});
+        result.push({kind:s.kind,seconds:s.seconds,from:s.power ?? s.from,to:s.power ?? s.to,label:s.label,cadence:s.cadence});
       }
     }
     return result;
@@ -217,7 +225,7 @@
 
   const warm=(seconds=600,from=45,to=75)=>({kind:"warmup",seconds,from,to});
   const cool=(seconds=300,from=65,to=45)=>({kind:"cooldown",seconds,from,to});
-  const steady=(seconds,power)=>({kind:"steady",seconds,power});
+  const steady=(seconds,power,cadence)=>({kind:"steady",seconds,power,cadence});
   const easy=(seconds,power=52)=>({kind:"recovery",seconds,power});
   const ramp=(seconds,from,to)=>({kind:"ramp",seconds,from,to});
   const repeat=(count,onSeconds,onPower,offSeconds,offPower)=>({kind:"repeat",count,onSeconds,onPower,offSeconds,offPower});
@@ -227,6 +235,19 @@
     Object.freeze(template.steps);
     return Object.freeze(template);
   }
+  // The Zwift camp gives exact times, powers and cadences. Moonen’s event
+  // gives the times and zone ranges, so its ERG percentages are an adaptation.
+  const campUrl="https://whatsonzwift.com/workouts/pro-training-camp/";
+  const sources=new Map();
+  function teamSession(id,name,focus,description,team,url,steps) {
+    const recipe=entry(id,name,focus,team+" · "+description,...steps);
+    sources.set(recipe.id,Object.freeze({team,url}));
+    return recipe;
+  }
+  function jumbo(id,name,focus,description,sourcePage,...steps) {
+    return teamSession(id,name,focus,description,"Jumbo-Visma",campUrl+sourcePage,steps);
+  }
+  const cadenceLadder=()=>Array.from({length:6},(_,i)=>steady(40,72+2*i,95+5*i));
   const catalog=Object.freeze([
     entry("gentle-spin","Gentle spin","recovery","An easy spin with a gradual start and finish.",warm(300,40,52),steady(1200,52),cool(300,52,40)),
     entry("easy-cadence","Cadence reset","recovery","Use the short lifts to spin a little faster, keeping pedal pressure light.",warm(300,40,50),repeat(5,60,60,120,48),steady(300,50),cool(300,50,40)),
@@ -243,7 +264,56 @@
     entry("short-on-off","Thirty-second on-offs","vo2","Two sets of short efforts with brief recoveries and an easy spin between sets.",warm(600),repeat(10,30,122,30,55),easy(300),repeat(10,30,122,30,55),cool(360)),
     entry("one-minute","One-minute attacks","anaerobic","Use the long recovery after each attack to repeat the effort with good form.",warm(720),repeat(6,60,135,180,50),cool(480)),
     entry("sprint-reset","Sprint and reset","sprint","Brief high-power accelerations with plenty of easy riding between them.",warm(720),repeat(6,15,175,195,52),cool(300)),
-    entry("climbing-steps","Climbing steps","climbing","Progress through sustained climbing efforts at a controlled power target.",warm(600),ramp(480,80,94),easy(180),ramp(600,82,96),easy(240),steady(360,97),cool(360))
+    entry("climbing-steps","Climbing steps","climbing","Progress through sustained climbing efforts at a controlled power target.",warm(600),ramp(480,80,94),easy(180),ramp(600,82,96),easy(240),steady(360,97),cool(360)),
+    entry("cadence-switch","Cadence switches","cadence","Change leg speed while holding the same endurance power.",
+      warm(480),{...repeat(8,60,68,120,68),onCadence:100,offCadence:80},cool(360)),
+    entry("cadence-stairs","Cadence staircase","cadence","Keep a light gear through three increasing cadence ladders.",
+      warm(480),...Array.from({length:3},()=>[steady(90,65,85),steady(90,65,95),steady(90,65,105),easy(90)]).flat(),cool(300)),
+    entry("seated-torque","Seated climbing gears","strengthEndurance","Hold a comfortable seated position through four low-cadence tempo efforts.",
+      warm(600),{...repeat(4,360,84,180,55),onCadence:65},cool(360)),
+    entry("changing-gears","Changing gears","strengthEndurance","Ride each tempo block first in a bigger gear, then spin up at the same power.",
+      warm(600),...Array.from({length:3},()=>[steady(240,82,65),steady(180,82,90),easy(180)]).flat(),cool(360)),
+    entry("tt-negative-split","Negative-split time trial","timeTrial","Build through three uninterrupted blocks in your time-trial position.",
+      warm(720),steady(480,93),steady(480,96),steady(480,99),cool(480)),
+    entry("tt-cruise","Time-trial cruise intervals","timeTrial","Use the recoveries to reset your position before each sustained effort.",
+      warm(600),repeat(3,720,96,240,55),cool(480)),
+    entry("bridge-and-settle","Bridge and settle","raceSim","Accelerate to close a gap, then hold the wheel at threshold.",
+      warm(600),...Array.from({length:4},()=>[steady(30,135),steady(240,95),easy(210)]).flat(),cool(420)),
+    entry("corner-exits","Criterium corner exits","raceSim","Practice repeated accelerations out of corners with short spells in the wheels.",
+      warm(720),repeat(8,15,155,45,85),easy(360),repeat(8,15,155,45,85),cool(480)),
+    entry("start-line","Start-line openers","openers","Lift to race pace briefly and spin easily between efforts.",
+      warm(600),repeat(3,60,109,180,53),repeat(3,10,150,110,52),cool(300)),
+    entry("tt-primer","Time-trial primer","openers","Progress from tempo to threshold, then finish with two short accelerations.",
+      warm(420),steady(240,80),steady(120,98),easy(180),repeat(2,20,135,100,52),cool(240)),
+    entry("forty-twenties","Forty-twenties","microbursts","Two five-minute sets alternate forty seconds of work with twenty seconds easy.",
+      warm(600),repeat(5,40,120,20,50),easy(300),repeat(5,40,120,20,50),cool(420)),
+    entry("microburst-thirties","Thirty-fifteens","microbursts","Ride three sets of six short efforts. Take a longer spin between sets.",
+      warm(600),repeat(6,30,120,15,50),easy(240),repeat(6,30,120,15,50),easy(240),repeat(6,30,120,15,50),cool(420)),
+    entry("late-tempo","Late tempo","durability","Start with an hour of aerobic riding, then lift to tempo near the end.",
+      warm(600,45,68),steady(3000,68),steady(900,84),cool(600)),
+    entry("long-finish","Long ride with a fast finish","durability","Follow a long endurance block with two sustained tempo efforts.",
+      warm(900,45,68),steady(4500,68),steady(720,85),easy(300),steady(720,86),cool(600)),
+    jumbo("labecki-sprint","Coryn Labecki sprint session","sprint","Five 20-second accelerations at 250% FTP, each followed by 4:20 easy.",
+      "coryn-labecki-sprint-workout",steady(300,55),ramp(300,60,80),easy(300,55),repeat(5,20,250,260,55),easy(420,55)),
+    jumbo("vos-tt","Marianne Vos time-trial intervals","timeTrial","A ten-second jump precedes four four-minute efforts at 107% FTP.",
+      "marianne-vos-tt-workout",steady(300,55),steady(180,75),easy(120,55),steady(180,85),easy(120,55),repeat(1,10,150,290,55),repeat(4,240,107,120,50),cool(360,50,40)),
+    jumbo("van-aert-vo2","Wout van Aert VO₂ intervals","vo2","After three openers and a rising effort, complete two sets of three two-minute efforts at 120% FTP.",
+      "wout-van-aert-vo2-max-training",warm(480,50,65),repeat(3,10,125,180,55),steady(240,85),steady(180,100),steady(60,115),easy(120,55),
+      repeat(3,120,120,120,50),easy(120,55),repeat(3,120,120,120,50),cool(180,65,55)),
+    jumbo("kuss-cadence","Sepp Kuss cadence efforts","cadence","Alternate seated 60 rpm efforts with 100 rpm lifts. Finish with two fast-leg ladders.",
+      "sepp-kuss-cadence-efforts",warm(480,50,65),repeat(3,10,125,50,55),steady(240,85),steady(180,100),steady(60,115),easy(120,55),
+      ...Array.from({length:4},()=>[steady(240,85,60),steady(60,100,100),easy(120,55)]).flat(),
+      ...[100,110,120,100,110,120].map(rpm=>steady(60,80,rpm)),cool(180,65,50)),
+    jumbo("team-endurance","Men’s team endurance session","endurance","Three short sprints lead into two ten-minute endurance blocks at 95 rpm.",
+      "mens-team-workout",warm(540,50,65),ramp(180,94,100),easy(150,55),repeat(3,20,150,240,55),{...repeat(2,600,75,300,55),onCadence:95,offCadence:95},cool(150,55,50)),
+    jumbo("team-recovery","Women’s team recovery ride","cadence","Alternate 40-second cadence steps with six-minute blocks at 70 rpm.",
+      "womens-team-recovery-ride",warm(180,55,65),{...repeat(4,30,72,30,65),onCadence:105,offCadence:90},
+      ...Array.from({length:2},()=>[...cadenceLadder(),...cadenceLadder(),...cadenceLadder(),steady(360,74,70)]).flat(),cool(120,65,55)),
+    teamSession("moonen-progressive","Puck Moonen threshold progression","threshold",
+      "Four five-minute blocks progressively trade tempo for threshold. Block times follow the event. Switchback estimates the FTP targets from its published zones.",
+      "Lotto–Soudal Ladies","https://www.zwift.com/events/view/36607",
+      [steady(300,50),steady(300,65),steady(300,80),easy(300,50),steady(900,83),easy(300,50),
+        ...[1,2,3,4].flatMap(n=>[steady(n*60,101),steady((5-n)*60,89),...(n<4?[easy(180,50)]:[])]),cool(600,55,45)])
   ]);
   const builtInIds=new Set(catalog.map(t=>t.id));
 
@@ -349,6 +419,17 @@
         description:"Keep the effort steady through the main block.",
         steps:[warm(300,40,power),steady(length-600,power),cool(300,power,40)]});
     }
+    // These sessions use changes of cadence, interval length, or position that
+    // cannot be represented by a single repeated work/recovery pair.
+    if (["cadence","strengthEndurance","timeTrial","raceSim","openers","microbursts","durability"].includes(focus)) {
+      const fitted=fitDuration(catalogWorkout,minutes);
+      const adjustment=[-4,0,2][effort];
+      for (const step of fitted.steps) {
+        if (step.kind==="repeat") step.onPower+=adjustment;
+        if (step.kind==="steady") step.power+=adjustment;
+      }
+      return validateTemplate({...fitted,id:"generated-"+focus});
+    }
     const protocols = {tempo:[480,83,120],sweetSpot:[480,90,180],threshold:[360,97,180],overUnder:[60,105,120,92],
       vo2:[180,112,180],anaerobic:[60,130,180],sprint:[15,165,165],climbing:[360,91,180]};
     const [work,power,recovery,under] = protocols[focus];
@@ -385,9 +466,11 @@
     const hours = /(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b/.exec(value);
     const time = /(\d+)\s*(?:minutes?|mins?|m)\b/.exec(value);
     const minutes = hours || time ? Math.round(Number(hours?.[1] || 0)*60 + Number(time?.[1] || 0)) : undefined;
-    const patterns = {recovery:/recovery|easy|fresh|before.*group/,vo2:/vo2/,sweetSpot:/sweet spot/,
+    const patterns = {openers:/opener|primer/,microbursts:/micro[ -]?burst/,timeTrial:/time[ -]trial/,
+      durability:/durability|fast finish/,strengthEndurance:/strength endurance|low[ -]cadence|torque/,
+      cadence:/cadence/,raceSim:/race sim|criterium/,anaerobic:/anaerobic/,recovery:/recovery|easy|fresh|before.*group/,vo2:/vo2/,sweetSpot:/sweet spot/,
       overUnder:/over[ -]under/,threshold:/threshold/,tempo:/tempo/,endurance:/endurance|aerobic|zone 2/,
-      anaerobic:/anaerobic/,sprint:/sprint/,climbing:/climb/};
+      sprint:/sprint/,climbing:/climb/};
     const focus = Object.keys(patterns).find(key=>patterns[key].test(value));
     if (minutes!==undefined && !integer(minutes,20,360)) throw Error("Choose 20 to 360 minutes.");
     if (!minutes && !focus) throw Error("Include a duration or workout focus, such as 45 minutes endurance.");
@@ -436,6 +519,6 @@
     return blocks(structure).filter(step=>Math.min(step.from,step.to)>=min).reduce((sum,step)=>sum+step.seconds,0) || undefined;
   }
 
-  return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,reviewedInterval,shortenIntervals,focuses,zones,catalog,validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,resizeDuration,durationLimits,
+  return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,reviewedInterval,shortenIntervals,focuses,zones,catalog,sourceFor:id=>sources.get(id),validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,resizeDuration,durationLimits,
     library,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite};
 });

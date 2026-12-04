@@ -14,6 +14,8 @@
     const base = endpoint?.protocol === "https:" ? endpoint.href.replace(/\/$/, "") : null;
     let token = "";
     let username = "";
+    let role = "", mustChangePassword = false;
+    const canAdmin=()=>role === "owner-viewer" || role === "admin";
     let demoSeed;
     const telemetryCache = new Map();
     let telemetryEpoch = 0;
@@ -21,7 +23,8 @@
     try { token = root.sessionStorage.getItem(storageKey) || ""; } catch {}
 
     function clearSession() {
-      token = username = "";
+      token = username = role = "";
+      mustChangePassword=false;
       clearTelemetry();
       try { root.sessionStorage.removeItem(storageKey); root.sessionStorage.removeItem(demoKey); } catch {}
       onSessionEnd();
@@ -58,6 +61,10 @@
         error.message=supportMessage(error);
         throw error;
       }
+      if (path.startsWith("owner/") && [400,403,409].includes(res.status)) {
+        const details=await res.json().catch(()=>null);
+        throw requestError(typeof details?.error === "string" ? details.error : "The admin request could not be completed.");
+      }
       if (res.status === 401 || res.status === 403) throw requestError("Sign-in or access was denied.");
       if (res.status === 429) throw requestError("Too many attempts. Try again later.");
       if (!res.ok) throw requestError(res.status === 400 ? "Check your entries and try again." :
@@ -69,6 +76,7 @@
     function validAccount(result) {
       if (typeof result?.username !== "string") return false;
       if (demoAccounts.has(result.username)) return result.role === "demo";
+      if (result.username === "notag-admin") return result.role === "admin";
       return result.username === "notag" ? result.role === "owner-viewer" : result.role === "member";
     }
     async function restore() {
@@ -77,6 +85,8 @@
       if (!validAccount(result))
         throw new Error("The service did not identify a rider account. Sign out and try again.");
       username = result.username;
+      role = result.role;
+      mustChangePassword = result.mustChangePassword === true;
     }
     async function logout() {
       const revoke=request("logout",{method:"POST"});
@@ -154,7 +164,7 @@
     }
     function openPasswordReset() {
       const {section,message,signal} = panel("Reset password", `
-        <p>Enter your saved recovery code or the one-time code the Switchback owner gave you.</p>
+        <p>Enter your saved recovery code or the one-time code your Switchback administrator gave you.</p>
         <form><label class="field">Username<input name="username" autocomplete="username" required></label>
           <label class="field">Recovery code<input name="code" type="password" autocomplete="off" required></label>
           ${passwordField}
@@ -174,13 +184,14 @@
       const {section,message,signal} = panel("Password and recovery", `
         <form id="change-password">${currentField}${passwordField}
           <div class="dialog-actions"><button class="button primary" type="submit">Change password</button></div></form>
-        <hr>
+        <div data-self-recovery><hr>
         <p>Save a one-time recovery code in your password manager. Each new code replaces the previous one and expires after 90 days.</p>
         <form id="generate-recovery">${currentField}
           <div class="dialog-actions"><button class="button" type="submit">Generate recovery code</button></div></form>
-        <label class="field" data-recovery-output hidden>Recovery code<input type="text" readonly autocomplete="off"></label>
+        <label class="field" data-recovery-output hidden>Recovery code<input type="text" readonly autocomplete="off"></label></div>
         <div class="dialog-actions"><button type="button" class="button" data-back>Back to account</button></div>`);
       section.querySelector("[data-back]").onclick = back;
+      if (role === "admin") section.querySelector("[data-self-recovery]").hidden = true;
       async function send(path,body) {
         try { return await request(path,{method:"POST",body,signal}); }
         catch (err) { throw new Error(err.message === "Sign-in or access was denied." ? "Check your current password." : err.message); }
@@ -209,7 +220,7 @@
           <div class="dialog-actions"><button type="submit" class="button primary" disabled>Generate reset code</button></div>
         </form>
         <label class="field" data-reset-code hidden>Reset codes<textarea readonly rows="2" wrap="off"></textarea></label>
-      `, "Owner account");
+      `, "Admin");
       const form=section.querySelector("form"), picker=form.elements.username;
       const output=section.querySelector("[data-reset-code]"), code=output.querySelector("textarea");
       const clearCode=()=>{ code.value=""; output.hidden=true; };
@@ -218,7 +229,7 @@
       try {
         const {riders}=await request("owner/rider-reset",{signal});
         if (signal.aborted) return;
-        if (riders.length) picker.add(new Option("All riders (except the owner and demo)","*"));
+        if (riders.length) picker.add(new Option("All rider accounts","*"));
         for (const rider of riders) picker.add(new Option(rider,rider));
         form.querySelector("button").disabled=false;
       } catch (error) {
@@ -243,43 +254,27 @@
         } finally { picker.disabled=false; }
       },message,signal);
     }
-    function openAuditLog() {
-      const {section,message,signal}=panel("Activity and sign-in log", `
-        <p>View the latest 100 events or look up a support reference from a rider’s error message. Times are shown in UTC.</p>
-        <form>
-          <label class="field">Support reference<input name="reference" maxlength="36" spellcheck="false" autocomplete="off"></label>
-          <div class="dialog-actions"><button type="submit" class="button primary">Search or refresh</button></div>
-        </form>
-        <div class="table-wrap">
-          <table><caption>Account audit events</caption><thead><tr><th scope="col">Time (UTC)</th><th scope="col">Event</th><th scope="col">Actor / rider</th><th scope="col">HTTP status</th><th scope="col">Support reference</th></tr></thead><tbody></tbody></table>
-        </div>
-      `,"Owner account");
-      const form=section.querySelector("form"), submit=form.querySelector("button"), list=section.querySelector("tbody");
-      const format=new Intl.DateTimeFormat(undefined,{dateStyle:"short",timeStyle:"medium",timeZone:"UTC"});
-      async function loadEvents() {
-        const reference=form.elements.reference.value.trim();
-        if (reference && !/^[a-f0-9-]{36}$/i.test(reference)) return message("Enter the full support reference.");
-        submit.disabled=true;
-        message("Loading events…");
-        list.replaceChildren();
-        try {
-          const {events}=await request("owner/audit"+(reference ? "?request="+encodeURIComponent(reference) : ""),{signal});
-          if (signal.aborted) return;
-          for (const event of events) {
-            const row=list.insertRow();
-            const people=[...new Set([event.actor,event.subject].filter(Boolean))].join(" / ");
-            const label=event.event.replace(":", " · ").replaceAll("_"," ");
-            for (const value of [format.format(new Date(event.occurred_at)),label,people || "—",event.status,event.request_id]) {
-              row.insertCell().textContent=value;
-            }
-          }
-          message(events.length ? events.length+" events shown." : "No events found.");
-        } catch (error) {
-          if (!signal.aborted) message(supportMessage(error));
-        } finally { submit.disabled=false; }
-      }
-      form.onsubmit=event=>{event.preventDefault();loadEvents();};
-      loadEvents();
+    function openAdminPassword() {
+      const {section,message,signal}=panel("Issue admin sign-in password", `
+        <p>This replaces the sign-in password for <strong>notag-admin</strong> and signs it out on every device. Use the temporary password within one hour to choose a new password.</p>
+        <form>${currentField}<div class="dialog-actions"><button type="submit" class="button primary">Issue temporary password</button></div></form>
+        <label class="field" data-admin-output hidden>Temporary password for notag-admin<input readonly autocomplete="off" spellcheck="false"></label>`,"Admin");
+      const result=section.querySelector("[data-admin-output]"), input=result.querySelector("input");
+      section.closest("dialog").addEventListener("close",()=>{input.value="";result.hidden=true;},{once:true});
+      submitPassword(section.querySelector("form"),async body=>{
+        input.value=""; result.hidden=true;
+        const value=await request("owner/admin-password",{method:"POST",body,signal});
+        if (signal.aborted) return;
+        input.value=value.password; result.hidden=false;
+        section.querySelector("form").hidden=true;
+        input.focus(); input.select();
+        message("Save this password in your password manager before closing.");
+      },message,signal);
+    }
+    function renderAdmin(section,signal) {
+      if (!canAdmin()) return;
+      root.SwitchbackAdmin.mount(section,{request,signal,owner:role==="owner-viewer",mustChangePassword,
+        resetRider:openRiderReset, issueAdminPassword:openAdminPassword, changePassword:()=>openPasswordSettings(close)});
     }
     const providers = {garmin:"Garmin Connect",intervals:"Intervals.icu"};
     const providerHelp = {
@@ -303,10 +298,10 @@
       const owner = username === "notag";
       const demo = demoAccounts.has(username);
       const content = (owner ? '<p>Manage owner connections in the private repository under <strong>Settings → Secrets and variables → Actions</strong>. Garmin imports and optional Zwift delivery use separate secrets.</p>' :
+          role === "admin" ? '<p>Use Admin to review account activity and manage rider access.</p>' :
           demo ? '<p>This sample calendar uses synthetic rides and no provider keys. Changes stay in this browser tab until you sign out.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
         '<div class="dialog-actions">'+(username && !demo ? '<button class="button" data-password-settings>Password &amp; recovery</button>' : '')+
-        (owner ? '<button class="button" data-rider-reset>Reset a rider’s password</button><button class="button" data-audit-log>Audit log</button>' : '')+
         '<button class="button" data-account-logout>Sign out</button></div>';
       const {section,message,signal} = target ? accountPage(target,content,pageSignal) :
         panel(username && !owner && !demo ? "Account connections" : "Rider account",content,username || "Switchback");
@@ -315,11 +310,7 @@
         await logout().catch(() => {});
       };
       if (username && !demo) section.querySelector("[data-password-settings]").onclick = () => openPasswordSettings(target ? close : undefined);
-      if (owner) {
-        section.querySelector("[data-rider-reset]").onclick=openRiderReset;
-        section.querySelector("[data-audit-log]").onclick=openAuditLog;
-      }
-      if (owner || demo) return;
+      if (owner || demo || role === "admin") return;
       if (!username) return message("Your session could not be loaded. Retry the dashboard, or sign out.");
       const form = section.querySelector("form");
       const submit = form.querySelector("button");
@@ -384,18 +375,20 @@
     }
     async function activitySummaries(oldest,newest,signal) {
       if (!username || demoAccounts.has(username)) return {activities:[],status:"unconnected"};
-      return cachedTelemetry({oldest,newest},signal);
+      return cachedTelemetry({oldest,newest,timeZone:root.RidePlanner.clock.zone()},signal);
     }
     async function activityDetail(activity,signal) {
       const empty = {streams:{},intervals:[]};
       if (!username || demoAccounts.has(username)) return {...empty,status:"unconnected"};
-      let id = activity.providerId;
+      let id = activity.providerId, date = activity.providerDate || activity.date;
       if (!id) {
         const result = await activitySummaries(activity.date,activity.date,signal);
         if (result.status !== "ok") return {...empty,status:result.status};
-        id = root.RideTelemetry.mergeActivities([activity],result.activities)[0].providerId;
+        const matched=root.RideTelemetry.mergeActivities([activity],result.activities)[0];
+        id=matched.providerId;
+        date=matched.providerDate || date;
       }
-      return id ? cachedTelemetry({id,date:activity.providerDate || activity.date},signal) : {...empty,status:"unmatched"};
+      return id ? cachedTelemetry({id,date},signal) : {...empty,status:"unmatched"};
     }
     function getDemoSeed(date) {
       if (demoSeed?.date !== date) {
@@ -412,7 +405,21 @@
       root.sessionStorage.setItem(demoKey,JSON.stringify(initial));
       return initial;
     }
-    return {restore, logout, openLogin, openMember, activitySummaries, activityDetail, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username, isDemo:()=>demoAccounts.has(username),
+    const community = {
+      list(before, query, mine) {
+        const params = new URLSearchParams();
+        if (before) params.set("before",before);
+        if (query) params.set("q",query);
+        if (mine) params.set("mine","1");
+        return request("community/workouts?" + params);
+      },
+      publish(recipe) {
+        const {id,name,focus,description,steps} = recipe;
+        return request("community/workouts",{method:"PUT",body:{id,name,focus,description,steps}});
+      },
+      unshare(id) { return request("community/workouts",{method:"POST",body:{unshare:id}}); }
+    };
+    return {community, renderAdmin, canAdmin, isDedicatedAdmin:()=>role === "admin", restore, logout, openLogin, openMember, activitySummaries, activityDetail, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username, isDemo:()=>demoAccounts.has(username),
       async readEditableBoard() {
         const result = await request("editable-board");
         if (!demoAccounts.has(username)) return result;

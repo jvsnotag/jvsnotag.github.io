@@ -129,7 +129,7 @@
   function collected(state) {
     const rows = state.activities || [];
     const merged = window.RideTelemetry?.mergeActivities
-      ? window.RideTelemetry.mergeActivities(rows,[...providerRows.values()]) : rows;
+      ? window.RideTelemetry.mergeActivities(rows,[...providerRows.values()].map(row=>window.RideAdaptive.inTimeZone(row))) : rows;
     return applyMetadata(merged,state.settings);
   }
   function inclusiveStart(through, days) {
@@ -141,7 +141,7 @@
   }
   function fetchSummaries(api,start,end) {
     if (!api.activitySummaries || !start || !end || end < start || dateValue(end) - dateValue(start) >= 366 * oneDay) return Promise.resolve();
-    const key = start + '/' + end, previous = summaryRequests.get(key);
+    const key = start + '/' + end + '/' + window.RidePlanner.clock.zone(), previous = summaryRequests.get(key);
     if (previous && Date.now() - previous.time < 300000) return previous.promise;
     const epoch = generation;
     const promise = Promise.resolve().then(() => api.activitySummaries(start,end)).then(result => {

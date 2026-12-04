@@ -1,0 +1,161 @@
+/* Administrative activity and credential tools. Requests are authorized independently by the service. */
+(function (root) {
+  "use strict";
+  const categories = [
+    ["","All events"], ["authentication","Sign-ins and access"], ["passwords","Passwords and recovery"],
+    ["training","Calendar and workouts"], ["integrations","Connections and sync"], ["operations","Service operations"]
+  ];
+  const names = {
+    sign_in:"Sign-in", sign_out:"Sign-out", owner_recovery_code_issued:"Rider reset code",
+    admin_password_issued:"Temporary admin password", owner_audit_view:"Audit log opened",
+    calendar_access:"Calendar opened", calendar_change:"Calendar saved", zwift_push:"Push to Zwift",
+    garmin_refresh:"Garmin refresh", audit_export:"Audit archive", integration_access:"Connection status checked"
+  };
+  const reasons = {
+    incorrect_password:"The username was recognized and the password check failed.",
+    unknown_account:"The supplied username did not match an active account.",
+    session_expired:"The session reached its expiry time.",
+    session_credential_changed:"The account credentials changed after sign-in.",
+    recovery_code_expired:"The recovery code expired before use.",
+    recovery_code_invalid_or_used:"The code could not be verified or was already used.",
+    rate_limited:"The account service is limiting repeat requests.",
+    service_error:"The service encountered an unexpected error."
+  };
+  function friendly(value) {
+    const words=String(value || "").replaceAll("_"," ");
+    return words.slice(0,1).toUpperCase()+words.slice(1);
+  }
+  function make(tag,text,className) {
+    const el=document.createElement(tag);
+    if (text!==undefined) el.textContent=text;
+    if (className) el.className=className;
+    return el;
+  }
+  function mount(section,{request,signal,owner,mustChangePassword,changePassword,resetRider,issueAdminPassword}) {
+    if (mustChangePassword) {
+      section.innerHTML='<article class="workspace-card admin-setup"><h2>Choose your admin password</h2><p>Replace your temporary password to access the audit log and rider account tools. You’ll sign in again after saving.</p><button class="button primary" type="button">Change password</button></article>';
+      section.querySelector("button").onclick=changePassword;
+      return;
+    }
+    section.innerHTML=`<nav class="admin-tabs" aria-label="Admin tools">
+      <button type="button" aria-pressed="true" data-tab="log">Activity log</button>
+      <button type="button" aria-pressed="false" data-tab="signin">Sign-ins</button>
+      <button type="button" aria-pressed="false" data-tab="accounts">Account access</button></nav>
+      <section data-log class="workspace-card admin-card">
+        <header><h2>Activity and sign-in log</h2><p>Filter account events or look up the support reference from an error message.</p></header>
+        <form class="admin-filters">
+          <label class="field">Event category<select name="group"></select></label>
+          <label class="field">Outcome<select name="outcome"><option value="">All outcomes</option><option value="error">Failed</option><option value="ok">Successful</option></select></label>
+          <label class="field">Time range<select name="period"><option value="1">Last 24 hours</option><option selected value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="">All time</option></select></label>
+          <label class="field">Account<input name="rider" maxlength="80" autocomplete="off" placeholder="Actor or affected rider"></label>
+          <label class="field admin-ref">Support reference<input name="request" maxlength="36" spellcheck="false" autocomplete="off" placeholder="Request ID"></label>
+          <div class="admin-filter-actions"><button type="submit" class="button primary">Apply filters</button><button type="reset" class="button">Clear</button></div>
+        </form>
+        <div class="admin-results-head"><h3>Events</h3><button type="button" class="button" data-refresh>Refresh</button></div>
+        <p class="admin-status" data-status role="status"></p><div class="admin-events"></div>
+        <nav class="admin-pages" aria-label="Event pages"><button class="button" data-prev type="button">Newer</button><span data-page></span><button class="button" data-next type="button">Older</button></nav>
+      </section>
+      <section class="workspace-card admin-card" data-accounts hidden><h2>Account access</h2>
+        <div class="admin-access-row"><div><h3>Rider password reset</h3><p>Generate a 24-hour recovery code for one rider or all eligible riders. Give each rider their own code.</p></div>
+        <button type="button" class="button" data-reset>Reset rider passwords</button></div>
+        ${owner ? '<div class="admin-access-row"><div><h3>Dedicated administrator</h3><p>Set up or recover <strong>notag-admin</strong>. Issuing a temporary password revokes its current credentials and sessions.</p></div><button type="button" class="button" data-issue>Issue admin sign-in password</button></div>' : ''}
+      </section>`;
+    const get=q=>section.querySelector(q);
+    const log=get("[data-log]"), accounts=get("[data-accounts]"), form=get("form");
+    const rows=get(".admin-events"), status=get("[data-status]"), prev=get("[data-prev]"), next=get("[data-next]");
+    for (const [value,label] of categories) form.elements.group.add(new Option(label,value));
+    get("[data-reset]").onclick=resetRider;
+    if (owner) get("[data-issue]").onclick=issueAdminPassword;
+    section.querySelectorAll("[data-tab]").forEach(tab=>tab.onclick=()=>{
+      currentTab=tab.dataset.tab;
+      log.hidden=currentTab==="accounts"; accounts.hidden=!log.hidden;
+      if (!log.hidden) {
+        form.elements.group.closest("label").hidden=currentTab==="signin";
+        log.querySelector("h2").textContent=currentTab==="signin" ? "Sign-in history" : "Activity and sign-in log";
+        firstPage();
+      }
+      section.querySelectorAll("[data-tab]").forEach(item=>item.setAttribute("aria-pressed",String(item===tab)));
+    });
+    let currentTab="log", cursors=[null], following=null, filters, sequence=0;
+    function readFilters() {
+      const result=new URLSearchParams();
+      for (const name of ["group","outcome","rider","request"]) {
+        const value=form.elements[name].value.trim();
+        if (value) result.set(name,value);
+      }
+      if (currentTab==="signin") result.set("group","signin");
+      if (form.elements.period.value) result.set("since",new Date(Date.now()-Number(form.elements.period.value)*86400000).toISOString());
+      return result;
+    }
+    function showEvent(event,format) {
+      const [action,reason]=event.event.split(":");
+      const wrap=make("details",undefined,"admin-event");
+      const summary=make("summary");
+      const outcome=event.status<400 ? "Success" : "Failed";
+      summary.append(make("span",names[action] || friendly(action),"admin-action"),
+        make("span",event.actor || event.subject || "Unidentified","admin-actor"),
+        make("time",format.format(new Date(event.occurred_at)),"admin-time"),
+        make("span",outcome,"admin-outcome "+(event.status<400 ? "ok" : "failed")));
+      const detail=make("dl",undefined,"admin-detail");
+      for (const [label,value] of [["Actor",event.actor],["Affected account",event.subject],["HTTP status",String(event.status)],
+          ["Recorded at (UTC)",event.occurred_at],["Support reference",event.request_id],["Event",event.event]]) {
+        detail.append(make("dt",label),make("dd",value || "—"));
+      }
+      wrap.append(summary);
+      if (reason) wrap.append(make("p",reasons[reason] || friendly(reason)+".","admin-reason"));
+      wrap.append(detail);
+      const actions=make("div",undefined,"admin-event-actions");
+      if (event.subject || event.actor) {
+        const filter=make("button","Filter by account","button"); filter.type="button";
+        filter.onclick=()=>{
+          form.elements.rider.value=event.subject || event.actor;
+          form.elements.request.value="";
+          firstPage(); form.elements.rider.focus();
+        };
+        actions.append(filter);
+      }
+      if (root.navigator.clipboard?.writeText) {
+        const copy=make("button","Copy support reference","button"); copy.type="button";
+        copy.onclick=async()=>{
+          try {await root.navigator.clipboard.writeText(event.request_id);copy.textContent="Reference copied";}
+          catch {copy.textContent="Select the reference above to copy";}
+        };
+        actions.append(copy);
+      }
+      wrap.append(actions); rows.append(wrap);
+    }
+    async function load() {
+      const version=++sequence;
+      const query=new URLSearchParams(filters);
+      if (cursors.at(-1)) query.set("before",String(cursors.at(-1)));
+      prev.disabled=next.disabled=true;
+      following=null; rows.replaceChildren();
+      status.textContent="Loading events…"; get("[data-page]").textContent="";
+      try {
+        const {events,next:cursor}=await request("owner/audit?"+query,{signal});
+        if (signal.aborted || sequence!==version) return;
+        const zone=root.RidePlanner?.clock?.zone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const format=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
+        for (const event of events) showEvent(event,format);
+        following=cursor;
+        status.textContent=events.length ? events.length+" events · "+zone+" · Select an event for details." : "No events match these filters.";
+        get("[data-page]").textContent="Page "+cursors.length;
+      } catch (error) {
+        if (signal.aborted || sequence!==version) return;
+        status.textContent=error.message+(error.requestId ? " Support reference "+error.requestId : "");
+      } finally {
+        if (!signal.aborted && sequence===version) {
+          prev.disabled=cursors.length<2; next.disabled=!following;
+        }
+      }
+    }
+    function firstPage() {cursors=[null]; filters=readFilters(); load();}
+    prev.onclick=()=>{if (cursors.length>1) {cursors.pop();load();}};
+    next.onclick=()=>{if (following) {cursors.push(following);load();}};
+    form.onsubmit=e=>{e.preventDefault();firstPage();};
+    form.onreset=()=>queueMicrotask(firstPage);
+    get("[data-refresh]").onclick=firstPage;
+    firstPage();
+  }
+  root.SwitchbackAdmin={mount};
+})(window);

@@ -38,9 +38,9 @@
     return sorted.length%2 ? sorted[mid] : (sorted[mid-1]+sorted[mid])/2;
   };
 
-  function recentWeeklyMinutes(activities,today) {
+  function recentWeeklyMinutes(activities,today,zone) {
     const start = addDays(today,-28);
-    const rows = activities.filter(a=>a.date >= start && a.date < today && adaptive.isRecordedRide(a) && a.minutes > 0);
+    const rows = activities.map(a=>adaptive.inTimeZone(a,zone)).filter(a=>a.date >= start && a.date < today && adaptive.isRecordedRide(a) && a.minutes > 0);
     return new Set(rows.map(a=>a.date)).size >= 4 ? sumMinutes(rows)/4 : null;
   }
 
@@ -196,7 +196,7 @@
     const startDate=recovery && afterLast<addDays(monday(today),7) ? addDays(monday(today),7) : afterLast;
     const next=state.workouts.filter(w=>w.type==="race" && w.date>=startDate).sort(byDate)[0];
     const eventDate=next?.date || addDays(startDate,84);
-    const weeklyHours=Math.min(25,Math.max(1,Math.round((recentWeeklyMinutes(state.activities,today) ?? 360)/30)/2));
+    const weeklyHours=Math.min(25,Math.max(1,Math.round((recentWeeklyMinutes(state.activities,today,planner.clock.zone(state.settings)) ?? 360)/30)/2));
     const config={startDate,eventDate,goal:"gravel",weeklyHours,weekdays:[0,2,4,6],
       eventName:next?.title || "Goal event",eventMinutes:Math.round(next?.minutes || 180)};
     const draft=normalize(config,state);
@@ -233,10 +233,10 @@
     return Math.max(.45,1-Math.max(0,length-2-index%length)*(settings.buildStep ?? 8)/100);
   }
 
-  function planSpeed(plan,activities) {
+  function planSpeed(plan,activities,zone) {
     if (plan.targets?.speedKmh) return plan.targets.speedKmh;
     const start=addDays(plan.startDate,-90);
-    const rides=activities.filter(a=>a.date>=start && a.date<plan.startDate && adaptive.isRecordedRide(a) && a.km>0 && a.minutes>0);
+    const rides=activities.map(a=>adaptive.inTimeZone(a,zone)).filter(a=>a.date>=start && a.date<plan.startDate && adaptive.isRecordedRide(a) && a.km>0 && a.minutes>0);
     const speed=sumMinutes(rides)>0 ? rides.reduce((n,a)=>n+a.km,0)*60/sumMinutes(rides) : null;
     return speed>=3 && speed<=80 ? speed : null;
   }
@@ -272,10 +272,10 @@
     const overlap=otherPlans.find(p=>p.startDate<=plan.eventDate && p.eventDate>=plan.startDate);
     if (overlap) throw Error("These dates overlap "+overlap.name+". Edit that plan or choose a different date range.");
     if (otherPlans.length>=40) throw Error("This calendar already has 40 plans.");
-    const matches=adaptive.matchPlannedRides(state.workouts,state.activities);
-    const remaining=adaptive.unlinkedActivities(state.activities,matches,state.workouts);
-    const independent=new Set(remaining);
-    const activities=state.activities.map(a=>independent.has(a) ? a : {...a,date:adaptive.recordedRideStart(a)?.date || a.date});
+    const zone=planner.clock.zone(state.settings);
+    const activities=state.activities.map(a=>adaptive.inTimeZone(a,zone));
+    const matches=adaptive.matchPlannedRides(state.workouts,activities,zone);
+    const remaining=adaptive.unlinkedActivities(activities,matches,state.workouts,zone);
     const recorded=new Set(activities.map(a=>a.date));
     const unlinked=new Map();
     for (const a of remaining) {
@@ -336,7 +336,7 @@
       return !adaptive.recordingsMayReplace(w,sameDay) || (w.date>=today && !w.done && adaptive.matchesFollowUp(w,sameDay));
     });
     const eventCommitments=plan.events.filter(e=>e.date>=today && !adaptive.recordingsMayReplace({type:"race"},unlinked.get(e.date)||[]));
-    const speed=planSpeed(plan,state.activities);
+    const speed=planSpeed(plan,state.activities,planner.clock.zone(state.settings));
     const overrides=new Map((plan.targets?.weeks || []).map(row=>[row.week,row]));
     if (!speed && [...overrides.values()].some(row=>row.km>0))
       throw Error("Enter a planning speed to translate your distance target into ride time.");
@@ -354,7 +354,7 @@
       committedDistance.set(week,(committedDistance.get(week)||0)+km);
     }
     const approachIndex=approaches.indexOf(plan.approach);
-    const baseline=recentWeeklyMinutes(activities,today);
+    const baseline=recentWeeklyMinutes(activities,today,zone);
     const cap=Math.min(plan.weeklyHours*60,sumMinutes(plan.schedule));
     const recoveryThisWeek=state.workouts.some(w=>monday(w.date)===monday(today) && w.phase==="Recovery" && (!w.planId || w.planId!==plan.id));
     const first=monday(plan.startDate);
@@ -452,7 +452,7 @@
     const overrides=new Map((plan.targets?.weeks || []).map(row=>[row.week,row]));
     const scheduled=new Map(plan.schedule.map(row=>[row.day,row]));
     const events=new Map(plan.events.map(e=>[e.date,e]));
-    const speed=planSpeed(plan,state.activities);
+    const speed=planSpeed(plan,state.activities,planner.clock.zone(state.settings));
     const weeklyCap=Math.min(plan.weeklyHours*60,sumMinutes(plan.schedule));
     const zero=()=>({load:0,minutes:0,km:0});
     const owned=state.workouts.filter(w=>within(w.date,plan) && (w.planId===plan.id || (!w.planId && generatedId(w.id))));
@@ -516,8 +516,9 @@
     }
     for (const a of activities) {
       const category=activitySport(a);
-      if (!days.has(a.date) || (sport!=="all" && sport!==category)) continue;
-      const entry=days.get(a.date).actual;
+      const date=adaptive.recordedDay(a,planner.clock.zone(state.settings));
+      if (!days.has(date) || (sport!=="all" && sport!==category)) continue;
+      const entry=days.get(date).actual;
       entry.minutes+=a.minutes || 0;
       entry.load+=adaptive.activityLoad(a,state.settings?.ftp);
       entry.km=addKm(entry.km,category==="strength" ? 0 : Number.isFinite(a.km) ? a.km : null);
@@ -575,7 +576,7 @@
         (p.events.length ? '<b class="annual-race-mark" aria-label="Goal event">'+esc(p.events.map(e=>e.priority).sort()[0])+'</b>' : '')+'</button>').join("");
       const activePhase=[...current.phases.keys()].join(" · ");
       const optionsList=(pairs,sel)=>pairs.map(([key,name])=>'<option value="'+key+'"'+(key===sel?' selected':'')+'>'+name+'</option>').join("");
-      const speed=planSpeed(plan,state.activities);
+      const speed=planSpeed(plan,state.activities,planner.clock.zone(state.settings));
       const info=metric==="km" ? (speed ? 'Scheduled distance uses '+(Math.round(speed*10)/10)+' km/h. Recorded distance comes from your rides.' :
         'Enter a planning speed in Edit targets to see distance estimates. A dash means distance is unavailable.') :
         metric==="load" ? 'TSS uses recorded load where available and a training-load estimate otherwise.' : '';
@@ -701,7 +702,7 @@
         input("Plan end date",'name="fitnessEnd" type="date" required min="'+esc(draft.startDate)+'" value="'+esc(fitnessEnd)+'"');
     }
     function approachPage() {
-      const recent = recentWeeklyMinutes(state.activities,api.today);
+      const recent = recentWeeklyMinutes(state.activities,api.today,planner.clock.zone(state.settings));
       const history = recent===null ? "Your weekly availability sets the starting point until more rides are recorded." :
         "Your recorded cycling averaged "+api.duration(Math.round(recent))+" per week over the past four weeks.";
       const opts = approaches.map((value,i)=>'<label class="builder-approach"><input type="radio" required name="approach" value="'+value+'"'+
@@ -1120,12 +1121,8 @@
       throw Error("Choose a current or upcoming plan to remove.");
     const remaining=plans.filter(p=>p!==plan).map(({source,...p})=>p);
     const eventIds=new Set(plan.events.map(e=>e.id));
-    const recorded=new Set();
-    for (const a of state.activities) {
-      recorded.add(a.date);
-      const start=adaptive.recordedRideStart(a);
-      if (start) recorded.add(start.date);
-    }
+    const zone=planner.clock.zone(state.settings);
+    const recorded=new Set(state.activities.map(a=>adaptive.recordedDay(a,zone)));
     let removed=0, ridesRemoved=0, kept=0, eventsKept=0;
     const workouts=[];
     for (const w of state.workouts) {

@@ -61,8 +61,9 @@
   }
   function stepText(step,ftp) {
     const power=n=>n+"%"+(ftp>0?" ("+Math.round(ftp*n/100)+" W)":"");
-    if (step.kind==="repeat") return step.count+" × ["+clock(step.onSeconds)+" at "+power(step.onPower)+" + "+clock(step.offSeconds)+" at "+power(step.offPower)+"]";
-    return clock(step.seconds)+" at "+(step.power==null ? power(step.from)+" → "+power(step.to) : power(step.power));
+    const rpm=n=>n ? ", "+n+" rpm" : "";
+    if (step.kind==="repeat") return step.count+" × ["+clock(step.onSeconds)+" at "+power(step.onPower)+rpm(step.onCadence)+" + "+clock(step.offSeconds)+" at "+power(step.offPower)+rpm(step.offCadence)+"]";
+    return clock(step.seconds)+" at "+(step.power==null ? power(step.from)+" → "+power(step.to) : power(step.power))+rpm(step.cadence);
   }
   function summary(template,ftp) {
     const metrics=library.metrics(template);
@@ -76,12 +77,14 @@
         '<div><dt><i class="studio-z'+i+'"></i>Z'+(i+1)+' · '+zoneNames[i]+'</dt><dd>'+clock(s)+'</dd></div>').join("")+'</dl></details>';
   }
   function recordings(state) {
-    const matches=adaptive.matchPlannedRides(state.workouts,state.activities);
+    const zone=planner.clock.zone(state.settings);
+    const matches=adaptive.matchPlannedRides(state.workouts,state.activities,zone);
     const days=new Map();
-    for (const a of adaptive.unlinkedActivities(state.activities,matches,state.workouts)) {
+    for (const a of adaptive.unlinkedActivities(state.activities,matches,state.workouts,zone)) {
       if (!adaptive.isRecordedRide(a)) continue;
-      if (!days.has(a.date)) days.set(a.date,[]);
-      days.get(a.date).push(a);
+      const date=adaptive.recordedDay(a,zone);
+      if (!days.has(date)) days.set(date,[]);
+      days.get(date).push(a);
     }
     return days;
   }
@@ -115,7 +118,7 @@
     rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
     const pinnedIds=rows.filter(w=>w!==workout && !canEditScheduled(state,w,today,recorded)).map(w=>w.id);
     const projection=adaptive.replan(rows,{...state.settings?.adaptive,plan:state.settings?.plan,plans:state.settings?.plans,
-      today,ftp:state.settings?.ftp,activities:state.activities,rideReviews:state.settings?.rideReviews,wellness:state.wellness || [],pinnedIds});
+      today,timeZone:planner.clock.zone(state.settings),ftp:state.settings?.ftp,activities:state.activities,rideReviews:state.settings?.rideReviews,wellness:state.wellness || [],pinnedIds});
     const selected=workout && projection.workouts.find(w=>w.id===workout.id);
     const changes=projection.changes.filter(c=>c.id!==workout?.id);
     const changed=new Set(changes.map(c=>c.id));
@@ -264,11 +267,13 @@
         try {shown=fromWorkout(target);} catch {shown=null;}
       }
       const desc=target?.notes || shown?.description || "";
+      const source=shown && library.sourceFor(shown.id);
+      const sourceLink=source ? '<p><a href="'+escape(source.url)+'" target="_blank" rel="noopener noreferrer">Published '+escape(source.team)+' workout</a></p>' : "";
       const content=shown ? summary(shown,state.settings.ftp)+workSteps(shown) :
         '<p>'+escape(api.duration(target.minutes))+' · '+escape(target.type)+'</p>'+
         (target.type==="rest" ? "" : '<p class="studio-note">This session has written instructions. Customize it to choose structured power targets.</p>');
       const root=panel(target?"Scheduled workout":personal?"My workouts":"Workout library",target?.title || draft.name,
-        '<p class="studio-description">'+escape(desc)+'</p>'+(!target?durationControl(draft):"")+'<div data-duration-preview>'+content+'</div><div class="dialog-actions">'+
+        '<p class="studio-description">'+escape(desc)+'</p>'+sourceLink+(!target?durationControl(draft):"")+'<div data-duration-preview>'+content+'</div><div class="dialog-actions">'+
         (shown && (!target || !target.done && target.type!=="rest" && !target.plannedRide && target.followUp?.choice!=="replace")?button("download","Download .zwo"):"")+
         (api.canEdit() ? (target && mutable ? button("remove","Remove from calendar") : "")+
           (mutable ? button("edit",personal||target?"Edit workout":"Customize"):"")+button("duplicate",fallback?"Create similar workout":"Duplicate")+
@@ -286,13 +291,15 @@
         return '<label class="field">'+caption+'<input data-value="'+key+'" '+(isTime?'type="text" required':'type="number" required min="'+(key==="count"?1:20)+'" max="'+(key==="count"?50:250)+'" step="'+(key==="count"?"1":"any")+'"')+
           ' value="'+escape(isTime&&Number.isFinite(s[key]) ? clock(s[key]) : s[key])+'"></label>';
       };
+      const rpm=(key,caption)=>'<label class="field">'+caption+'<input data-cadence="'+key+'" type="number" min="30" max="200" step="1" placeholder="Optional" value="'+escape(s[key]??"")+'"></label>';
+      const cadenceFields=s.kind==="repeat" ? rpm("onCadence","Work rpm")+rpm("offCadence","Recovery rpm") : rpm("cadence","Cadence (rpm)");
       const fields=s.kind==="repeat" ? v("count","Repeats")+v("onSeconds","Work (m:ss)","time")+v("onPower","Work % FTP")+
         v("offSeconds","Recovery (m:ss)","time")+v("offPower","Recovery % FTP") :
         v("seconds","Duration (m:ss)","time")+(s.power==null ? v("from","Start % FTP")+v("to","Finish % FTP") : v("power","% FTP"));
       return '<fieldset class="studio-step" data-step="'+i+'"><legend>Step '+(i+1)+'</legend><div class="studio-step-heading">'+
         '<label class="field">Step type<select data-kind>'+opts(labels,s.kind)+'</select></label>'+
         '<label class="field">Step name<input maxlength="80" data-label value="'+escape(s.label||"")+'" placeholder="'+labels[s.kind]+'"></label></div>'+
-        '<div class="studio-step-inputs">'+fields+'</div><div class="studio-row-actions">'+
+         '<div class="studio-step-inputs">'+fields+'</div><details'+(s.cadence||s.onCadence||s.offCadence?' open':'')+'><summary>Cadence targets</summary><div class="studio-step-inputs">'+cadenceFields+'</div></details><div class="studio-row-actions">'+
         [['up','Move up',i===0],['down','Move down',i+1===draft.steps.length],['remove','Remove step',false]].map(([id,label,disabled])=>
           '<button type="button" class="studio-link" data-row="'+id+'" aria-label="'+label+' '+(i+1)+'"'+(disabled?' disabled':'')+'>'+label+'</button>').join("")+'</div></fieldset>';
     }
@@ -317,6 +324,9 @@
           const step=draft.steps[Number(field.dataset.step)];
           const label=field.querySelector("[data-label]").value.trim();
           if (label) step.label=label;else delete step.label;
+          for (const el of field.querySelectorAll("[data-cadence]")) {
+            if (el.value==="") delete step[el.dataset.cadence]; else step[el.dataset.cadence]=el.valueAsNumber;
+          }
           for (const el of field.querySelectorAll("[data-value]")) {
             const k=el.dataset.value;
             step[k]=k==="seconds" || k.endsWith("Seconds") ? parseClock(el.value) : Number(el.value);

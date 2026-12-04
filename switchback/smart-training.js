@@ -83,7 +83,7 @@
     const state = host().getState();
     const settings = effectiveSettings(state,today);
     const since = window.RidePlanner.addDays(today, -6);
-    const week = state.activities.filter(a => a.date >= since && a.date <= today);
+    const week = state.activities.filter(a => {const day=window.RideAdaptive.recordedDay(a);return day >= since && day <= today;});
     const load = week.reduce((sum, a) => sum + window.RideAdaptive.activityLoad(a, state.settings.ftp), 0);
     const mode=settings.fatigueDetection && settings.workoutSwap ? "Automatic swaps on" : "Automatic swaps off";
     byId("smart-summary").textContent = mode + " · " + settings.approach + " approach" +
@@ -98,7 +98,7 @@
     const signal = byId("smart-load-signal");
     signal.hidden = true;
     if (selected >= today && settings.fatigueDetection) {
-      const inputs = [today,state.workouts,state.activities,state.wellness,state.settings.adaptive,state.settings.ftp,state.settings.plan,state.settings.plans,state.settings.rideReviews];
+      const inputs = [today,window.RidePlanner.clock.zone(),state.workouts,state.activities,state.wellness,state.settings.adaptive,state.settings.ftp,state.settings.plan,state.settings.plans,state.settings.rideReviews];
       if (!cachedForecast || !inputs.every((v,i) => v === cachedForecast.inputs[i])) {
         cachedForecast = {inputs,days:host().replan(state.workouts).days};
       }
@@ -118,7 +118,7 @@
     const matches = plannedMatches || window.RideAdaptive.matchPlannedRides(state.workouts,state.activities);
     const candidates = host().replacementRides(selected,matches);
     if (!candidates.length) return;
-    const recorded = window.RideAdaptive.unlinkedActivities(state.activities.filter(a => a.date === selected), matches, state.workouts)
+    const recorded = window.RideAdaptive.unlinkedActivities(state.activities.filter(a => window.RideAdaptive.recordedDay(a) === selected), matches, state.workouts)
       .filter(window.RideAdaptive.isRecordedRide);
     const ids = recorded.map(a => String(a.id)).sort();
     const pending = pendingReview(state, selected, today, recorded);

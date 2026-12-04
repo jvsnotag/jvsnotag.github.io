@@ -2,8 +2,8 @@
 (() => {
   "use strict";
 
-  let state, api, folder, exportStart;
-  const periodEnd = () => window.RidePlanner.addDays(exportStart, 13);
+  let state, api, folder;
+  const periodEnd = () => window.RidePlanner.addDays(api.today, 13);
   const dateLabel = date => new Date(date + "T12:00:00").toLocaleDateString("en-US", {month:"short", day:"numeric"});
   const panel = () => document.querySelector("#dialog[open] #ride-devices");
 
@@ -12,8 +12,9 @@
     const remaining = window.RideAdaptive.unlinkedActivities(state.activities, matches, state.workouts);
     const ridesByDate = new Map();
     for (const a of remaining.filter(window.RideAdaptive.isRecordedRide)) {
-      if (!ridesByDate.has(a.date)) ridesByDate.set(a.date, []);
-      ridesByDate.get(a.date).push(a);
+      const date=window.RideAdaptive.recordedRideStart(a)?.date || a.date;
+      if (!ridesByDate.has(date)) ridesByDate.set(date, []);
+      ridesByDate.get(date).push(a);
     }
     const planned = state.workouts.filter(w => w && !w.done &&
       (!ridesByDate.has(w.date) || window.RideAdaptive.matchesFollowUp(w,ridesByDate.get(w.date))));
@@ -22,7 +23,7 @@
 
   function fileFor(id) {
     const workout = state.workouts.find(w => w.id === id);
-    if (!workout || workout.done || workout.date < exportStart) return null;
+    if (!workout || workout.done || workout.date < api.today) return null;
     // Include the whole day so filenames match the folder export for same-title rides.
     return exportsBetween(workout.date, workout.date).files.find(file => file.id === id);
   }
@@ -94,8 +95,8 @@
   function renderWorkouts() {
     const root = panel();
     if (!root) return;
-    const {files, skipped} = exportsBetween(exportStart, periodEnd());
-    root.querySelector(".device-window").textContent = dateLabel(exportStart) + " – " + dateLabel(periodEnd());
+    const {files, skipped} = exportsBetween(api.today, periodEnd());
+    root.querySelector(".device-window").textContent = dateLabel(api.today) + " – " + dateLabel(periodEnd());
     root.querySelector("#device-download-count").textContent = files.length + (files.length === 1 ? " workout" : " workouts");
     const list = root.querySelector("#device-download-list");
     const rows = files.map(file =>
@@ -117,32 +118,17 @@
     return folder.sync();
   }
 
-  function scheduleRollover() {
-    const now = new Date();
-    const midnight = new Date(now);
-    midnight.setHours(24, 0, 0, 0);
-    setTimeout(() => {
-      const date = new Date(); // The timer can run late after the riding computer sleeps.
-      exportStart = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"),
-        String(date.getDate()).padStart(2, "0")].join("-");
-      refreshFolder();
-      scheduleRollover();
-    }, midnight - now);
-  }
-
   function initDownloads(appState, appApi) {
     state = appState;
     api = appApi;
-    exportStart = api.today;
   }
 
   function init(appState, appApi) {
     initDownloads(appState, appApi);
     folder = window.RideZwiftFolder.create({
-      getFiles: () => Object.fromEntries(exportsBetween(exportStart, periodEnd()).files.map(file => [file.filename, file.xml])),
+      getFiles: () => Object.fromEntries(exportsBetween(api.today, periodEnd()).files.map(file => [file.filename, file.xml])),
       onStatus: renderFolder
     });
-    scheduleRollover();
     return folder.configure();
   }
 
