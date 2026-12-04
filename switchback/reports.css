@@ -227,3 +227,11 @@ details.rp-card > summary { margin:0; }
 .fit-data-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .fit-data-scroll th, .fit-data-scroll td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
 .fit-data-scroll thead th { position: sticky; top: 0; background: var(--surface); }
+
+.fit-time-tools, .fit-stress-heading, .fit-day-trends {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: .7rem 0;
+}
+.fit-time-tools > span, .fit-day-trends { font-size: .875rem; color: var(--muted); }
+.fit-day-trends b { color: var(--ink); margin-left: .2rem; }
+.fit-stress-heading { justify-content: space-between; }
+.fit-stress-heading h3 { margin: 0; }
