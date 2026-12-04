@@ -220,3 +220,10 @@ details.rp-card > summary { margin:0; }
 .fit-sessions button { max-width:100%; min-width:0; display:grid; text-align:left; gap:.1rem; padding:.4rem .6rem; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:.35rem; }
 .fit-sessions button span { overflow-wrap:anywhere; font-weight:600; }
 .fit-sessions button small { color:var(--muted); }
+
+.fit-advanced .fit-controls { margin-top: .8rem; }
+.fit-data-toolbar { margin: .6rem 0; }
+.fit-data-scroll { max-height: 23rem; overflow: auto; }
+.fit-data-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fit-data-scroll th, .fit-data-scroll td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.fit-data-scroll thead th { position: sticky; top: 0; background: var(--surface); }

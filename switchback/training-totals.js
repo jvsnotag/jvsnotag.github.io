@@ -11,7 +11,7 @@
   const valid = v => Number.isFinite(v) && v >= 0;
   const positive = P.positive;
   const pad = n => String(n).padStart(2, '0');
-  const dateOK = s => /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(P.stamp(s));
+  const dateOK = s => /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(P.stamp(s)) && P.offset(s,0)===s;
   const dateFmt = new Intl.DateTimeFormat(undefined, {year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
   const dateLabel = s => dateFmt.format(P.stamp(s));
   const secLabel = sec => sec < 60 ? `${sec}s` : sec < 3600 ? `${number(sec/60,1)}m` : `${number(sec/3600,1)}h`;
@@ -39,7 +39,10 @@
   }
   function periodBounds(prefs, today) {
     const end = dateOK(prefs.end) && prefs.end <= today ? prefs.end : today;
-    const start = prefs.range === 'ytd' ? end.slice(0,4) + '-01-01' : P.offset(end, 1 - Number(prefs.range));
+    const earliest = P.offset(end,-364);
+    const start = prefs.range === 'custom' ?
+      (dateOK(prefs.start) && prefs.start<=end ? (prefs.start<earliest?earliest:prefs.start) : P.offset(end,-41)) :
+      prefs.range === 'ytd' ? end.slice(0,4) + '-01-01' : P.offset(end, 1 - Number(prefs.range));
     const days = Math.round((P.stamp(end) - P.stamp(start)) / P.dayMs) + 1;
     return {start,end,prevStart:P.offset(start,-days),prevEnd:P.offset(start,-1)};
   }
@@ -121,16 +124,29 @@
   function matchesMode(row,p) {
     return (p.sport==='All' || sportGroup(row)===p.sport) && (p.env==='All' || environment(row)===p.env) && (p.commutes || row.commute!==true);
   }
-  const rangeChoices = [['7','7 days'],['28','4 weeks'],['42','42 days'],['90','90 days'],['180','6 months'],['365','1 year'],['ytd','Year to date']];
+  const rangeChoices = [['7','7 days'],['28','4 weeks'],['42','42 days'],['90','90 days'],['180','6 months'],['365','1 year'],['ytd','Year to date'],['custom','Custom dates']];
   const sports = ['Cycling','Running','Walking & hiking','Swimming','Strength','Other'];
-  function controls(p,today,efforts) {
+  const settings = [['All','All settings'],['Indoor','Indoor'],['Outdoor','Outdoor'],['Unspecified','Unspecified']];
+  const groupOptions = [['sport','Sport'],['setting','Setting'],['week','Week (Mon–Sun)'],['month','Month']];
+  const zoneNames = {combined:'Combined zones',power:'Power zones',hr:'Heart rate zones',pace:'Pace zones'};
+  const powerBands = [['all','All durations'],['sprint','Under 1 minute'],['short','1 to under 5 minutes'],['middle','5 to under 20 minutes'],['long','20 minutes and up']];
+  const paceBands = [['all','All distances'],['short','Under 5 km'],['middle','5 to under 21.1 km'],['long','21.1 km and up']];
+  function controls(p,today,efforts,bounds) {
     const compare = `<label class="tt-check"><input type="checkbox" name="compare"${p.compare?' checked':''}> Compare previous period</label>`;
     const date = `<label class="tt-control">Through<input type="date" name="end" max="${today}" value="${esc(p.end)}"></label>`;
-    const tools = efforts ? select('type','Effort',[['power','Cycling power'],['pace','Running pace']],p.type)+
+    const start = p.range==='custom' ? `<label class="tt-control">From<input type="date" name="start" min="${P.offset(bounds.end,-364)}" max="${bounds.end}" value="${bounds.start}"></label>` : '';
+    const tool = efforts ? select('type','Effort',[['power','Cycling power'],['pace','Running pace']],p.type)+
       select('unit','Units',p.type==='pace' ? [['min/km','min/km'],['min/mi','min/mi']] : [['W','Watts'],['W/kg','Watts/kg']],p.unit) :
-      select('sport','Sport',[['All','All sports'],...sports.map(s=>[s,s])],p.sport)+
-      select('env','Setting',[['All','All settings'],['Indoor','Indoor'],['Outdoor','Outdoor'],['Unspecified','Unspecified']],p.env);
-    return `<div class="tt-controls">${select('range','Period',rangeChoices,p.range)}${date}${tools}${compare}${efforts?'':`<label class="tt-check"><input name="commutes" type="checkbox"${p.commutes?' checked':''}> Include commutes</label>`}</div>`;
+      select('sport','Sport',[['All','All sports'],...sports.map(s=>[s,s])],p.sport);
+    const more = efforts ?
+      select('band',p.type==='power'?'Duration band':'Distance band',p.type==='power'?powerBands:paceBands,p.band)+
+      select('axis','Curve spacing',[['log','Logarithmic'],['linear','Linear']],p.axis)+
+      `<label class="tt-control">Activity title<input type="search" name="query" maxlength="120" value="${esc(p.query)}"></label>` :
+      select('group','Breakdown by',groupOptions,p.group)+
+      select('zones','Show zones',[['all','All zone types'],...Object.entries(zoneNames)],p.zones)+
+      select('distanceUnits','Distance and elevation',[['metric','Kilometers and meters'],['imperial','Miles and feet']],p.distanceUnits)+
+      `<label class="tt-check"><input name="commutes" type="checkbox"${p.commutes?' checked':''}> Include commutes</label>`;
+    return `<div class="tt-controls">${select('range','Period',rangeChoices,p.range)}${start}${date}${tool}${select('env','Setting',settings,p.env)}${compare}</div><details class="tt-card tt-advanced"${p.advanced?' open':''}><summary>More controls</summary><div class="tt-controls">${more}</div></details>`;
   }
   function csvFile(filename, rows) {
     const safe = value => {
@@ -145,13 +161,38 @@
     const {start,end,prevStart,prevEnd}=bounds;
     const filtered=all.filter(r=>matchesMode(r,p));
     const rows=inPeriod(filtered,start,end), prev=inPeriod(filtered,prevStart,prevEnd), cur=totals(rows), old=totals(prev);
-    const zones=zoneBreakdown(rows), mix=intensityMix(zones.combined.seconds);
-    const summary = metrics.filter(([key])=>key!=='kgLifted'||cur[key].n||p.compare&&old[key].n).map(([key,label,format])=>`<div><dt>${label}</dt><dd>${metricValue(cur,key,format)}</dd><small>${p.compare ? `Prior ${metricValue(old,key,format)}` : cur[key].n < rows.length ? `${cur[key].n} of ${rows.length} activities` : ''}</small></div>`).join('');
-    const groups = [...new Set(rows.map(sportGroup))].sort().map(s=>{
-      const sums=totals(rows.filter(r=>sportGroup(r)===s));
-      return `<tr><th scope="row">${esc(s)}</th>${['count','minutes','km','tss'].map(k=>`<td>${metricValue(sums,k,metrics.find(x=>x[0]===k)[2])}</td>`).join('')}</tr>`;
-    }).join('');
-    const zonesBody=['combined','power','hr',...(zones.pace.count?['pace']:[])].map(group=>zonePane(({combined:'Combined zones',power:'Power zones',hr:'Heart rate zones',pace:'Pace zones'})[group],zones[group],rows.length)).join('');
+    const zones=zoneBreakdown(rows);
+    const mix=intensityMix(zones[p.zones==='all'?'combined':p.zones].seconds);
+    const displayMetrics=metrics.map(([key,label,format])=>[key,label,
+      p.distanceUnits==='imperial' && key==='km' ? n=>number(n*.621371,1)+' mi' :
+      p.distanceUnits==='imperial' && key==='ascent' ? n=>number(n*3.28084)+' ft' : format]);
+    const periodDelta=(key,format)=>{
+      const available=key==='count'||key==='days'||cur[key].n && old[key].n;
+      if (!available) return 'Prior '+metricValue(old,key,format);
+      const delta=cur[key].v-old[key].v;
+      return 'Prior '+metricValue(old,key,format)+' · '+(delta>0?'+':delta<0?'−':'')+format(Math.abs(delta));
+    };
+    const summary = displayMetrics.filter(([key])=>key!=='kgLifted'||cur[key].n||p.compare&&old[key].n).map(([key,label,format])=>`<div><dt>${label}</dt><dd>${metricValue(cur,key,format)}</dd><small>${p.compare ? periodDelta(key,format) : cur[key].n < rows.length ? `${cur[key].n} of ${rows.length} activities` : ''}</small></div>`).join('');
+    const groupKey = row=>{
+      if (p.group==='setting') return environment(row);
+      if (p.group==='month') return row.date.slice(0,7);
+      if (p.group==='week') return P.offset(row.date,-((new Date(P.stamp(row.date)).getUTCDay()+6)%7));
+      return sportGroup(row);
+    };
+    const groupLabel = key=>p.group==='week'?dateLabel(key):p.group==='month'?
+      new Intl.DateTimeFormat(undefined,{year:'numeric',month:'long',timeZone:'UTC'}).format(P.stamp(key+'-01')):key;
+    const grouped = new Map();
+    for (const r of rows) {
+      const k=groupKey(r);
+      if (!grouped.has(k)) grouped.set(k,[]);
+      grouped.get(k).push(r);
+    }
+    const breakdownFields = ['count','days','minutes','km','tss','ascent'];
+    const breakdownGroups = [...grouped.keys()].sort().map(k=>[groupLabel(k),totals(grouped.get(k))]);
+    const groups = breakdownGroups.map(([label,sums])=>`<tr><th scope="row">${esc(label)}</th>${
+      breakdownFields.map(k=>`<td>${metricValue(sums,k,displayMetrics.find(x=>x[0]===k)[2])}</td>`).join('')}</tr>`).join('');
+    const zoneTypes=p.zones==='all' ? ['combined','power','hr',...(zones.pace.count?['pace']:[])] : [p.zones];
+    const zonesBody=zoneTypes.map(group=>zonePane(zoneNames[group],zones[group],rows.length)).join('');
     const intensity = mix ? `<div class="tt-intensity"><h3>${mix.label} distribution</h3><div class="tt-band" aria-hidden="true">${mix.parts.map((v,i)=>`<i class="tt-z${1+2*i}" style="width:${v}%"></i>`).join('')}</div><div class="tt-legend">${mix.parts.map((v,i)=>`<span><i class="tt-z${1+2*i}"></i>${['Z1–2','Z3–4','Z5+'][i]} <b>${number(v,1)}%</b></span>`).join('')}</div></div>` : '';
     const body = `<section class="tt-card"><header><div><h2>Training totals</h2><p>${periodName(start,end)}</p></div><button class="button" type="button" data-tt-csv>Export totals</button></header>${p.compare?`<p class="tt-note">Previous period · ${periodName(prevStart,prevEnd)}</p>`:''}<dl class="tt-metrics">${summary}</dl>${!rows.length?'<p class="tt-note">No activities match these filters.</p>':''}</section>`;
     let adherence = '';
@@ -164,7 +205,7 @@
         adherence=`<details class="tt-card tt-adherence"><summary>Plan completion · ${completed} of ${due.length} sessions</summary><p>Marked complete or matched to a recording through ${esc(dateLabel(end))}.</p><progress aria-label="Completed planned sessions" value="${completed}" max="${due.length}"></progress><p>${clockTime(duration*60)} scheduled · ${metricValue(cur,'minutes',metrics[2][2])} recorded across all activities</p></details>`;
       }
     }
-    root.innerHTML=body+adherence+(groups?`<section class="tt-card"><h2>By sport</h2><div class="tt-scroll"><table><thead><tr><th>Sport</th><th>Activities</th><th>Time</th><th>Distance</th><th>Load</th></tr></thead><tbody>${groups}</tbody></table></div></section>`:'')+
+    root.innerHTML=body+adherence+(groups?`<section class="tt-card"><h2>Breakdown by ${esc(p.group)}</h2><div class="tt-scroll"><table><thead><tr><th>Group</th><th>Activities</th><th>Active days</th><th>Time</th><th>Distance</th><th>Load</th><th>Climbing</th></tr></thead><tbody>${groups}</tbody></table></div></section>`:'')+
       `<section class="tt-card"><h2>Time in zones</h2><p class="tt-note">Each activity contributes once to combined zones. Switchback uses its recorded sensor preference, or power, heart rate, then pace. Percentages use recorded zone time.</p><div class="tt-zone-grid">${zonesBody}</div>${intensity}</section>`;
     root.querySelector('[data-tt-csv]').onclick=()=>{
       const fields=[['Period','Start','End','Metric','Value','Activities with data']];
@@ -174,6 +215,10 @@
           data.seconds.forEach((n,i)=>fields.push([label,s,e,`${kind} Z${i+1} seconds`,n,data.count]));
           if (data.ssCount) fields.push([label,s,e,`${kind} sweet spot seconds (overlapping)`,data.ss,data.ssCount]);
         }
+      }
+      for (const [group,values] of breakdownGroups) for (const key of breakdownFields) {
+        const value=values[key];
+        fields.push([group,start,end,key,value.n||key==='count'||key==='days'?value.v:'',value.n]);
       }
       csvFile(`switchback-totals-${start}-${end}.csv`,fields);
     };
@@ -202,18 +247,29 @@
   }
   function effortsBody(root,all,p,bounds,wellness,api) {
     const {start,end,prevStart,prevEnd}=bounds;
-    const isPower=p.type==='power', eligible=all.filter(r=>isPower?P.isCycling(r):sportGroup(r)==='Running');
+    const isPower=p.type==='power', query=p.query.trim().toLowerCase();
+    const eligible=all.filter(r=>(isPower?P.isCycling(r):sportGroup(r)==='Running') &&
+      matchesMode(r,p) && (!query || String(r.title || '').toLowerCase().includes(query)));
     const selected=inPeriod(eligible,start,end), previous=inPeriod(eligible,prevStart,prevEnd);
     const durations = [...new Set([...selected,...(p.compare?previous:[])].flatMap(row=>Object.keys(row.powerPeaks || {}).filter(key=>/^\d{1,6}$/.test(key)&&Number(key)>0).map(Number)))];
     const records=rows=>isPower?P.powerCurve(rows,wellness,p.unit,durations):bestPaces(rows,p.unit);
     const current=records(selected), prior=p.compare?records(previous):{};
-    const anchors=[...new Set([...Object.keys(current),...Object.keys(prior)])].map(Number).sort((a,b)=>a-b);
+    const minByBand=isPower ? {all:0,sprint:0,short:60,middle:300,long:1200} : {all:0,short:0,middle:5000,long:21097};
+    const maxByBand=isPower ? {sprint:60,short:300,middle:1200} : {short:5000,middle:21097};
+    const anchors=[...new Set([...Object.keys(current),...Object.keys(prior)])].map(Number)
+      .filter(k=>k>=minByBand[p.band] && k<(maxByBand[p.band] ?? Infinity)).sort((a,b)=>a-b);
     const keyLabel=isPower?secLabel:distanceLabel;
     const series=[{label:'Selected period',set:current},...(p.compare?[{label:'Previous period',set:prior}]:[])];
     const note=isPower?(p.unit==='W/kg'?'Each record uses the ride weight or a weigh-in from the previous 30 days.':'Each point is the best recorded average power for that duration.'):'Each point uses the fastest recorded running time over that distance.';
     const recordSource=r=>`${r.title || 'Activity'} · ${dateLabel(r.date)}${r.source?' · '+r.source:''}`;
     const recordLink=r=>r ? (api.openActivity ? `<button type="button" class="rp-link" data-tt-ride="${esc(r.id)}">${esc(r.title || 'Activity')}</button>` : esc(r.title || 'Activity'))+`<small>${esc(dateLabel(r.date))}${r.source?' · '+esc(r.source):''}</small>` : '—';
-    const noEvidence = isPower?(p.unit==='W/kg'?'Timed power and a recorded weight are required for a W/kg curve.':'No timed cycling power records for this range.'):'No timed running distance efforts for this range. A running activity needs recorded distance splits.';
+    const noEvidence = p.band!=='all' && Object.keys(current).length ? 'No recorded efforts match this duration or distance band.' : isPower?(p.unit==='W/kg'?'Timed power and a recorded weight are required for a W/kg curve.':'No timed cycling power records for this range.'):'No timed running distance efforts for this range. A running activity needs recorded distance splits.';
+    const comparisonDelta = k=>{
+      if (!current[k] || !prior[k]) return '—';
+      const pct=100*(current[k].value-prior[k].value)/prior[k].value;
+      const rounded=Number(pct.toFixed(1));
+      return (rounded>0?'+':rounded<0?'−':'')+number(Math.abs(rounded),1)+'%';
+    };
     const counts=`${selected.length} ${isPower?'cycling':'running'} ${selected.length===1?'activity':'activities'} · ${periodName(start,end)}`;
     const curveTitle=isPower?'Power duration curve':'Running pace curve';
     let body=`<section class="tt-card"><header><div><h2>${curveTitle}</h2><p>${counts}</p></div><button class="button" type="button" data-tt-csv${anchors.length?'':' disabled'}>Export curve</button></header>${p.compare?`<p class="tt-note">Previous period · ${periodName(prevStart,prevEnd)}</p>`:''}`;
@@ -226,11 +282,12 @@
       if(snapshot) body+=`<dl class="tt-metrics tt-estimates" aria-label="Latest recorded metrics in this period">${snapshot}</dl>`;
     }
     if(anchors.length) {
-      const vals=series.flatMap(s=>Object.values(s.set).map(r=>r.value));
+      const vals=series.flatMap(s=>anchors.flatMap(k=>s.set[k]?[s.set[k].value]:[]));
       const lo=isPower?0:Math.min(...vals)*.95, hi=Math.max(...vals)*1.05;
       const W=640,H=205,L=69,R=615,T=14,B=159;
-      const minLog=Math.log(anchors[0]), maxLog=Math.log(anchors.at(-1));
-      const X=k=>maxLog===minLog?(L+R)/2:L+(Math.log(k)-minLog)*(R-L)/(maxLog-minLog);
+      const scale=p.axis==='linear' ? k=>k : Math.log;
+      const first=scale(anchors[0]), last=scale(anchors.at(-1));
+      const X=k=>last===first?(L+R)/2:L+(scale(k)-first)*(R-L)/(last-first);
       const Y=v=>isPower?B-(B-T)*(v-lo)/(hi-lo):T+(B-T)*(v-lo)/(hi-lo);
       const grid=[0,1,2,3].map(i=>{
         const val=lo+(hi-lo)*i/3, y=Y(val);
@@ -247,7 +304,7 @@
         return `<g class="tt-curve tt-line${j}"><path d="${path}"/>${points.map(k=>`<circle cx="${X(k)}" cy="${Y(set[k].value)}" r="3.8"><title>${esc(keyLabel(k)+' · '+valueLabel(set[k].value,p)+' · '+recordSource(set[k]))}</title></circle>`).join('')}</g>`;
       }).join('');
       body+=`<figure class="tt-plot"><figcaption>${esc(p.unit)}</figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${curveTitle}"><g class="tt-grid">${grid}${axis}</g>${curves}<line data-tt-cursor x1="0" x2="0" y1="${T}" y2="${B}"/></svg><div class="tt-curve-key">${series.map((s,i)=>`<span class="tt-key${i}">${s.label}</span>`).join('')}</div></figure><label class="tt-scrub"><span>Inspect ${isPower?'duration':'distance'}</span><input type="range" min="0" max="${anchors.length-1}" value="0" step="1" data-tt-inspect></label><p class="tt-inspect" data-tt-readout aria-live="polite"></p>`;
-      body+=`<p class="tt-note">${note}</p></section><section class="tt-card"><h2>Recorded efforts</h2><div class="tt-scroll"><table><thead><tr><th>${isPower?'Duration':'Distance'}</th><th>${isPower?'Power':'Pace'}</th>${isPower?'':'<th>Time</th>'}<th>Source activity</th>${p.compare?'<th>Previous</th><th>Previous activity</th>':''}</tr></thead><tbody>${anchors.map(k=>`<tr><th scope="row">${keyLabel(k)}</th><td>${valueLabel(current[k]?.value,p)}</td>${isPower?'':`<td>${current[k]?clockTime(current[k].time):'—'}</td>`}<td>${recordLink(current[k])}</td>${p.compare?`<td>${valueLabel(prior[k]?.value,p)}</td><td>${recordLink(prior[k])}</td>`:''}</tr>`).join('')}</tbody></table></div></section>`;
+      body+=`<p class="tt-note">${note}</p></section><section class="tt-card"><h2>Recorded efforts</h2><div class="tt-scroll"><table><thead><tr><th>${isPower?'Duration':'Distance'}</th><th>${isPower?'Power':'Pace'}</th>${isPower?'':'<th>Time</th>'}<th>Source activity</th>${p.compare?'<th>Previous</th><th>Change</th><th>Previous activity</th>':''}</tr></thead><tbody>${anchors.map(k=>`<tr><th scope="row">${keyLabel(k)}</th><td>${valueLabel(current[k]?.value,p)}</td>${isPower?'':`<td>${current[k]?clockTime(current[k].time):'—'}</td>`}<td>${recordLink(current[k])}</td>${p.compare?`<td>${valueLabel(prior[k]?.value,p)}</td><td>${comparisonDelta(k)}</td><td>${recordLink(prior[k])}</td>`:''}</tr>`).join('')}</tbody></table></div></section>`;
       root.innerHTML=body;
       const svg=root.querySelector('svg'), slider=root.querySelector('[data-tt-inspect]'), cursor=root.querySelector('[data-tt-cursor]'), readout=root.querySelector('[data-tt-readout]');
       function inspect(i) {
@@ -278,7 +335,8 @@
   }
   function mount(root,state,api,efforts) {
     const today=api.today, wellness=api.reportWellness?.() || state.wellness || [];
-    const prefs={range:efforts?'42':'ytd',end:today,sport:'All',env:'All',commutes:true,compare:false,type:'power',unit:'W'};
+    const prefs={range:efforts?'42':'ytd',start:'',end:today,sport:'All',env:'All',commutes:true,compare:false,type:'power',unit:'W',
+      zones:'all',group:'sport',distanceUnits:'metric',band:'all',axis:'log',query:'',advanced:false};
     const base=state.activities || [];
     const editedRows=rows=>window.RideLogs?.applyMetadata ? window.RideLogs.applyMetadata(rows,state.settings) : rows;
     root.innerHTML='<div class="tt-page"><div data-tt-filter></div><div role="status" class="tt-status"></div><div class="tt-body"></div></div>';
@@ -286,10 +344,12 @@
     let rows=editedRows(base), activeRange='', request=0;
     function draw(shouldFocus) {
       const bounds=periodBounds(prefs,today);
-      form.innerHTML=controls(prefs,today,efforts);
+      form.innerHTML=controls(prefs,today,efforts,bounds);
+      const advanced=form.querySelector('.tt-advanced');
+      advanced.ontoggle=()=>{prefs.advanced=advanced.open;};
       if(shouldFocus) form.querySelector(`[name="${shouldFocus}"]`)?.focus({preventScroll:true});
       const from=prefs.compare?bounds.prevStart:bounds.start;
-      const key=from+' '+bounds.end;
+      const key=from+' '+bounds.start+' '+bounds.end+' '+prefs.compare;
       const renderBody=()=>efforts?effortsBody(body,rows,prefs,bounds,wellness,api):totalsBody(body,rows,prefs,bounds,state.workouts || []);
       if(key!==activeRange) {
         activeRange=key; rows=editedRows(base);
@@ -314,9 +374,10 @@
       form.onchange=e=>{
         const {name,value,checked}=e.target;
         if(!(name in prefs)) return;
-        if(name==='end' && (!dateOK(value) || value>today)) return;
+        if((name==='start'||name==='end') && (!dateOK(value) || !e.target.validity.valid)) return;
+        prefs.advanced=advanced.open;
         prefs[name]=e.target.type==='checkbox'?checked:value;
-        if(name==='type') prefs.unit=value==='power'?'W':'min/km';
+        if(name==='type') {prefs.unit=value==='power'?'W':'min/km';prefs.band='all';}
         draw(name);
       };
     }

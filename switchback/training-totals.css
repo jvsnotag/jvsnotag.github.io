@@ -18,7 +18,7 @@
 .tt-scroll {overflow:auto;max-width:100%;margin-top:.7rem}
 .tt-card table {width:100%;border-collapse:collapse;font-size:.875rem;color:var(--ink)}
 .tt-card th,.tt-card td {padding:.65rem .7rem;border-bottom:1px solid var(--line);text-align:left}
-.tt-card th:first-child,.tt-card td:first-child {padding-left:0}
+.tt-card th:first-child,.tt-card td:first-child {padding-left:.85rem}
 .tt-zone-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16.5rem),1fr));gap:1.5rem;margin:1.1rem 0 .25rem}
 .tt-zone-row {display:grid;grid-template-columns:1.6rem minmax(1rem,1fr) 4.8rem 3.3rem;align-items:center;gap:.4rem;margin:.45rem 0;font-size:.875rem;text-align:right}
 .tt-zone-row b {text-align:left}.tt-zone small {font-size:.8rem}.tt-track,.tt-band {background:var(--soft);border-radius:10px;display:flex;height:.65rem;overflow:hidden}
@@ -41,3 +41,7 @@
 @media(max-width:600px){.tt-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.tt-check{grid-column:1/-1}.tt-grid text {font-size:17px}.tt-plot svg {min-height:8rem}.tt-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tt-adherence summary {cursor:pointer;font-weight:650}.tt-adherence progress {display:block;margin:.8rem 0;width:min(24rem,100%);accent-color:var(--pine)}
 .tt-z8,.tt-z9 {background:var(--outline)}
+
+.tt-advanced summary { cursor:pointer; font-weight:650; }
+.tt-advanced .tt-controls { border:0; padding:.8rem 0 0; }
+.tt-card tbody th[scope="row"] { white-space:nowrap; }

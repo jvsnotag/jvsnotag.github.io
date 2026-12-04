@@ -58,7 +58,7 @@
   }
   // Daily recorded stress, including rest days. Apply older history before the
   // visible range so changing the chart window never resets the baseline.
-  function fitnessHistory(activities, from, through, ftp, adaptive) {
+  function fitnessHistory(activities, from, through, ftp, adaptive, windows = {fitness:42, fatigue:7}) {
     const daily = new Map();
     for (const activity of activities) {
       const date = adaptive.recordedRideStart(activity)?.date || activity.date;
@@ -71,8 +71,8 @@
     let fitness = 0, fatigue = 0, last;
     function advance(date, load) {
       const days = last ? (stamp(date) - stamp(last)) / dayMs : 1;
-      fitness = fitness * (41 / 42) ** days + load / 42;
-      fatigue = fatigue * (6 / 7) ** days + load / 7;
+      fitness = fitness * (1 - 1/windows.fitness) ** days + load / windows.fitness;
+      fatigue = fatigue * (1 - 1/windows.fatigue) ** days + load / windows.fatigue;
       last = date;
     }
     for (const date of dates) {
@@ -90,18 +90,18 @@
 
   // Carry recorded fitness forward with the same daily recurrence. The planner
   // identifies outstanding load even on days with several plans and recordings.
-  function projectFitness(latest, forecast, today, through, from=today) {
+  function projectFitness(latest, forecast, today, through, from=today, windows = {fitness:42, fatigue:7}) {
     if (through < today || from > through) return [];
     const pending = forecast[today]?.plannedLoad || 0;
     if (!latest && !Object.entries(forecast).some(([date,day]) =>
       date >= today && date <= through && day.plannedLoad > 0)) return [];
-    let fitness = (latest?.fitness || 0) + pending / 42;
-    let fatigue = (latest?.fatigue || 0) + pending / 7;
+    let fitness = (latest?.fitness || 0) + pending / windows.fitness;
+    let fatigue = (latest?.fatigue || 0) + pending / windows.fatigue;
     let last=today;
     function advance(date,load) {
       const gap=(stamp(date)-stamp(last))/dayMs;
-      fitness=fitness*(41/42)**gap+load/42;
-      fatigue=fatigue*(6/7)**gap+load/7;
+      fitness=fitness*(1 - 1/windows.fitness)**gap+load/windows.fitness;
+      fatigue=fatigue*(1 - 1/windows.fatigue)**gap+load/windows.fatigue;
       last=date;
     }
     const days=[];
