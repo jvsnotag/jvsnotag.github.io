@@ -479,13 +479,22 @@
     const hasLoad=recent.some(r=>P.positive(r.minutes) || P.positive(r.tss));
     const hasRecent=recent.some(r=>r.date>=P.offset(today,-7));
     const usable=hasRecent || evaluable.length>=2 || (hasLoad && signal.level!=="normal");
+    const scheduledToday=forecast.workouts.filter(w=>w.date===today);
+    const plannedRest=scheduledToday.length>0 && scheduledToday.every(w=>
+      w.type==="rest" && (w.adaptive?.base?.type || w.type)==="rest");
+    if (plannedRest) {
+      let explanation="Your calendar schedules a full day off the bike.";
+      if (!enabled) explanation+=" Fatigue detection is off.";
+      else if (usable && signal.level==="rest") explanation+=" "+signal.reason;
+      return {today,signals,forecast,assessment:"Full rest",explanation,level:"rest"};
+    }
     const assessment=!enabled?"Fatigue detection is off":!usable?"Insufficient recent data":levelNames[signal.level];
     const explanation=!enabled?"Turn on fatigue detection under Account → Adaptive rides to see the planner’s recommendation.":!usable?
       "A recent activity or two recovery readings with personal baselines are needed to assess today.":signal.reason;
-    return {today,signal,signals,enabled,usable,assessment,explanation,forecast};
+    return {today,signals,forecast,assessment,explanation,level:enabled && usable ? signal.level : null};
   }
   function readiness(root,state,status,activities,api) {
-    const {today,signal,signals,enabled,usable,assessment,explanation,forecast}=readinessSummary(state,api);
+    const {today,signals,forecast,assessment,explanation,level}=readinessSummary(state,api);
     const formatSignal=(s,v)=>v==null?"—":s.key==="sleepMinutes"?api.duration(v):fmt(v,1)+(s.key==="hrv"?" ms":" bpm");
     const factors=signals.map(s=>'<article class="rp-factor"><h3>'+esc({hrv:"Overnight HRV",sleepMinutes:"Sleep duration",restingHR:"Resting heart rate"}[s.key])+'</h3><strong>'+esc(formatSignal(s,s.value))+'</strong><p>'+
       esc(!s.value?"No reading today":!s.baseline?"Building baseline":s.flag?"Outside usual range":"Within model range")+'</p><small>'+esc(s.baseline?'28-day baseline '+formatSignal(s,s.baseline)+' · '+s.days+' readings':s.days+' of 7 readings needed for baseline')+'</small></article>').join("");
@@ -503,7 +512,7 @@
     const model={today,first,through:preferences.fitThrough && preferences.fitThrough<=today ? preferences.fitThrough : today,ftp,forecast:forecast.days,activities,recorded,scheduled,duration:api.duration,pending:forecast.days[today]?.plannedLoad || 0};
     root.innerHTML='<div class="sl-page"><article class="sl-box rp-card ready-overview" id="readiness-status" tabindex="-1"><div class="rp-hero"><span class="rp-kicker">Training status · Switchback estimate</span><h2>'+esc(status.label)+'</h2><p>'+esc(status.reason)+'</p></div>'+
       '<div><h3>Today’s workout</h3><strong>'+esc(assessment)+'</strong><p>'+esc(explanation)+'</p>' +
-      '<div class="rp-readiness-scale">'+Object.entries({rest:"Rest",easy:"Easy",reduce:"Reduce",normal:"As planned"}).map(([key,text])=>'<span'+(enabled && usable && key===signal.level?' class="rp-current"':'')+'>'+text+'</span>').join("")+'</div></div></article>'+
+      '<div class="rp-readiness-scale">'+Object.entries({rest:"Rest",easy:"Easy",reduce:"Reduce",normal:"As planned"}).map(([key,text])=>'<span'+(key===level?' class="rp-current"':'')+'>'+text+'</span>').join("")+'</div></div></article>'+
       panel("Today’s recovery factors",'<div class="rp-factors">'+factors+'</div>')+
       '<section class="sl-box rp-card fit-card" id="readiness-load" tabindex="-1" aria-label="Fitness and daily stress">'+fitnessMarkup(model)+'</section></div>';
     const section=root.querySelector("#readiness-load");

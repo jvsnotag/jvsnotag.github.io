@@ -48,6 +48,40 @@
     return round(w.minutes / 60 * (w.ifactor || typical[w.type] || 0.6) ** 2 * 100);
   }
 
+  // Use distinct scheduled dates as phase evidence. Rest dates can be removed,
+  // and an extra studio workout can have no phase of its own.
+  function recoveryWeekStatus(dates, workouts, monday, ftp, plans) {
+    let target = 0, recorded = 0, recoveryDays = 0;
+    const start = new Date(monday * DAY).toISOString().slice(0,10);
+    const season = planForDate(plans, start);
+    const override = season?.targets?.weeks?.find(w => w.week === start);
+    if (override?.phase && override.phase !== "Recovery") return null;
+    const planIds = new Set();
+    for (let offset = 0; offset < 7; offset++) {
+      const date = new Date((monday + offset) * DAY).toISOString().slice(0,10);
+      const bucket = dates.get(date);
+      if (!bucket) continue;
+      const scheduled = bucket.planned.map(i => workouts[i]);
+      if (scheduled.some(w => w.phase && w.phase !== "Recovery" && w.phase !== "Time off")) return null;
+      if (scheduled.some(w => w.phase === "Recovery")) recoveryDays++;
+      for (const w of scheduled) {
+        if (w.planId) planIds.add(w.planId);
+        // Replanning an already-shortened ride must not shrink the budget.
+        const base = w.adaptive?.base || w;
+        if (BIKE.has(base.type) || base.type === "race") target += planLoad(base);
+      }
+      for (const a of bucket.actuals) {
+        if (isRecordedRide(a) && (positive(a.tss) || (positive(ftp) && (positive(a.np) || positive(a.avgPower))))) {
+          recorded += activityLoad(a, ftp);
+        }
+      }
+    }
+    if (recoveryDays < 2 && override?.phase !== "Recovery") return null;
+    if (planIds.size > 1 || (season && planIds.size && !planIds.has(season.id))) return null;
+    const budget = override?.load ?? target;
+    return recorded > 0 && recorded >= budget && (budget > 0 || override?.load === 0) ? {budget, recorded} : null;
+  }
+
   function median(values) {
     values.sort((a, b) => a - b);
     const mid = Math.floor(values.length / 2);
@@ -426,6 +460,8 @@
     // Reserve the rest of the week's planned minutes before considering an
     // extension. Completed dates use their real durations, including other sports.
     const weekOf = day => day - ((day + 3) % 7 + 7) % 7;
+    const currentWeek = weekOf(start);
+    const recovery = options.fatigueDetection === false ? null : recoveryWeekStatus(dates,workouts,currentWeek,ftp,plans);
     const upcomingCommitments = new Map();
     for (const [date,{planned,unlinked}] of dates) {
       if (date<=today) continue;
@@ -513,11 +549,24 @@
             level = "easy";
             reason = `Tomorrow has a fixed ride or commitment worth ${Math.round(tomorrow.load)} load points. Keep this workout easy to leave room for it.`;
           }
+          // The budget guards only this week's adjustable sessions. Keep full
+          // rest when recent load already calls for it and respect fixed rides.
+          const recoveryLimit = recovery && weekOf(day) === currentWeek && w.phase !== "Time off" && level !== "rest";
+          if (recoveryLimit) {
+            level = recovery.budget === 0 ? "rest" : "easy";
+            reason = `Recorded cycling accounts for about ${Math.round(recovery.recorded)} TSS against this recovery week's ${Math.round(recovery.budget)} TSS target. ` +
+              (level === "rest" ? "Keep this day free." : "Keep any remaining spin short and easy.");
+          }
           if (LEVELS.indexOf(level) > dayLevel) {
             days[date] = {...days[date], level, reason};
             dayLevel = LEVELS.indexOf(level);
           }
           let changed = level !== "normal" && options.workoutSwap !== false ? reducedDose(base, level) : null;
+          if (recoveryLimit && level === "easy" && options.workoutSwap !== false &&
+              (base.minutes > 30 || !positive(base.ifactor) || base.ifactor > 0.55 || QUALITY.has(base.type))) {
+            changed = {title:"Recovery spin", type:"recovery", minutes:Math.min(30,base.minutes),
+              ifactor:Math.min(base.ifactor || 0.5,0.5), notes:RECOVERY};
+          }
           const week = weekOf(day);
           const headroom = Math.max(0, Math.floor(Math.min(weekLimit - weekMinutes.get(week), dailyLimit - dayMinutes.get(day))));
           const maxMinutes = Math.min(180, positive(options.maxMinutes) ? options.maxMinutes : Infinity,
