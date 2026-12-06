@@ -31,7 +31,7 @@
     // A day or distance alone cannot distinguish two separate rides.
     return closeDuration && sameName ? 1 : 0;
   }
-  function mergeActivities(rows = [], supplements = []) {
+  function mergeActivities(rows = [], supplements = [], {matchedOnly=false,preferPowerZones=false} = {}) {
     if (!supplements.length) return rows.slice();
     const result = rows.map(row => ({...row})), used = new Set(), matched = new Set();
     const byDate = new Map(), byId = new Map();
@@ -60,11 +60,15 @@
         for (const key of ["powerPeaks","hrPeaks","paceBestTimes"]) {
           if (original[key] || other[key]) row[key] = {...other[key],...original[key]};
         }
+        if (preferPowerZones && Object.entries(other.powerZoneSeconds || {}).some(([key,value])=>/^[1-9]$/.test(key) && value>0)) {
+          row.powerZoneSeconds = other.powerZoneSeconds;
+          row.powerZoneLimits = other.powerZoneLimits;
+        }
         result[i] = row;
         used.add(i); matched.add(other);
       }
     }
-    for (const other of supplements) if (!matched.has(other)) result.push(other);
+    if (!matchedOnly) for (const other of supplements) if (!matched.has(other)) result.push(other);
     return result;
   }
   return {mergeActivities};

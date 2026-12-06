@@ -40,6 +40,21 @@
     }
     return totals;
   }
+  function workoutZoneTimes(workout) {
+    const profile = zwift.powerProfile(workout);
+    const percent = ratio => Math.round(ratio*100000)/1000;
+    const blocks = profile.filter(step => Number.isFinite(step.start) && Number.isFinite(step.end))
+      .map(({seconds,start,end}) => ({seconds,from:percent(start),to:percent(end)}));
+    if (!blocks.length) return null;
+    const seconds = zoneDurations(blocks);
+    const sweetSpot = blocks.reduce((total,block) => {
+      const low = Math.min(block.from,block.to), high = Math.max(block.from,block.to);
+      const overlap = low === high ? Number(low >= 84 && low <= 97) :
+        Math.max(0,Math.min(high,97) - Math.max(low,84)) / (high-low);
+      return total + block.seconds * overlap;
+    },0);
+    return {...Object.fromEntries(seconds.map((value,i) => [i+1,value])),SS:sweetSpot};
+  }
   function chart(template,ftp,compact=false) {
     const blocks=library.blocks(template);
     const seconds=blocks.reduce((sum,b)=>sum+b.seconds,0);
@@ -500,5 +515,5 @@
     else if (["edit","create","duplicate"].includes(options.mode) && api.canEdit()) editor();
     else details();
   }
-  return {open,chart,zoneDurations,canEditScheduled,schedulePreview,parseClock};
+  return {open,chart,zoneDurations,workoutZoneTimes,canEditScheduled,schedulePreview,parseClock};
 });

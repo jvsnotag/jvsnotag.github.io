@@ -48,11 +48,17 @@
         const floor = Math.round(avgPower + (np - avgPower) * Math.max(0, 1 - seconds / (minutes * 60)));
         return [[seconds, Math.max(floor, Math.round(watts[index] * variation))]];
       }));
+      const seconds = minutes * 60;
+      const easyShare = effort ? .25 : .40;
+      const zoneOne = Math.round(seconds * easyShare);
+      const zoneTwo = Math.round(seconds * (effort ? .47 : .60));
+      const zoneThree = seconds-zoneOne-zoneTwo;
+      const powerZoneSeconds = {1:zoneOne,2:zoneTwo,3:zoneThree,4:0,5:0,6:0,7:0,SS:0};
       const activity = {
         id:"demo-ride-" + date, date, title, sport:style.sport, source:"Demo",
         startLocal:date + "T" + start + ":00", minutes, km, kcal, activeKcal:kcal,
         avgPower, np, tss:decimal(minutes / 60 * intensityFactor ** 2 * 100), tssSource:"Demo",
-        powerPeaks, intensityFactor, avgHR, maxHR:avgHR + integer(9, 20),
+        powerPeaks, powerZoneSeconds, intensityFactor, avgHR, maxHR:avgHR + integer(9, 20),
         speed, maxSpeed:speed * random(1.3, 1.8), ascent:isIndoor ? integer(45, 190) : Math.round(km * random(4, 12)),
         cadence:integer(75, 94), trainingEffect:decimal(random(effort ? 2.8 : 1.7, effort ? 4.0 : 3.1)),
         anaerobicEffect:decimal(random(effort ? .6 : 0, effort ? 2.6 : .5)), ftp:FTP,

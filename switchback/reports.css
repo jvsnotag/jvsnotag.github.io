@@ -235,3 +235,54 @@ details.rp-card > summary { margin:0; }
 .fit-day-trends b { color: var(--ink); margin-left: .2rem; }
 .fit-stress-heading { justify-content: space-between; }
 .fit-stress-heading h3 { margin: 0; }
+
+.ready-overview > .status-evidence {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: .9rem clamp(1rem,2vw,1.7rem);
+}
+.status-evidence > summary,.status-method > summary {
+  width: fit-content;
+  min-height: 28px;
+  margin: 0;
+  color: var(--pine);
+}
+.status-evidence-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin: 1rem 0; }
+.status-evidence-grid section { min-width: 0; }
+.status-evidence h4 { font-size: .9rem; margin: .8rem 0 .35rem; }
+.status-facts,.status-signals,.status-rules { margin: 0; }
+.status-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8.5rem),1fr)); gap: .6rem; }
+.status-facts > div,.status-signals > div,.status-rules > div {
+  min-width: 0;
+  padding: .55rem .65rem;
+  background: var(--soft);
+  border-radius: .55rem;
+}
+.status-facts dt,.status-signals dt,.status-rules dt { font-weight: 650; font-size: .875rem; }
+.status-facts dd,.status-signals dd,.status-rules dd { margin: .15rem 0; font-variant-numeric: tabular-nums; }
+.status-facts small,.status-signals small,.status-load-history small,.status-rules dt small { display: block; font-size: .8125rem; }
+.status-signals,.status-rules { display: grid; gap: .35rem; }
+.status-load-history { margin: .75rem 0; padding: 0; list-style: none; }
+.status-load-history li {
+  display: grid;
+  grid-template-columns: minmax(7rem,1.3fr) minmax(1.25rem,1fr) max-content;
+  align-items: center;
+  gap: .45rem;
+  padding: .35rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.status-track { height: .4rem; background: var(--soft); border-radius: 999px; overflow: hidden; }
+.status-track i { display: block; background: var(--pine); height: 100%; }
+.status-method { border-top: 1px solid var(--line); padding-top: .7rem; }
+.status-rules { margin-top: .65rem; }
+.status-rules > div { display: grid; grid-template-columns: minmax(8rem,1fr) minmax(0,3fr); gap: .2rem .6rem; }
+.status-rules > .is-triggered { background: var(--primary-container); border-inline-start: 3px solid var(--pine); }
+.status-rules dd { font-size: .875rem; }
+.status-sources { padding-inline-start: 1.1rem; }
+.status-sources li + li { margin-top: .25rem; }
+@media (max-width: 780px) {
+  .status-evidence-grid,.status-rules > div { grid-template-columns: 1fr; }
+}

@@ -76,6 +76,34 @@
     }
     return results;
   }
+  function powerZoneGroups(rows) {
+    const result = {seconds:Array(7).fill(0),bands:[0,0,0],count:0,ss:0,ssTotal:0,ssCount:0};
+    for (const row of rows) {
+      const values = row.powerZoneSeconds;
+      if (!values || typeof values !== 'object') continue;
+      const keys = Object.keys(values).filter(key=>/^[1-9]$/.test(key) && valid(values[key]));
+      const count = Math.max(0,...keys.map(Number));
+      const total = keys.reduce((sum,key)=>sum+values[key],0);
+      if (!total) continue;
+      result.count++;
+      for (const key of keys) {
+        const i = Number(key)-1;
+        while (result.seconds.length<=i) result.seconds.push(0);
+        result.seconds[i] += values[key];
+      }
+      // An omitted trailing bucket may mean zero. Use a provider's declared
+      // zone count when available and otherwise assume at least five zones.
+      const scheme = row.powerZoneLimits?.length || Math.max(5,count);
+      const band = i => scheme <= 4 ? Math.min(i,2) : Math.min(Math.floor(i/2),2);
+      for (const key of keys) result.bands[band(Number(key)-1)] += values[key];
+      if (valid(values.SS)) {
+        result.ss += Math.min(values.SS,total);
+        result.ssTotal += total;
+        result.ssCount++;
+      }
+    }
+    return result;
+  }
   function intensityMix(zones) {
     const [a,b,c,d,...upper] = zones;
     const low = a+b, mid = c+d, high = upper.reduce((sum,v)=>sum+v,0), total = low+mid+high;
@@ -384,5 +412,5 @@
     draw();
   }
   return {renderTotals:(root,state,api)=>mount(root,state,api,false),renderEfforts:(root,state,api)=>mount(root,state,api,true),
-    periodBounds,zoneBreakdown,intensityMix,totals,bestPaces,sportGroup,environment};
+    periodBounds,zoneBreakdown,powerZoneGroups,intensityMix,totals,bestPaces,sportGroup,environment};
 });

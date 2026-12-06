@@ -438,35 +438,124 @@
   function latestReading(rows,key,today) {
     return rows.reduce((best,r)=>r.date<=today && P.positive(r[key]) && (!best || r.date>best.date)?r:best,null);
   }
+  const statusThresholds = {low:.75,high:1.5,vo2:1,flags:2,days:6};
+  const statusRules = [
+    ["Insufficient history","Under 6 training days with positive load in the 28-day window, or a previous baseline week has no recorded load."],
+    ["Overreaching","Load is at least 150% of baseline and at least 2 recovery signals crossed their thresholds."],
+    ["Detraining","Load is below 75% of baseline and cycling VO₂ max fell by at least 1 ml/kg/min."],
+    ["Recovery","Load is below 75% of baseline without that confirmed drop in the imported estimate."],
+    ["High load","Load is at least 150% of baseline and fewer than 2 recovery signals crossed their thresholds."],
+    ["Productive","Load is between 75% and less than 150% of baseline, and cycling VO₂ max rose by at least 1 ml/kg/min."],
+    ["Unproductive","Load is in that same range and cycling VO₂ max fell by at least 1 ml/kg/min."],
+    ["Maintaining","Load is in that same range and the VO₂ max comparison is flat or unavailable."]
+  ];
+  const recoveryLabels={hrv:"Overnight HRV",sleepMinutes:"Sleep duration",restingHR:"Resting heart rate"};
+  const statusTone=label=>({
+    Productive:"positive",Maintaining:"steady",Recovery:"steady",Overreaching:"caution",
+    "High load":"caution",Detraining:"caution",Unproductive:"caution"
+  })[label] || "unknown";
+  const estimatedLoad=row=>!Number.isFinite(row.tss) || row.tss<0 || /estimat|reconstruct/i.test(row.tssSource || "");
+
   function trainingStatus(activities,wellness,today,ftp) {
-    // Compare four complete weeks so a partial day cannot make today's load look low.
-    const end=P.offset(today,-1), weeks=[0,0,0,0], activeDays=new Set();
+    const adaptive=window.RideAdaptive, end=P.offset(today,-1);
+    const weeks=Array.from({length:4},(_,i)=>({
+      start:P.offset(end,-6-i*7),end:P.offset(end,-i*7),load:0,estimated:0,sessions:0,days:new Set()
+    }));
     for (const row of P.periodRows(activities,end,28)) {
-      const load=window.RideAdaptive.activityLoad(row,ftp);
+      const load=adaptive.activityLoad(row,ftp);
       if (!P.positive(load)) continue;
       const age=(P.stamp(end)-P.stamp(row.date))/P.dayMs;
-      weeks[Math.floor(age/7)]+=load;
-      activeDays.add(row.date);
+      const week=weeks[Math.floor(age/7)];
+      week.load+=load;
+      week.estimated+=Number(estimatedLoad(row));
+      week.sessions++;
+      week.days.add(row.date);
     }
-    if (activeDays.size<6 || weeks.some(load=>load===0)) {
-      return {label:"Insufficient history",reason:"The estimate needs six recorded training days across the last four complete weeks, with activity in each week."};
-    }
-    const baseline=(weeks[1]+weeks[2]+weeks[3])/3, ratio=weeks[0]/baseline;
+    const activeDays=weeks.reduce((total,week)=>total+week.days.size,0);
+    const baseline=weeks.slice(1).reduce((total,week)=>total+week.load,0)/3;
+    const usable=activeDays>=statusThresholds.days && weeks.slice(1).every(week=>week.load>0);
+    const ratio=usable ? weeks[0].load/baseline : null;
     const vo2Rows=[...wellness,...activities.filter(P.isCycling)];
     const newest=latestReading(P.periodRows(vo2Rows,today,7),"vo2",today);
     const priorEnd=P.offset(today,-14);
     const prior=latestReading(P.periodRows(vo2Rows,priorEnd,21),"vo2",priorEnd);
     const delta=newest && prior ? newest.vo2-prior.vo2 : null;
-    const flags=window.RideAdaptive.wellnessSignals(wellness,today).filter(s=>s.flag).length;
-    const loadNote="Your last seven complete days totaled "+fmt(weeks[0])+" load points. Your previous three weeks averaged "+fmt(baseline)+".";
-    if (ratio>=1.5 && flags>=2) return {label:"Overreaching",reason:loadNote+" At least two recovery readings are outside your usual range."};
-    if (ratio<.75) return delta!==null && delta<=-1 ?
-      {label:"Detraining",reason:loadNote+" Cycling VO₂ max also fell by "+fmt(-delta,1)+" ml/kg/min."} :
-      {label:"Recovery",reason:loadNote+" Recent training volume or intensity is lower."};
-    if (ratio>=1.5) return {label:"High load",reason:loadNote};
-    if (delta!==null && delta>=1) return {label:"Productive",reason:loadNote+" Cycling VO₂ max rose by "+fmt(delta,1)+" ml/kg/min."};
-    if (delta!==null && delta<=-1) return {label:"Unproductive",reason:loadNote+" Cycling VO₂ max fell by "+fmt(-delta,1)+" ml/kg/min."};
-    return {label:"Maintaining",reason:loadNote};
+    const signals=adaptive.wellnessSignals(wellness,today);
+    const flags=signals.filter(s=>s.flag).length;
+    const measurable=signals.filter(s=>s.value!==null && s.baseline!==null).length;
+    const loadNote="Your last seven complete days totaled "+fmt(weeks[0].load)+" load points. Your previous three weeks averaged "+fmt(baseline)+".";
+    const result=(label,reason)=>({label,reason,weeks,activeDays,baseline,ratio,newest,prior,delta,signals,flags,measurable,today});
+    const vo2Change=delta===null?"":(delta>=0?"rose":"fell")+" by "+fmt(Math.abs(delta),1)+" ml/kg/min.";
+    if (!usable) return result("Insufficient history","The estimate needs six training days with positive load in the last 28 days and load in each of the previous three weeks.");
+    if (ratio>=statusThresholds.high && flags>=statusThresholds.flags) return result("Overreaching",loadNote+" At least two recovery readings crossed their thresholds.");
+    if (ratio<statusThresholds.low) {
+      if (delta!==null && delta<=-statusThresholds.vo2) return result("Detraining",loadNote+" Cycling VO₂ max "+vo2Change);
+      return result("Recovery",loadNote+" Recent training load is lower.");
+    }
+    if (ratio>=statusThresholds.high) return result("High load",loadNote);
+    if (delta!==null && delta>=statusThresholds.vo2) return result("Productive",loadNote+" Cycling VO₂ max "+vo2Change);
+    if (delta!==null && delta<=-statusThresholds.vo2) return result("Unproductive",loadNote+" Cycling VO₂ max "+vo2Change);
+    return result("Maintaining",loadNote+(delta===null?" A cycling VO₂ max comparison is unavailable.":" The cycling VO₂ max change was under 1 ml/kg/min."));
+  }
+
+  function statusEvidence(status,api,expanded) {
+    const {weeks,today,ratio,baseline,newest,prior,delta,signals,measurable,flags,activeDays,label}=status;
+    const metric=(name,value,note)=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd><small>'+esc(note)+'</small></div>';
+    const span=(start,end)=>shortDay(start)+" – "+shortDay(end);
+    const reading=row=>row ? fmt(row.vo2,1)+" on "+dateText(row.date) : "No reading";
+    const describeSignal=(signal,rule)=>{
+      const {key,value,baseline,days,flag}=signal;
+      const show=n=>key==="sleepMinutes"?api.duration(n):fmt(n,1)+(key==="hrv"?" ms":" bpm");
+      const figure=value!==null && baseline!==null ?
+        show(value)+" vs "+show(baseline)+" · "+signed((value/baseline-1)*100,1)+"%" :
+        value!==null ? show(value)+" · baseline pending" : baseline!==null ? "Missing today · baseline "+show(baseline) : "Missing today";
+      const assessment=value!==null && baseline!==null ? (flag?"Flagged":"Within threshold") : "Unavailable";
+      return '<div><dt>'+recoveryLabels[key]+'</dt><dd>'+esc(figure)+'</dd><small>'+esc(assessment+" · "+rule+" · "+days+" baseline readings")+'</small></div>';
+    };
+    const outcomes={
+      Productive:"The cycling estimate rose while weekly stress stayed within the comparison band. The available data supports an improving aerobic trend.",
+      Maintaining:delta===null?"Your recent workload is in range. Without two well-timed cycling estimates, the model can describe load stability but cannot establish whether fitness changed.":"Your workload is in range and the cycling estimate moved less than the status threshold.",
+      Recovery:"The drop in load is consistent with a lighter training week, a taper, or a break. The calendar context matters when interpreting it.",
+      Detraining:"Lower recorded load and a lower cycling estimate occurred together. Check whether the period was a deliberate taper, travel, or a break in syncing before interpreting it as fitness loss.",
+      Overreaching:"Higher load coincides with deviations in at least two recovery signals today. The label describes a short-term pattern and does not establish how long it will last.",
+      "High load":measurable<2?"Recorded load rose sharply. Today’s recovery coverage is too thin to confirm a multi-signal change.":"Recorded load rose sharply. The available recovery readings did not meet the trigger for switching to Overreaching.",
+      Unproductive:"The cycling estimate decreased while recorded load stayed in its comparison band. Look for repeated changes under comparable conditions before inferring a decline.",
+      "Insufficient history":"Several competing explanations remain possible when recent activity coverage is sparse. Check the date ranges below for gaps."
+    };
+    const change=ratio===null?"":signed((ratio-1)*100,1)+"% vs baseline";
+    const max=Math.max(1,...weeks.map(w=>w.load));
+    const history=weeks.map((week,i)=>{
+      const date=span(week.start,week.end);
+      const coverage=week.days.size+" of 7 days · "+week.sessions+(week.sessions===1?" session":" sessions")+
+        (week.estimated?" · "+week.estimated+" estimated":"");
+      return '<li><div><strong>'+esc(date)+'</strong><small>'+esc((i===0?"Current · ":"")+coverage)+'</small></div>'+
+        '<span class="status-track" aria-hidden="true"><i style="width:'+week.load/max*100+'%"></i></span><b>'+fmt(week.load,1)+'</b></li>';
+    }).join("");
+    const rules=statusRules.map(([statusName,condition])=>'<div'+(statusName===label?' class="is-triggered"':'')+'><dt>'+
+      esc(statusName)+(statusName===label?' <small>Applied</small>':'')+'</dt><dd>'+esc(condition)+'</dd></div>').join("");
+    return '<details id="status-evidence" class="status-evidence"'+(expanded?" open":"")+'><summary>Why this status?</summary><p>'+esc(outcomes[label])+'</p>'+
+      '<div class="status-evidence-grid"><section><h3>Training load</h3><dl class="status-facts">'+
+      metric("Recent 7 days",fmt(weeks[0].load,1)+" points",span(weeks[0].start,weeks[0].end))+
+      metric("Previous 3 weeks",fmt(baseline,1)+" points/week",span(weeks[3].start,weeks[1].end))+
+      metric("Load comparison",ratio===null?"Unavailable":fmt(ratio,2)+"× baseline",change || activeDays+" days with recorded load")+
+      '</dl><ol class="status-load-history">'+history+'</ol><p>Recorded and reconstructed stress scores enter the weekly sums. When stress is missing, Switchback estimates it using duration and cycling power relative to working FTP, or the sport and duration when power is unavailable. Scheduled workouts and today’s partial load are excluded.</p></section>'+
+      '<section><h3>Aerobic trend &amp; recovery</h3><dl class="status-facts">'+
+      metric("Cycling VO₂ max change",delta===null?"Unavailable":signed(delta,1)+" ml/kg/min",delta===null?"Requires one reading in each window":"Change between dated device estimates")+
+      metric("Recent cycling estimate",reading(newest),span(P.offset(today,-6),today))+
+      metric("Earlier cycling estimate",reading(prior),span(P.offset(today,-34),P.offset(today,-14)))+
+      '</dl><h4>Today’s recovery · '+measurable+' of '+signals.length+' comparable readings · '+flags+' flagged</h4>'+
+      '<dl class="status-signals">'+describeSignal(signals.find(s=>s.key==="hrv"),"flags below 78% of baseline")+
+      describeSignal(signals.find(s=>s.key==="sleepMinutes"),"flags below 72% of baseline")+
+      describeSignal(signals.find(s=>s.key==="restingHR"),"flags above 112% of baseline")+
+      '</dl><p>Each baseline is the median of available readings from the previous 28 days, with at least seven needed per metric. A missing reading remains unavailable. Load can still be assessed when VO₂ max or recovery readings are sparse.</p></section></div>'+
+      '<details class="status-method"><summary>Decision rules, assumptions, and references</summary>'+
+      '<p>Switchback divides the most recent seven complete days of load by the mean of the three preceding seven-day totals. The windows do not overlap. The rules below run from top to bottom and use unrounded values. The thresholds are Switchback settings, and nearby values can land in different categories.</p>'+
+      '<dl class="status-rules">'+rules+'</dl>'+
+      '<h4>How to interpret the evidence</h4><p>The wearable’s cycling VO₂ max is an estimate. Power and heart-rate sensor quality, effort conditions, body mass, and how often the device updates can all affect the comparison. Two samples describe change, with limited evidence about its cause. Travel, illness, and poor sleep can also affect recovery measures. Missing activity imports can mimic a lighter week.</p>'+
+      '<p>The workload ratio describes a change in exposure. It has limited value as a standalone predictor of injury or performance. Fitness and fatigue below use separate 42-day and 7-day weighted series. Today’s workout recommendation also considers session spacing, recent workload and your adaptive settings, so it can differ from the trend status.</p>'+
+      '<ul class="status-sources"><li><a href="https://www.garmin.com/en-US/blog/fitness/garmin-training-status-and-how-to-use-it/" target="_blank" rel="noopener noreferrer">Garmin · Training status and cycling VO₂ max</a></li>'+
+      '<li><a href="https://pubmed.ncbi.nlm.nih.gov/24578692/" target="_blank" rel="noopener noreferrer">Buchheit · Heart-rate measures and training monitoring</a></li>'+
+      '<li><a href="https://pubmed.ncbi.nlm.nih.gov/32502973/" target="_blank" rel="noopener noreferrer">Impellizzeri et al. · Limits of workload ratios</a></li></ul></details></details>';
   }
   function readinessSummary(state,api) {
     const today=api.today;
@@ -494,9 +583,10 @@
     return {today,signals,forecast,assessment,explanation,level:enabled && usable ? signal.level : null};
   }
   function readiness(root,state,status,activities,api) {
+    const expanded=root.querySelector("#status-evidence")?.open;
     const {today,signals,forecast,assessment,explanation,level}=readinessSummary(state,api);
     const formatSignal=(s,v)=>v==null?"—":s.key==="sleepMinutes"?api.duration(v):fmt(v,1)+(s.key==="hrv"?" ms":" bpm");
-    const factors=signals.map(s=>'<article class="rp-factor"><h3>'+esc({hrv:"Overnight HRV",sleepMinutes:"Sleep duration",restingHR:"Resting heart rate"}[s.key])+'</h3><strong>'+esc(formatSignal(s,s.value))+'</strong><p>'+
+    const factors=signals.map(s=>'<article class="rp-factor"><h3>'+esc(recoveryLabels[s.key])+'</h3><strong>'+esc(formatSignal(s,s.value))+'</strong><p>'+
       esc(!s.value?"No reading today":!s.baseline?"Building baseline":s.flag?"Outside usual range":"Within model range")+'</p><small>'+esc(s.baseline?'28-day baseline '+formatSignal(s,s.baseline)+' · '+s.days+' readings':s.days+' of 7 readings needed for baseline')+'</small></article>').join("");
     const ftp=state.settings.ftp;
     const recorded=new Map(), scheduled=new Map();
@@ -512,7 +602,7 @@
     const model={today,first,through:preferences.fitThrough && preferences.fitThrough<=today ? preferences.fitThrough : today,ftp,forecast:forecast.days,activities,recorded,scheduled,duration:api.duration,pending:forecast.days[today]?.plannedLoad || 0};
     root.innerHTML='<div class="sl-page"><article class="sl-box rp-card ready-overview" id="readiness-status" tabindex="-1"><div class="rp-hero"><span class="rp-kicker">Training status · Switchback estimate</span><h2>'+esc(status.label)+'</h2><p>'+esc(status.reason)+'</p></div>'+
       '<div><h3>Today’s workout</h3><strong>'+esc(assessment)+'</strong><p>'+esc(explanation)+'</p>' +
-      '<div class="rp-readiness-scale">'+Object.entries({rest:"Rest",easy:"Easy",reduce:"Reduce",normal:"As planned"}).map(([key,text])=>'<span'+(key===level?' class="rp-current"':'')+'>'+text+'</span>').join("")+'</div></div></article>'+
+      '<div class="rp-readiness-scale">'+Object.entries({rest:"Rest",easy:"Easy",reduce:"Reduce",normal:"As planned"}).map(([key,text])=>'<span'+(key===level?' class="rp-current"':'')+'>'+text+'</span>').join("")+'</div></div>'+statusEvidence(status,api,expanded)+'</article>'+
       panel("Today’s recovery factors",'<div class="rp-factors">'+factors+'</div>')+
       '<section class="sl-box rp-card fit-card" id="readiness-load" tabindex="-1" aria-label="Fitness and daily stress">'+fitnessMarkup(model)+'</section></div>';
     const section=root.querySelector("#readiness-load");
@@ -607,6 +697,9 @@
       return;
     }
     const status=trainingStatus(all,wellness,api.today,state.settings.ftp);
+    if (view==="calendar") {
+      root.innerHTML='<a class="calendar-status-link" href="#readiness-status" data-nav="readiness" data-section="readiness-status"><span>Training status</span><strong data-status-tone="'+statusTone(status.label)+'">'+esc(status.label)+'</strong></a>';
+    }
     if (view==="readiness") readiness(root,state,status,all,api);
     if (view==="home") home(root,state,all,wellness,status,api);
   }
