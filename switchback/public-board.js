@@ -195,9 +195,7 @@
     return structure;
   }
 
-  function adaptation(raw) {
-    if (!object(raw) || !safeLabel(raw.reason,600) || !["reduce","easy","rest","extend"].includes(raw.level)) throw badPlan();
-    const base = raw.base;
+  function prescriptionFields(base) {
     if (!object(base) || !types.has(base.type) || !safeLabel(base.title) || !number(base.minutes)) throw badPlan();
     const baseline = {type:base.type,title:base.title,minutes:base.minutes};
     for (const key of ["ifactor","tss"]) if (base[key] != null) {
@@ -209,7 +207,22 @@
       baseline.notes = base.notes;
     }
     if (base.structure!=null) baseline.structure=workoutStructure(base);
-    return {base:baseline,reason:raw.reason,level:raw.level};
+    return baseline;
+  }
+
+  function adaptation(raw) {
+    if (!object(raw) || !safeLabel(raw.reason,600) || !["reduce","easy","rest","extend"].includes(raw.level)) throw badPlan();
+    return {base:prescriptionFields(raw.base),reason:raw.reason,level:raw.level};
+  }
+
+  function workoutHistory(raw) {
+    if (!Array.isArray(raw) || raw.length>12) throw badPlan();
+    return raw.map(version=>{
+      if (!object(version)) throw badPlan();
+      const entry={dose:prescriptionFields(version.dose)};
+      if (version.adaptive!=null) entry.adaptive=adaptation(version.adaptive);
+      return entry;
+    });
   }
 
   function followUp(raw) {
@@ -245,6 +258,7 @@
       }
       if (w.structure != null) row.structure=workoutStructure(w);
       if (w.adaptive != null) row.adaptive = adaptation(w.adaptive);
+      if (w.workoutHistory != null) row.workoutHistory=workoutHistory(w.workoutHistory);
       if (w.followUp != null) row.followUp = followUp(w.followUp);
       if (w.plannedRide != null) {
         const startTime = w.plannedRide.startTime;

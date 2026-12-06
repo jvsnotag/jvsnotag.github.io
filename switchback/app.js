@@ -298,10 +298,26 @@
     const figures = w.type === "rest" ? "Rest" : duration(w.minutes)+" · "+number(P.stress(w),1)+" TSS";
     return w.title+" ("+figures+")";
   }
+  function canRestoreWorkout(w) {
+    return canMove(w) && !w.plannedRide && w.estimated!==false && w.type!=="strength";
+  }
   function adaptationDetails(w) {
-    if (!w.adaptive?.base) return "";
-    return '<section class="adaptation-note"><strong>Current prescription · '+escape(prescription(w))+
-      '</strong><p>Original plan · '+escape(prescription(w.adaptive.base))+'</p><p>'+escape(w.adaptive.reason)+'</p></section>';
+    const versions=window.RideAdaptive.workoutVersions(w);
+    if (!versions.length && !w.adaptive) return "";
+    const detail=w.adaptive ? '<p>'+escape(w.adaptive.reason)+'</p>' : "";
+    const canRestore=canRestoreWorkout(w);
+    const entries=versions.map(({dose,adaptive},index)=>{
+      const original=dose===w.adaptive?.base;
+      const label=adaptive?"Adapted version":original?"Original workout":"Earlier version";
+      const action=canRestore ? '<button type="button" class="button" data-restore-workout="'+escape(w.id)+
+        '" data-version-index="'+index+'" data-version-key="'+escape(JSON.stringify(dose))+'">'+
+        (adaptive?"Use adapted version":original?"Restore original workout":"Restore this version")+'</button>' : "";
+      return '<li><strong>'+label+'</strong><p>'+escape(prescription(dose))+'</p>'+
+        (adaptive?'<p>'+escape(adaptive.reason)+'</p>':"")+action+'</li>';
+    }).join("");
+    return '<section class="adaptation-note"><strong>Current prescription · '+escape(prescription(w))+'</strong>'+
+      detail+(entries?'<details open><summary>Workout history</summary><ul class="workout-history">'+entries+'</ul></details>':"")+
+      (entries && canRestore?'<p>Choosing a version keeps it in place until you allow automatic changes again.</p>':"")+'</section>';
   }
   function timeLabel(time) {
     const [hour, minute] = time.split(":");
@@ -1645,6 +1661,22 @@
     }
     if (b.dataset.suggestedFocus) {openWorkoutTools(undefined,b.dataset.suggestedFocus,b.dataset.workoutOffer);return;}
     if (b.dataset.alternate && canEdit()) {openWorkoutTools(b.dataset.alternate);return;}
+    if (b.dataset.restoreWorkout) {
+      const w=state.workouts.find(row=>row.id===b.dataset.restoreWorkout);
+      if (!canRestoreWorkout(w)) return;
+      const adaptive=window.RideAdaptive;
+      const version=adaptive.workoutVersions(w)[Number(b.dataset.versionIndex)];
+      if (!version || JSON.stringify(version.dose)!==b.dataset.versionKey) {
+        notify("Workout history changed. Reopen the workout to see the latest versions.");
+        return;
+      }
+      const restored=adaptive.restoreWorkoutVersion(w,version);
+      if (applyPlan({workouts:state.workouts.map(row=>row===w?restored:row)})) {
+        planDetails(w.id);
+        notify("Workout version selected and pinned.");
+      }
+      return;
+    }
     if (b.dataset.unpin && canEdit()) {
       const w=state.workouts.find(row=>row.id===b.dataset.unpin);
       if (!canMove(w) || !w.pinned) return;

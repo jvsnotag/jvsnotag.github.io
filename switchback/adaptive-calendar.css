@@ -64,3 +64,9 @@
   .calendar-grid:not(.week-view) .forecast-day { display:none; }
   .forecast-selected { display:block; flex-basis:100%; }
 }
+
+.adaptation-note details { margin-block-start: .75rem; }
+.adaptation-note summary { cursor: pointer; font-weight: 650; }
+.workout-history { display: grid; gap: .6rem; list-style: none; padding: 0; margin: .6rem 0; }
+.workout-history li { padding-block: .6rem; border-block-start: 1px solid var(--line, currentColor); }
+.workout-history .button { margin-block-start: .5rem; }

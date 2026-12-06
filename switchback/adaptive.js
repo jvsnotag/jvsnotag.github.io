@@ -218,6 +218,39 @@
       ride.minutes >= base.minutes + 10 && ride.effort >= 0.55 && ride.effort < 0.8).length >= 3;
   }
 
+  const workoutHistoryLimit = 12;
+
+  function workoutVersions(workout) {
+    const versions = [];
+    const candidates = [...(workout.workoutHistory || [])];
+    if (workout.adaptive) candidates.push({dose:workout.adaptive.base});
+    const current = dose(workout);
+    for (const version of candidates) {
+      if (sameDose(version.dose,current) || versions.some(saved=>sameDose(saved.dose,version.dose))) continue;
+      versions.push(version);
+    }
+    return versions.slice(0,workoutHistoryLimit);
+  }
+
+  function recordWorkoutChange(previous, next) {
+    const versions = workoutVersions({...next,workoutHistory:[
+      {dose:dose(previous), ...(previous.adaptive ? {adaptive:previous.adaptive} : {})},
+      ...workoutVersions(previous)
+    ]});
+    if (versions.length) next.workoutHistory=versions;
+    else delete next.workoutHistory;
+    return next;
+  }
+
+  function restoreWorkoutVersion(workout, version) {
+    const restored = {...workout,pinned:true};
+    for (const field of DOSE) delete restored[field];
+    delete restored.adaptive;
+    Object.assign(restored,version.dose);
+    if (version.adaptive) restored.adaptive=version.adaptive;
+    return recordWorkoutChange(workout,restored);
+  }
+
   function materialize(row, base, changed, level, reason) {
     const next = {...row};
     for (const field of DOSE) delete next[field];
@@ -584,7 +617,7 @@
             if (!sameDose(w,result)) {
               changes.push({id:w.id, date:w.date, fromTitle:w.title, toTitle:result.title, fromMinutes:w.minutes,
                 toMinutes:result.minutes, reason:changed ? reason : "The current forecast allows the original prescription again."});
-              output[i] = result;
+              output[i] = result = recordWorkoutChange(w,result);
             } else if (w.adaptive?.reason !== result.adaptive?.reason || w.adaptive?.level !== result.adaptive?.level) {
               reasonChanges.push({id:w.id,date:w.date,fromReason:w.adaptive?.reason,reason:result.adaptive?.reason});
               output[i] = result;
@@ -615,5 +648,5 @@
     }
     return {workouts:changes.length || reasonChanges.length ? output : workouts, changes, reasonChanges, days};
   }
-  return {replan, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, recordedDay, inTimeZone, isRecordedRide, activityLoad, wellnessSignals, defaults};
+  return {replan, workoutVersions, restoreWorkoutVersion, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, recordedDay, inTimeZone, isRecordedRide, activityLoad, wellnessSignals, defaults};
 });
