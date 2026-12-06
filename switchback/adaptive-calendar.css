@@ -71,8 +71,24 @@
 .workout-history li { padding-block: .6rem; border-block-start: 1px solid var(--line, currentColor); }
 .workout-history .button { margin-block-start: .5rem; }
 
-#calendar-status-top:has(> #calendar-status:not([hidden])) { margin: 0 0 .9rem; }
-#calendar-status-top .calendar-status-card { max-width: 34rem; }
+.calendar-overview {
+  display: grid;
+  align-items: start;
+  gap: .9rem;
+  min-width: 0;
+}
+#calendar-overview-top:has(> #calendar-overview:not([hidden])) { margin-bottom: .9rem; }
+@media (min-width: 761px) and (max-width: 1200px) {
+  #calendar-overview-top > .calendar-overview { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+.calendar-readiness-more > summary {
+  min-height: 44px;
+  padding: .65rem .25rem;
+  color: var(--pine);
+  font-size: .875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
 .calendar-status-card .calendar-status-link {
   display: flex;
   align-items: center;

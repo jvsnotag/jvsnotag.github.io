@@ -136,9 +136,9 @@
     if (preferences.fitness===0) return preferences.fitStart || P.offset(model.through,-89);
     return P.offset(model.through,1-preferences.fitness);
   }
-  function fitnessPlot(days, isForm) {
+  function fitnessPlot(days, isForm, loadLines=preferences.loadLines) {
     const upper = days.reduce((max,d)=>Math.max(max,isForm?d.form:
-      preferences.loadLines==="both" ? Math.max(d.fitness,d.fatigue) : d[preferences.loadLines]),isForm?30:10);
+      loadLines==="both" ? Math.max(d.fitness,d.fatigue) : d[loadLines]),isForm?30:10);
     const high = Math.ceil(upper/10)*10;
     const low = isForm ? Math.floor(days.reduce((min,d)=>Math.min(min,d.form),-35)/10)*10 : 0;
     const y = v => 96 - 92*(v-low)/(high-low);
@@ -169,7 +169,7 @@
     const split=boundary>0?'<line class="fit-split" x1="'+x(boundary-1)+'" x2="'+x(boundary-1)+'" y1="0" y2="100"/>':'';
     return '<div class="fit-plot'+(isForm?' fit-form-plot':'')+'"><div class="fit-axis" aria-hidden="true">'+ticks.map(t=>'<span style="top:'+y(t)+'%">'+t+'</span>').join("")+'</div>'+
       '<div class="fit-canvas" data-fit-canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="'+(isForm?'Form over time with load balance bands':'Fitness and fatigue in daily load points')+'">'+bands+grid+
-      (isForm?path("form"):(preferences.loadLines!=="fatigue"?path("fitness"):"")+(preferences.loadLines!=="fitness"?path("fatigue"):""))+split+'</svg><i class="fit-cursor" aria-hidden="true"></i></div></div>';
+      (isForm?path("form"):(loadLines!=="fatigue"?path("fitness"):"")+(loadLines!=="fitness"?path("fatigue"):""))+split+'</svg><i class="fit-cursor" aria-hidden="true"></i></div></div>';
   }
   function fitnessValues(day) {
     return '<div class="fit-values">'+[["Fitness",fmt(day.fitness,1),preferences.fitnessDays+"-day load"],["Fatigue",fmt(day.fatigue,1),preferences.fatigueDays+"-day load"],
@@ -582,12 +582,21 @@
       "A recent activity or two recovery readings with personal baselines are needed to assess today.":signal.reason;
     return {today,signals,forecast,assessment,explanation,level:enabled && usable ? signal.level : null};
   }
+  function workoutGuidance({assessment,explanation,level}) {
+    return '<strong>'+esc(assessment)+'</strong><p>'+esc(explanation)+'</p>'+
+      '<div class="rp-readiness-scale">'+Object.entries({rest:"Rest",easy:"Easy",reduce:"Reduce",normal:"As planned"}).map(([key,text])=>
+        '<span'+(key===level?' class="rp-current"':'')+'>'+text+'</span>').join("")+'</div>';
+  }
+  function recoveryFactors(signals,api) {
+    const formatSignal=(s,v)=>v==null?"—":s.key==="sleepMinutes"?api.duration(v):fmt(v,1)+(s.key==="hrv"?" ms":" bpm");
+    return signals.map(s=>'<article class="rp-factor"><h3>'+esc(recoveryLabels[s.key])+'</h3><strong>'+esc(formatSignal(s,s.value))+'</strong><p>'+
+      esc(!s.value?"No reading today":!s.baseline?"Building baseline":s.flag?"Outside usual range":"Within model range")+'</p><small>'+
+      esc(s.baseline?'28-day baseline '+formatSignal(s,s.baseline)+' · '+s.days+' readings':s.days+' of 7 readings needed for baseline')+'</small></article>').join("");
+  }
   function readiness(root,state,status,activities,api) {
     const expanded=root.querySelector("#status-evidence")?.open;
-    const {today,signals,forecast,assessment,explanation,level}=readinessSummary(state,api);
-    const formatSignal=(s,v)=>v==null?"—":s.key==="sleepMinutes"?api.duration(v):fmt(v,1)+(s.key==="hrv"?" ms":" bpm");
-    const factors=signals.map(s=>'<article class="rp-factor"><h3>'+esc(recoveryLabels[s.key])+'</h3><strong>'+esc(formatSignal(s,s.value))+'</strong><p>'+
-      esc(!s.value?"No reading today":!s.baseline?"Building baseline":s.flag?"Outside usual range":"Within model range")+'</p><small>'+esc(s.baseline?'28-day baseline '+formatSignal(s,s.baseline)+' · '+s.days+' readings':s.days+' of 7 readings needed for baseline')+'</small></article>').join("");
+    const summary=readinessSummary(state,api);
+    const {today,signals,forecast}=summary;
     const ftp=state.settings.ftp;
     const recorded=new Map(), scheduled=new Map();
     const add=(map,date,row)=>{
@@ -601,9 +610,8 @@
     const first=[...recorded.keys()].reduce((earliest,date)=>date<earliest && Number.isFinite(P.stamp(date))?date:earliest,today);
     const model={today,first,through:preferences.fitThrough && preferences.fitThrough<=today ? preferences.fitThrough : today,ftp,forecast:forecast.days,activities,recorded,scheduled,duration:api.duration,pending:forecast.days[today]?.plannedLoad || 0};
     root.innerHTML='<div class="sl-page"><article class="sl-box rp-card ready-overview" id="readiness-status" tabindex="-1"><div class="rp-hero"><span class="rp-kicker">Training status · Switchback estimate</span><h2>'+esc(status.label)+'</h2><p>'+esc(status.reason)+'</p></div>'+
-      '<div><h3>Today’s workout</h3><strong>'+esc(assessment)+'</strong><p>'+esc(explanation)+'</p>' +
-      '<div class="rp-readiness-scale">'+Object.entries({rest:"Rest",easy:"Easy",reduce:"Reduce",normal:"As planned"}).map(([key,text])=>'<span'+(key===level?' class="rp-current"':'')+'>'+text+'</span>').join("")+'</div></div>'+statusEvidence(status,api,expanded)+'</article>'+
-      panel("Today’s recovery factors",'<div class="rp-factors">'+factors+'</div>')+
+      '<div><h3>Today’s workout</h3>'+workoutGuidance(summary)+'</div>'+statusEvidence(status,api,expanded)+'</article>'+
+      panel("Today’s recovery factors",'<div class="rp-factors">'+recoveryFactors(signals,api)+'</div>')+
       '<section class="sl-box rp-card fit-card" id="readiness-load" tabindex="-1" aria-label="Fitness and daily stress">'+fitnessMarkup(model)+'</section></div>';
     const section=root.querySelector("#readiness-load");
     bindFitness(section,model);
@@ -689,6 +697,26 @@
       (recentList || '<p>Your recorded activities will appear here.</p>')+link("activities","Open activity log")+'</section>'+eventCard+'</div></div>';
   }
 
+  function calendarReadiness(root,state,status,activities,api) {
+    const expanded=root.querySelector?.("#calendar-readiness-more")?.open;
+    const summary=readinessSummary(state,api);
+    const windows={fitness:preferences.fitnessDays,fatigue:preferences.fatigueDays};
+    const history=P.fitnessHistory(activities,P.offset(api.today,-27),api.today,state.settings.ftp,window.RideAdaptive,windows);
+    const latest=history.at(-1);
+    const fitness=latest ? fitnessValues(latest)+'<figure class="calendar-fitness-history"><figcaption>Last 28 days</figcaption>'+
+      fitnessPlot(history,false,"both")+'</figure>' : '<p>Import an activity to see fitness, fatigue, and form.</p>';
+    root.innerHTML='<section id="calendar-status" class="rail-card calendar-status-card" aria-labelledby="calendar-status-title">'+
+      '<h2 id="calendar-status-title"><a class="calendar-status-link" href="#readiness-status" data-nav="readiness" data-section="readiness-status">'+
+      '<span>Training status</span><strong data-status-tone="'+statusTone(status.label)+'">'+esc(status.label)+'</strong></a></h2>'+
+      '<p class="calendar-status-summary">'+esc(status.reason)+'</p></section>'+
+      '<details id="calendar-readiness-more" class="calendar-readiness-more"'+(expanded?' open':'')+'><summary>Readiness details</summary>'+
+      '<div class="calendar-overview"><section class="rail-card calendar-workout-guidance"><h2>Today’s workout</h2>'+workoutGuidance(summary)+'</section>'+
+      '<section class="rail-card calendar-recovery"><h2>Today’s recovery factors</h2><div class="rp-factors">'+recoveryFactors(summary.signals,api)+'</div></section>'+
+      '<section class="rail-card fit-card calendar-fitness-card"><h2>Fitness &amp; fatigue</h2>'+fitness+
+      '<a href="#readiness-load" data-nav="readiness" data-section="readiness-load">Fitness and daily stress charts</a></section></div></details>';
+    return summary.forecast;
+  }
+
   function render(view,root,state,activities,reports,api) {
     const wellness=api.reportWellness();
     const all=activities;
@@ -697,11 +725,7 @@
       return;
     }
     const status=trainingStatus(all,wellness,api.today,state.settings.ftp);
-    if (view==="calendar") {
-      root.innerHTML='<h2 id="calendar-status-title"><a class="calendar-status-link" href="#readiness-status" data-nav="readiness" data-section="readiness-status">'+
-        '<span>Training status</span><strong data-status-tone="'+statusTone(status.label)+'">'+esc(status.label)+'</strong></a></h2>'+
-        '<p class="calendar-status-summary">'+esc(status.reason)+'</p>';
-    }
+    if (view==="calendar") return calendarReadiness(root,state,status,all,api);
     if (view==="readiness") readiness(root,state,status,all,api);
     if (view==="home") home(root,state,all,wellness,status,api);
   }

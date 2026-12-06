@@ -286,3 +286,31 @@ details.rp-card > summary { margin:0; }
 @media (max-width: 780px) {
   .status-evidence-grid,.status-rules > div { grid-template-columns: 1fr; }
 }
+
+.calendar-workout-guidance > strong { display: block; margin-top: .55rem; }
+.calendar-workout-guidance p,.calendar-fitness-card p { margin: .4rem 0 0; color: var(--muted); font-size: .875rem; }
+.calendar-workout-guidance .rp-readiness-scale { gap: .25rem; }
+.calendar-workout-guidance .rp-readiness-scale span { font-size: .75rem; }
+.calendar-recovery .rp-factors { grid-template-columns: minmax(0,1fr); gap: .5rem; margin-top: .7rem; }
+.calendar-recovery .rp-factor {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: .13rem .55rem;
+  padding: .6rem .65rem;
+}
+.calendar-recovery .rp-factor h3,.calendar-recovery .rp-factor strong { margin: 0; font-size: .875rem; }
+.calendar-recovery .rp-factor p,.calendar-recovery .rp-factor small { grid-column: 1 / -1; }
+.calendar-recovery .rp-factor p { margin: 0; font-size: .8125rem; }
+.calendar-recovery .rp-factor small { font-size: .75rem; }
+.calendar-fitness-card .fit-values { margin: .6rem 0; gap: .35rem; }
+.calendar-fitness-card .fit-values > div + div { padding-inline-start: .45rem; }
+.calendar-fitness-card .fit-values strong { font-size: 1.2rem; }
+.calendar-fitness-card .fit-key,.calendar-fitness-card .fit-values small { font-size: .75rem; }
+.calendar-fitness-card .fit-key::before { width: .45rem; margin-inline-end: .2rem; }
+.calendar-fitness-history { margin: .55rem 0 .7rem; }
+.calendar-fitness-history figcaption { margin-bottom: .35rem; color: var(--muted); font-size: .8125rem; }
+.calendar-fitness-history .fit-plot { height: 5.25rem; }
+.calendar-fitness-history .fit-canvas { cursor: default; }
+.calendar-fitness-history .fit-cursor { display: none; }
+.calendar-fitness-card > a { display: inline-block; margin-top: .35rem; font-size: .875rem; }

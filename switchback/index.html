@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="./style.css?v=7cf852251fc3eef6">
   <link rel="stylesheet" href="./logs.css?v=8af96f1352e86f8f">
   <link rel="stylesheet" href="./devices.css?v=5e863a0e52c1cb94">
-  <link rel="stylesheet" href="./adaptive-calendar.css?v=81dae77eb16571d6">
+  <link rel="stylesheet" href="./adaptive-calendar.css?v=2a721778536bf0ae">
   <link rel="stylesheet" href="./plan-builder.css?v=13710afdf4f1deb4">
   <link rel="stylesheet" href="./workout-tools.css?v=e68c1839a38d1395">
   <link rel="stylesheet" href="./workout-studio.css?v=3216151df46720df">
@@ -28,9 +28,9 @@
   <script defer src="./workout-tools.js?v=7927bab4065f7ab8"></script>
   <script defer src="./smart-training.js?v=a97546c01fccb8a7"></script>
   <script defer src="./data.js?v=3a8d6ae93c2d0225"></script>
-  <link rel="stylesheet" href="./reports.css?v=ba240219ade89014">
+  <link rel="stylesheet" href="./reports.css?v=2c401ed615270a8a">
   <script defer src="./performance.js?v=83cd43db46650c9a"></script>
-  <script defer src="./reports.js?v=422cd191acaa6108"></script>
+  <script defer src="./reports.js?v=3be992e088427fc5"></script>
   <link rel="stylesheet" href="./ride-analysis.css?v=6acc3a4a4642b643">
   <link rel="stylesheet" href="./training-totals.css?v=1b619bb57edd398f">
   <link rel="stylesheet" href="./admin-console.css?v=6b851977a9c80847">
@@ -52,7 +52,7 @@
   <script defer src="./workout-workspace.js?v=0b4ba58056a7b679"></script>
   <script defer src="./calendar-weather.js?v=53b56a6ac58dd121"></script>
   <script defer src="./admin-console.js?v=89bbad9e0f806a12"></script>
-  <script defer src="./app.js?v=b10750738aa315a4"></script>
+  <script defer src="./app.js?v=05b124c9f66485ad"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -155,8 +155,14 @@
       </div>
     </div>
 
-    <div id="calendar-status-top">
-      <section id="calendar-status" class="rail-card calendar-status-card" aria-labelledby="calendar-status-title" hidden></section>
+    <div id="calendar-overview-top">
+      <div id="calendar-overview" class="calendar-overview" hidden>
+        <section id="today-panel" class="rail-card" aria-labelledby="today-heading-label">
+          <div class="rail-heading"><h2 id="today-heading-label">Today</h2></div>
+          <div id="today-agenda"></div>
+        </section>
+        <div id="calendar-readiness" class="calendar-overview"></div>
+      </div>
     </div>
     <div id="calendar-add-actions" class="calendar-add-actions" role="group" aria-label="Add to your training calendar" hidden>
       <button type="button" id="calendar-workout-open" class="calendar-add-action" aria-labelledby="calendar-workout-label" aria-describedby="calendar-workout-hint" aria-haspopup="dialog">
@@ -200,10 +206,6 @@
       </section>
 
       <aside id="calendar-rail" class="plan-rail" aria-label="Training status, selected day and workout adjustments">
-        <section id="today-panel" class="rail-card" aria-labelledby="today-heading-label">
-          <div class="rail-heading"><h2 id="today-heading-label">Today</h2></div>
-          <div id="today-agenda"></div>
-        </section>
         <section id="smart-training" class="rail-card" aria-labelledby="smart-heading">
           <div class="rail-heading"><h2 id="smart-heading">Workout adjustments</h2></div>
           <p id="smart-load-signal" hidden></p>
@@ -335,7 +337,7 @@
         <p>Try <strong>test / test</strong> for a demo with sample rides and a 150 W FTP. Demo changes clear when you sign out.</p>
         <h3>Where to find things</h3>
         <dl class="help-tabs">
-          <dt>Calendar</dt><dd>Schedule, move, and review rides. Select the month heading to jump to another month or year. Choose <strong>List</strong> for a vertical agenda of planned and recorded rides. Open <strong>Power zones</strong> to review recorded and scheduled time in each zone. Select the training status above the selected day on desktop or above the calendar on smaller screens to see the evidence in Training Readiness.</dd>
+          <dt>Calendar</dt><dd>Schedule, move, and review rides. Select the month heading to jump to another month or year. Choose <strong>List</strong> for a vertical agenda of planned and recorded rides. Open <strong>Power zones</strong> to review recorded and scheduled time in each zone. Select the training status in the Calendar overview to see the evidence in Training Readiness. Expand <strong>Readiness details</strong> for today’s recommendation, recovery factors, and recent fitness.</dd>
           <dt>Training Readiness</dt><dd>Open <strong>Why this status?</strong> for the load, cycling VO₂ max, recovery signals, and rules behind the estimate. Use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
           <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Under <strong>My workouts</strong>, choose <strong>Share</strong> to publish a workout to signed-in riders. Browse <strong>Community</strong> to preview a shared workout or save your own copy.</dd>
           <dt>Training Plans</dt><dd>Review your plan’s weekly targets, compare them with completed training, or select a week to see its rides on the calendar.</dd>
