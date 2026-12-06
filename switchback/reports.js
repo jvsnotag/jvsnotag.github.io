@@ -698,7 +698,9 @@
     }
     const status=trainingStatus(all,wellness,api.today,state.settings.ftp);
     if (view==="calendar") {
-      root.innerHTML='<a class="calendar-status-link" href="#readiness-status" data-nav="readiness" data-section="readiness-status"><span>Training status</span><strong data-status-tone="'+statusTone(status.label)+'">'+esc(status.label)+'</strong></a>';
+      root.innerHTML='<h2 id="calendar-status-title"><a class="calendar-status-link" href="#readiness-status" data-nav="readiness" data-section="readiness-status">'+
+        '<span>Training status</span><strong data-status-tone="'+statusTone(status.label)+'">'+esc(status.label)+'</strong></a></h2>'+
+        '<p class="calendar-status-summary">'+esc(status.reason)+'</p>';
     }
     if (view==="readiness") readiness(root,state,status,all,api);
     if (view==="home") home(root,state,all,wellness,status,api);

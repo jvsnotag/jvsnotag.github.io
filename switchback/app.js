@@ -680,11 +680,11 @@
   }
   function placeCalendarStatus() {
     const status=$("#calendar-status");
-    const target=calendarRailWidth?.matches && period!=="week" ? $("#today-heading") : $("#calendar-status-top");
+    const target=calendarRailWidth?.matches && period!=="week" ? $("#calendar-rail") : $("#calendar-status-top");
     if (status.parentNode===target) return;
     const active=document.activeElement;
     const focused=active?.closest("#calendar-status")===status;
-    target.append(status);
+    target.prepend(status);
     if (focused) active.focus({preventScroll:true});
   }
   function renderWorkouts() {
