@@ -6,7 +6,7 @@
 })(typeof window === "undefined" ? globalThis : window, function (root, zwift, planner, library) {
   "use strict";
   const LIMIT = 8 * 1024 * 1024;
-  const metricFields = ["minutes","km","np","avgPower","kcal","activeKcal","tss"];
+  const metricFields = ["minutes","movingMinutes","km","np","avgPower","kcal","activeKcal","tss"];
   const privateText = /(?:https?:\/\/|www\.|file:\/\/|github_pat_|\bgh[pousr]_[a-z0-9]{12,}|\bGCDC_|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:Bearer|ApiKey)\s+\S{8,}|[a-z]:[\\/]|\\\\[\w.-]+\\)/i;
   const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
   const bad = what => { throw new Error("The dashboard has an invalid " + what + "."); };
@@ -276,7 +276,7 @@
   }
 
   const strings = ["id","title","sport","activityType","source","tssSource","startLocal","startTime"];
-  const metrics = ["minutes","km","np","avgPower","kcal","activeKcal","tss"];
+  const metrics = metricFields;
   const measures = ["weightKg","hrv","restingHR","sleepMinutes"];
   const number = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
 

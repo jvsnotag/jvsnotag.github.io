@@ -32,7 +32,10 @@
       const power = positive(activity.np) ? activity.np : activity.avgPower;
       effort = positive(power) && positive(ftp) ? cap(power / ftp, 0, 1.8) : 0.62;
     }
-    return round(activity.minutes / 60 * effort ** 2 * 100);
+    // Walking timers may run through long stops. Use moving time for the estimate when available.
+    const minutes = /walk|hik/.test(sport) && positive(activity.movingMinutes) ?
+      Math.min(activity.movingMinutes, activity.minutes) : activity.minutes;
+    return round(minutes / 60 * effort ** 2 * 100);
   }
 
   function dose(row) {
@@ -111,16 +114,17 @@
   }
 
   function estimateDay(rows, ftp) {
-    let load = 0, hard = false;
+    let load = 0, hard = false, measuredCycling = 0;
     for (const row of rows) {
       const stress = activityLoad(row, ftp);
       load += stress;
       const minutes = row.minutes;
       // Inferred IF is meaningful only with explicit load or cycling power.
       const measured = Number.isFinite(row.tss) || (isRecordedRide(row) && positive(ftp) && (positive(row.np) || positive(row.avgPower)));
+      if (measured && isRecordedRide(row)) measuredCycling += stress;
       if (measured && minutes >= 35 && stress / (minutes / 60 * 100) >= 0.82 ** 2) hard = true;
     }
-    return {load, hard};
+    return {load, hard, measuredCycling};
   }
 
   function decision(history, day, approach, wellness, returning) {
@@ -518,6 +522,7 @@
       dayMinutes.set(day, minutes);
       weekMinutes.set(week, (weekMinutes.get(week) || 0) + minutes);
     }
+    let lastOverrun;
     for (const date of [...dates.keys()].sort()) {
       const day = dayNumber(date);
       const gap = Math.max(0, day - history.lastDay - 1);
@@ -537,7 +542,7 @@
         decision(history, day, approach, currentFlags, returning);
       if (day >= start) days[date] = {...signals, acute:round(history.acute), chronic:round(history.chronic)};
       let dayLevel = -1;
-      let {load, hard} = estimateDay(actuals, ftp);
+      let {load, hard, measuredCycling} = estimateDay(actuals, ftp);
       const recordedLoad = load;
       let minutes = actuals.reduce((total,row)=>total+(row.minutes || 0),0);
       let adjusted = false;
@@ -566,6 +571,14 @@
               (fatigueDates.has(day-1) || fatigueDates.has(day))) {
             level = QUALITY.has(base.type) ? "easy" : "reduce";
             reason = "A recent ride review reported fatigue, poor sleep or under-fueling. Leave room to recover.";
+          }
+          const sinceOverrun = options.fatigueDetection !== false && lastOverrun ? day - lastOverrun.day : Infinity;
+          if (sinceOverrun <= 2 && QUALITY.has(base.type) && LEVELS.indexOf(level) < 2) {
+            level = "easy";
+            reason = `On ${lastOverrun.date}, you recorded about ${Math.round(lastOverrun.load)} cycling TSS against ${Math.round(lastOverrun.planned)} scheduled. Keep this interval day aerobic.`;
+          } else if (sinceOverrun <= 3 && base.type === "endurance" && base.minutes > 90 && level === "normal") {
+            level = "reduce";
+            reason = `The ride on ${lastOverrun.date} exceeded its scheduled load. Shorten this longer endurance session while returning to plan.`;
           }
           const zoneLimit = hardLimit * Math.min(1, zoneApproach / approach);
           if (options.fatigueDetection !== false && (hard || load >= zoneLimit) && LEVELS.indexOf(level) < 2) {
@@ -604,7 +617,7 @@
           const headroom = Math.max(0, Math.floor(Math.min(weekLimit - weekMinutes.get(week), dailyLimit - dayMinutes.get(day))));
           const maxMinutes = Math.min(180, positive(options.maxMinutes) ? options.maxMinutes : Infinity,
             positive(w.maxMinutes) ? w.maxMinutes : Infinity, base.minutes + headroom);
-          if (!race && !changed && level === "normal" && options.extension === true &&
+          if (!race && sinceOverrun > 3 && !changed && level === "normal" && options.extension === true &&
               canExtend(w, base, recentRides, day, history, maxMinutes)) {
             const newMinutes = Math.min(base.minutes + 10, maxMinutes);
             level = "extend";
@@ -632,6 +645,15 @@
         const stress = planLoad(result);
         load += stress;
         hard ||= QUALITY.has(result.type) || result.type === "race" || (result.type === "strength" && result.minutes >= 45);
+      }
+      // Compare only recorded cycling with the scheduled baseline. This keeps a replay of an
+      // adapted calendar stable and prevents forecasts or cross-training from triggering this rule.
+      if (measuredCycling >= Math.max(90, 0.85 * hardLimit)) {
+        const scheduled = planned.map(i => workouts[i]).filter(ridePrescription).reduce((sum, w) =>
+          sum + planLoad(isPinned(w) ? w : w.adaptive?.base || w), 0);
+        if (measuredCycling - scheduled >= 0.4 * hardLimit) {
+          lastOverrun = {day, date, load:measuredCycling, planned:scheduled};
+        }
       }
       if (day>=start) Object.assign(days[date],{load:round(load),plannedLoad:round(load-recordedLoad),minutes,adjusted});
       hard ||= load >= hardLimit || (history.lastHard === day - 1 && load >= 0.85 * hardLimit);

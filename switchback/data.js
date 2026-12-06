@@ -132,6 +132,7 @@
 
   const columns = {
     date: /^(?:date|localdate|startdate(?:local)?|startlocal|starttime|calendardate|weightdate)$/,
+    moving: /^movingtime$/,
     time: /^time$/, sport: /^(?:activitytype|sport|type)$/, id: /^(?:activityid|garminid|id)$/,
     title: /^(?:activityname|activitytitle|name|title)$/,
     minutes: /^(?:minutes|durationminutes|durationmin)$/, duration: /^(?:duration|totaltime|elapsedtime|movingtime)$/,
@@ -188,6 +189,8 @@
         if (minutes > 0) {
           const title = plain(field('title') || field('sport') || 'Imported activity');
           const activity = { date, title, minutes: round(minutes), sport: sportKey(field('sport')), source: 'CSV' };
+          const movingMinutes = elapsedMinutes(field('moving'));
+          if (movingMinutes > 0 && movingMinutes <= minutes) activity.movingMinutes = round(movingMinutes);
           const clock = localClock(field('date'));
           if (clock) activity.startLocal = date + 'T' + clock;
           const instant=absoluteTime(field('date'));
