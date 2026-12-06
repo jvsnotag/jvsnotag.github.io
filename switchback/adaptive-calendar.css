@@ -71,13 +71,14 @@
 .workout-history li { padding-block: .6rem; border-block-start: 1px solid var(--line, currentColor); }
 .workout-history .button { margin-block-start: .5rem; }
 
-#calendar-status { margin: 0 0 .9rem; }
+#calendar-status-top:has(> #calendar-status:not([hidden])) { margin: 0 0 .9rem; }
 .calendar-status-link {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: .25rem .7rem;
   min-height: 44px;
+  max-width: 100%;
   padding: .25rem .7rem;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -91,6 +92,18 @@
 .calendar-status-link strong { padding: .25rem .6rem; border-radius: 999px; background: var(--soft); color: var(--ink); }
 .calendar-status-link [data-status-tone="positive"] { background: var(--primary-container); color: var(--on-primary-container); }
 .calendar-status-link [data-status-tone="caution"] { background: color-mix(in srgb,var(--warning) 12%,var(--surface)); color: var(--warning); }
+
+#today-heading .calendar-status-link {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: .1rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: end;
+}
+#today-heading .calendar-status-link > span { font-size: .75rem; }
 
 .calendar-zones { margin-top: .8rem; border-top: 1px solid var(--line); padding-top: .45rem; }
 .calendar-zones > summary { width: fit-content; color: var(--pine); font-size: .875rem; font-weight: 650; cursor: pointer; }

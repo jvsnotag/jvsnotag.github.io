@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="./style.css?v=7cf852251fc3eef6">
   <link rel="stylesheet" href="./logs.css?v=8af96f1352e86f8f">
   <link rel="stylesheet" href="./devices.css?v=5e863a0e52c1cb94">
-  <link rel="stylesheet" href="./adaptive-calendar.css?v=b9dc739dc8b45d1c">
+  <link rel="stylesheet" href="./adaptive-calendar.css?v=0f44c5d7c3e57119">
   <link rel="stylesheet" href="./plan-builder.css?v=13710afdf4f1deb4">
   <link rel="stylesheet" href="./workout-tools.css?v=e68c1839a38d1395">
   <link rel="stylesheet" href="./workout-studio.css?v=3216151df46720df">
@@ -52,7 +52,7 @@
   <script defer src="./workout-workspace.js?v=0b4ba58056a7b679"></script>
   <script defer src="./calendar-weather.js?v=53b56a6ac58dd121"></script>
   <script defer src="./admin-console.js?v=89bbad9e0f806a12"></script>
-  <script defer src="./app.js?v=947fa9a2084d8f55"></script>
+  <script defer src="./app.js?v=3f6b4f408ecfd008"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -155,7 +155,7 @@
       </div>
     </div>
 
-    <div id="calendar-status" hidden></div>
+    <div id="calendar-status-top"><div id="calendar-status" hidden></div></div>
     <div id="calendar-add-actions" class="calendar-add-actions" role="group" aria-label="Add to your training calendar" hidden>
       <button type="button" id="calendar-workout-open" class="calendar-add-action" aria-labelledby="calendar-workout-label" aria-describedby="calendar-workout-hint" aria-haspopup="dialog">
         <svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>
@@ -198,7 +198,10 @@
       </section>
 
       <aside class="plan-rail" aria-label="Selected day and workout adjustments">
-        <section id="today-panel" class="rail-card" aria-label="Selected day"></section>
+        <section id="today-panel" class="rail-card" aria-labelledby="today-heading-label">
+          <div id="today-heading" class="rail-heading"><h2 id="today-heading-label">Today</h2></div>
+          <div id="today-agenda"></div>
+        </section>
         <section id="smart-training" class="rail-card" aria-labelledby="smart-heading">
           <div class="rail-heading"><h2 id="smart-heading">Workout adjustments</h2></div>
           <p id="smart-load-signal" hidden></p>
@@ -330,7 +333,7 @@
         <p>Try <strong>test / test</strong> for a demo with sample rides and a 150 W FTP. Demo changes clear when you sign out.</p>
         <h3>Where to find things</h3>
         <dl class="help-tabs">
-          <dt>Calendar</dt><dd>Schedule, move, and review rides. Select the month heading to jump to another month or year. Choose <strong>List</strong> for a vertical agenda of planned and recorded rides. Open <strong>Power zones</strong> to review recorded and scheduled time in each zone. Select the training status at the top to see the evidence in Training Readiness.</dd>
+          <dt>Calendar</dt><dd>Schedule, move, and review rides. Select the month heading to jump to another month or year. Choose <strong>List</strong> for a vertical agenda of planned and recorded rides. Open <strong>Power zones</strong> to review recorded and scheduled time in each zone. Select the training status beside the selected day on desktop or above the calendar on smaller screens to see the evidence in Training Readiness.</dd>
           <dt>Training Readiness</dt><dd>Open <strong>Why this status?</strong> for the load, cycling VO₂ max, recovery signals, and rules behind the estimate. Use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
           <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Under <strong>My workouts</strong>, choose <strong>Share</strong> to publish a workout to signed-in riders. Browse <strong>Community</strong> to preview a shared workout or save your own copy.</dd>
           <dt>Training Plans</dt><dd>Review your plan’s weekly targets, compare them with completed training, or select a week to see its rides on the calendar.</dd>
