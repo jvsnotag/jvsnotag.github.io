@@ -20,7 +20,6 @@
   }
   let visibleDay;
   let openedSettings;
-  let cachedForecast;
 
   function effectiveSettings(state,today) {
     const active = window.RideAdaptive.planForDate(window.RideAdaptive.seasonPlans(state.settings),today);
@@ -45,6 +44,7 @@
     byId("smart-save").hidden = !editable;
     byId("smart-access-note").textContent = editable ? "" : "This calendar is read-only.";
     dialog.showModal();
+    dialog.querySelector(".dialog-scroll").scrollTop=0;
   }
 
   form.elements.fatigueDetection.addEventListener("change", () => {
@@ -90,30 +90,40 @@
       (week.length ? " · " + Math.round(load) + " TSS over 7 days" : "");
   }
 
-  function render(today, selected = today, plannedMatches) {
+  function render(today, selected, plannedMatches, forecast) {
     if (!host()) return;
+    if (visibleDay !== selected) byId("smart-training").scrollTop = 0;
     visibleDay = selected;
     const state = host().getState();
     const settings = effectiveSettings(state,today);
+    const dateLabel = new Date(selected + "T12:00:00").toLocaleDateString("en-US",
+      {weekday:"long", month:"long", day:"numeric", year:"numeric"});
+    byId("smart-day-label").textContent = selected === today ? "Today · " + dateLabel : dateLabel;
     const signal = byId("smart-load-signal");
-    signal.hidden = true;
-    if (selected >= today && settings.fatigueDetection) {
-      const inputs = [today,window.RidePlanner.clock.zone(),state.workouts,state.activities,state.wellness,state.settings.adaptive,state.settings.ftp,state.settings.plan,state.settings.plans,state.settings.rideReviews];
-      if (!cachedForecast || !inputs.every((v,i) => v === cachedForecast.inputs[i])) {
-        cachedForecast = {inputs,days:host().replan(state.workouts).days};
-      }
-      const day = cachedForecast.days[selected];
-      if (day && day.level !== "normal") {
-        const labels = {reduce:"Shorter session",easy:"Easy riding",rest:"Rest recommended"};
-        const dateLabel = new Date(selected + "T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"});
-        signal.textContent = dateLabel + " · " + labels[day.level] + ". " + day.reason;
-        signal.hidden = false;
-      }
-    }
+    const sessions = state.workouts.filter(w => w.date === selected && w.followUp?.choice !== "replace");
+    const planned = sessions.filter(w => !w.done && !plannedMatches?.has(w.id));
+    const labels = {reduce:"Shorter session",easy:"Easy riding",rest:"Rest recommended"};
+    const flagged = selected >= today && settings.fatigueDetection && Object.hasOwn(labels,forecast?.level);
+    const reasons = [...new Set(sessions.map(w => w.adaptive?.reason).filter(Boolean))]
+      .filter(reason => !flagged || reason !== forecast.reason);
+    const saved = byId("smart-saved-adjustments");
+    saved.replaceChildren(...reasons.map(reason => {
+      const item = document.createElement("li");
+      item.textContent = reason;
+      return item;
+    }));
+    saved.hidden = !reasons.length;
+    signal.classList.toggle("is-adjusted", flagged);
+    if (selected < today) signal.textContent = reasons.length ? "Saved adjustments" : "No workout adjustments were recorded for this date.";
+    else if (flagged) signal.textContent = labels[forecast.level] + ". " + forecast.reason;
+    else if (!planned.length) signal.textContent = "No upcoming workout to adjust on this date.";
+    else if (planned.every(w => w.type === "rest" && !w.adaptive)) signal.textContent = "No adjustment recommended.";
+    else if (!settings.fatigueDetection) signal.textContent = "Automatic fatigue detection is off.";
+    else if (forecast) signal.textContent = "No adjustment recommended. " + forecast.reason;
+    else signal.textContent = "No adjustment forecast is available for this date.";
     const panel = byId("smart-review");
     panel.replaceChildren();
     panel.hidden = true;
-    byId("smart-training").hidden = signal.hidden;
     if (!settings.followUp || !host().canEdit()) return;
     const matches = plannedMatches || window.RideAdaptive.matchPlannedRides(state.workouts,state.activities);
     const candidates = host().replacementRides(selected,matches);
@@ -124,7 +134,6 @@
     const pending = pendingReview(state, selected, today, recorded);
     if (!pending) return;
     panel.hidden = false;
-    byId("smart-training").hidden = false;
     const prompt = document.createElement("p");
     prompt.textContent = candidates.length === 1 ?
       'Did “' + candidates[0].title + '” replace “' + pending.title + '”?' :

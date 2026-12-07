@@ -23,7 +23,7 @@
 .tt-zone-row {display:grid;grid-template-columns:1.6rem minmax(1rem,1fr) 4.8rem 3.3rem;align-items:center;gap:.4rem;margin:.45rem 0;font-size:.875rem;text-align:right}
 .tt-zone-row b {text-align:left}.tt-zone small {font-size:.8rem}.tt-track,.tt-band {background:var(--soft);border-radius:10px;display:flex;height:.65rem;overflow:hidden}
 .tt-track i,.tt-band i {display:block}
-.tt-z1 {background:#54ae9c}.tt-z2 {background:#62a653}.tt-z3 {background:#dfb539}.tt-z4 {background:#e59a55}.tt-z5 {background:#d55773}.tt-z6 {background:#8a73c7}.tt-z7 {background:#80778a}
+.tt-z1 {background:var(--zone-1)}.tt-z2 {background:var(--zone-2)}.tt-z3 {background:var(--zone-3)}.tt-z4 {background:var(--zone-4)}.tt-z5 {background:var(--zone-5)}.tt-z6 {background:var(--zone-6)}.tt-z7 {background:var(--zone-7)}
 .tt-intensity {border-top:1px solid var(--line);margin-top:1rem;padding-top:1rem}
 .tt-intensity .tt-band {margin:.6rem 0;max-width:32rem;height:.75rem}
 .tt-legend,.tt-curve-key {font-size:.875rem;color:var(--muted);gap:.5rem 1rem}

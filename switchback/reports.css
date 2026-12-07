@@ -15,7 +15,11 @@ details.rp-card > summary { margin:0; }
 .rp-stat strong,.rp-factor strong { font-size:1.75rem; line-height:1.4; font-variant-numeric:tabular-nums; }
 .rp-stat strong small,.rp-card small,.rp-caption,.rp-plot figcaption,.rp-legend { font-size:.875rem; color:var(--muted); }
 .rp-stat span,.rp-facts dt,.rp-kicker,.rp-control { font-size:.9rem; color:var(--muted); }
-.rp-hero { background:var(--primary-container); }
+.rp-hero { background:var(--soft); }
+.rp-hero[data-status-tone="positive"] { background:color-mix(in srgb,var(--brand-olive) 18%,var(--surface)); }
+.rp-hero[data-status-tone="caution"] { background:color-mix(in srgb,var(--brand-gold) 17%,var(--surface)); }
+.rp-hero[data-status-tone="positive"] h2,.home-feature[data-status-tone="positive"] { color:var(--secondary); }
+.home-feature[data-status-tone="caution"] { color:var(--warning); }
 .rp-hero h2 { display:flex; align-items:center; gap:.7rem; font-size:clamp(1.8rem,3.5vw,3rem); margin:.6rem 0; line-height:1.1; letter-spacing:-.035em; }
 .rp-hero h2 .icon { width:1em; height:1em; color:var(--pine); flex:none; }
 .rp-facts dd { margin:0 0 .7rem; font-weight:600; color:var(--ink); }
@@ -117,18 +121,14 @@ details.rp-card > summary { margin:0; }
 
 .manual-status {margin: 0 0 1rem; color: var(--muted); font-size: .9rem; line-height: 1.5;}
 
-/* The load history and calendar share the active Material theme. */
+/* The load history and calendar use the same palette. */
 .ready-overview { display:grid; grid-template-columns:1fr 1fr; padding:0; overflow:hidden; }
 .ready-overview > div { min-width:0; padding:clamp(1rem,2vw,1.7rem); }
 .ready-overview h3 { margin:0 0 .55rem; }
 .ready-overview p { margin:.55rem 0 0; }
-.fit-card { --cursor:100%; --fit-color:#19708e; --fatigue-color:#9050a4; }
-:root[data-color-mode="dark"] .fit-card { --fit-color:#78cbea; --fatigue-color:#df9ded; }
-.fit-heading,.load-tabs,.fit-inspect { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1rem; }
-.fit-heading { justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:.55rem; }
-.load-tabs { gap:.25rem; }
-.load-tabs button { border:0; border-bottom:3px solid transparent; padding:.6rem .75rem; background:none; color:var(--muted); font-weight:600; }
-.load-tabs button[aria-selected="true"] { color:var(--pine); border-color:var(--pine); }
+.fit-card { --cursor:100%; --fit-color:var(--pine); --fatigue-color:var(--zone-6); }
+.fit-heading,.fit-inspect { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1rem; }
+.fit-heading { justify-content:space-between; padding-bottom:.55rem; }
 .fit-values { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; margin:1.1rem 0; }
 .fit-values > div + div { border-left:1px solid var(--line); padding-left:1rem; }
 .fit-values strong,.fit-values small { display:block; font-variant-numeric:tabular-nums; }
@@ -153,7 +153,7 @@ details.rp-card > summary { margin:0; }
 .fit-form { stroke:var(--ink); }
 .fit-band-fresh { fill:color-mix(in srgb,var(--fit-color) 16%,var(--surface)); }
 .fit-band-balanced { fill:var(--soft); }
-.fit-band-building { fill:color-mix(in srgb,#34996c 18%,var(--surface)); }
+.fit-band-building { fill:color-mix(in srgb,var(--brand-olive) 18%,var(--surface)); }
 .fit-band-strain { fill:color-mix(in srgb,var(--error) 16%,var(--surface)); }
 .fit-band-transition { fill:color-mix(in srgb,var(--warning) 16%,var(--surface)); }
 .fit-cursor { position:absolute; inset:0 auto 0 clamp(0px,var(--cursor),calc(100% - 1px)); border-left:1px dotted var(--muted); pointer-events:none; }
@@ -186,7 +186,6 @@ details.rp-card > summary { margin:0; }
   .fit-values > div + div { padding-left:.55rem; }
   .fit-values small { font-size:.8125rem; }
   .fit-heading .rp-control { font-size:.8125rem; }
-  .load-tabs button { padding:.45rem .35rem; }
   .week-primary { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 .help-topic { border-top:1px solid var(--line); padding:.7rem 0; min-width:0; }
@@ -205,11 +204,11 @@ details.rp-card > summary { margin:0; }
 .fit-band-legend { list-style:none; padding:0; margin:.6rem 0 0 2.4rem; font-size:.8125rem; color:var(--muted); }
 .fit-band-legend li { display:flex; align-items:center; gap:.3rem; }
 .fit-band-legend i { width:.8rem; height:.55rem; border:1px solid var(--line); border-radius:.16rem; }
-.tone-building { background:#b9e2c8; }
+.tone-building { background:color-mix(in srgb,var(--brand-olive) 27%,var(--surface)); }
 .tone-balanced { background:var(--soft); }
-.tone-fresh { background:#b0d9e6; }
-.tone-strain { background:#f1b9b4; }
-.tone-transition { background:#f4ddad; }
+.tone-fresh { background:color-mix(in srgb,var(--brand-teal) 24%,var(--surface)); }
+.tone-strain { background:color-mix(in srgb,var(--brand-orange) 35%,var(--surface)); }
+.tone-transition { background:color-mix(in srgb,var(--brand-gold) 32%,var(--surface)); }
 .fit-outlook { margin:.65rem 0 0; }
 .projected-bar { fill:var(--muted); opacity:.55; }
 .fit-day-info { margin:.05rem 0 .8rem; background:var(--soft); padding:.7rem .9rem; border-radius:.5rem; }
@@ -221,8 +220,19 @@ details.rp-card > summary { margin:0; }
 .fit-sessions button span { overflow-wrap:anywhere; font-weight:600; }
 .fit-sessions button small { color:var(--muted); }
 
+.fit-method.fit-advanced { border-top: 0; }
 .fit-advanced .fit-controls { margin-top: .8rem; }
-.fit-data-toolbar { margin: .6rem 0; }
+.fit-data { position: relative; }
+.fit-data[open] > summary {
+  min-height: 2.5rem;
+  padding: .55rem min(50%,10rem) .55rem 0;
+  margin-bottom: .4rem;
+}
+.fit-data-export { position: absolute; inset-block-start: .65rem; inset-inline-end: 0; max-width: 50%; }
+@media (max-width: 460px) {
+  .fit-data[open] > summary { min-height: 3rem; }
+  .fit-data-export { padding-inline: .55rem; }
+}
 .fit-data-scroll { max-height: 23rem; overflow: auto; }
 .fit-data-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .fit-data-scroll th, .fit-data-scroll td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
@@ -287,30 +297,4 @@ details.rp-card > summary { margin:0; }
   .status-evidence-grid,.status-rules > div { grid-template-columns: 1fr; }
 }
 
-.calendar-workout-guidance > strong { display: block; margin-top: .55rem; }
-.calendar-workout-guidance p,.calendar-fitness-card p { margin: .4rem 0 0; color: var(--muted); font-size: .875rem; }
-.calendar-workout-guidance .rp-readiness-scale { gap: .25rem; }
-.calendar-workout-guidance .rp-readiness-scale span { font-size: .75rem; }
-.calendar-recovery .rp-factors { grid-template-columns: minmax(0,1fr); gap: .5rem; margin-top: .7rem; }
-.calendar-recovery .rp-factor {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) auto;
-  align-items: center;
-  gap: .13rem .55rem;
-  padding: .6rem .65rem;
-}
-.calendar-recovery .rp-factor h3,.calendar-recovery .rp-factor strong { margin: 0; font-size: .875rem; }
-.calendar-recovery .rp-factor p,.calendar-recovery .rp-factor small { grid-column: 1 / -1; }
-.calendar-recovery .rp-factor p { margin: 0; font-size: .8125rem; }
-.calendar-recovery .rp-factor small { font-size: .75rem; }
-.calendar-fitness-card .fit-values { margin: .6rem 0; gap: .35rem; }
-.calendar-fitness-card .fit-values > div + div { padding-inline-start: .45rem; }
-.calendar-fitness-card .fit-values strong { font-size: 1.2rem; }
-.calendar-fitness-card .fit-key,.calendar-fitness-card .fit-values small { font-size: .75rem; }
-.calendar-fitness-card .fit-key::before { width: .45rem; margin-inline-end: .2rem; }
-.calendar-fitness-history { margin: .55rem 0 .7rem; }
-.calendar-fitness-history figcaption { margin-bottom: .35rem; color: var(--muted); font-size: .8125rem; }
-.calendar-fitness-history .fit-plot { height: 5.25rem; }
-.calendar-fitness-history .fit-canvas { cursor: default; }
-.calendar-fitness-history .fit-cursor { display: none; }
-.calendar-fitness-card > a { display: inline-block; margin-top: .35rem; font-size: .875rem; }
+#readiness-load:not(.fit-day-selected) :is(.fit-cursor, .fit-day-info, .fit-readout) { display: none; }

@@ -38,16 +38,16 @@
     const cards=community.items.map(({id,recipe,author,mine})=>{
       const saved=savedLibrary().lib.templates.some(template=>template.id==="community-copy-"+id);
       const view='<button type="button" data-community-id="'+Number(id)+'" data-community-action="preview">';
-      return '<article class="library-card" data-type="'+esc(model.zones[recipe.focus])+'"><div class="library-card-top"><span>'+
+      return '<article class="library-card" data-type="'+esc(model.zones[recipe.focus])+'"><div class="library-card-copy"><div class="library-card-top"><span>'+
         esc(model.focuses[recipe.focus])+'</span></div><h3>'+view+esc(recipe.name)+'</button></h3><small class="shared-author">Shared by '+
-        esc(author)+'</small>'+profile(recipe)+'<p>'+esc(recipe.description)+'</p>'+metricsMarkup(model.metrics(recipe),api)+
+        esc(author)+'</small><p>'+esc(recipe.description)+'</p></div>'+profile(recipe)+metricsMarkup(model.metrics(recipe),api)+
         '<div class="workout-card-foot"><button type="button" class="button" data-community-action="preview" data-community-id="'+Number(id)+'">View workout</button>'+
         (!mine && api.canEdit() ? '<button type="button" class="button" data-community-action="save" data-community-id="'+Number(id)+'"'+
           (saved?' disabled>Saved to My workouts':' >Save to My workouts')+'</button>' : '')+
         (mine?'<button type="button" class="button" data-community-action="unshare" data-community-id="'+Number(id)+'">Unshare</button>':'')+'</div></article>';
     });
     const paged=community.cursors.length>1 || community.next;
-    return (cards.length?'<div class="workout-library-grid">'+cards.join("")+'</div>':
+    return (cards.length?'<div class="workout-library-list">'+cards.join("")+'</div>':
       '<p class="workout-empty">No shared workouts in this collection match your search.</p>')+
       (paged?'<nav class="workout-pagination" aria-label="Community workout pages"><button type="button" class="button" data-community-action="previous"'+
         (community.cursors.length===1?' disabled':'')+'>Previous</button><span>Page '+community.cursors.length+
@@ -134,9 +134,9 @@
     const star=api.canEdit() ? '<button type="button" class="workout-star" data-favorite="'+id+'" aria-label="Favorite '+label+
       '" aria-pressed="'+favorite+'" title="'+(favorite?"Remove from favorites":"Add to favorites")+'">'+
       '<span aria-hidden="true">'+(favorite?"★":"☆")+'</span></button>' : "";
-    return '<article class="library-card" data-type="'+model.zones[recipe.focus]+'"><div class="library-card-top"><span>'+
+    return '<article class="library-card" data-type="'+model.zones[recipe.focus]+'"><div class="library-card-copy"><div class="library-card-top"><span>'+
       esc(model.focuses[recipe.focus])+'</span>'+star+'</div><h3><button type="button" data-preview="'+id+'">'+label+'</button></h3>'+
-      profile(recipe)+'<p>'+esc(recipe.description)+'</p>'+metricsMarkup(metrics,api)+
+      '<p>'+esc(recipe.description)+'</p></div>'+profile(recipe)+metricsMarkup(metrics,api)+
       '<div class="workout-card-foot"><button type="button" class="button" data-preview="'+id+'" aria-label="View '+label+'">View workout</button>'+actions+'</div></article>';
   }
   function pageNav(total) {
@@ -163,7 +163,7 @@
         '<button type="button" class="button" data-workout-tab="library">Browse library</button></div>';
       return '<div class="workout-empty"><p>'+ (api.canEdit()?"Create a workout and save its steps here for another ride.":"No custom workouts saved.")+'</p></div>';
     }
-    return '<div class="workout-library-grid">'+found.slice(page*size,(page+1)*size).map(item=>card(item,lib)).join("")+'</div>'+pageNav(found.length);
+    return '<div class="workout-library-list">'+found.slice(page*size,(page+1)*size).map(item=>card(item,lib)).join("")+'</div>'+pageNav(found.length);
   }
   function adaptiveRide() {
     const {state,api,node}=ctx;

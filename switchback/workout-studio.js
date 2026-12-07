@@ -55,7 +55,7 @@
     },0);
     return {...Object.fromEntries(seconds.map((value,i) => [i+1,value])),SS:sweetSpot};
   }
-  function chart(template,ftp,compact=false) {
+  function chart(template,ftp) {
     const blocks=library.blocks(template);
     const seconds=blocks.reduce((sum,b)=>sum+b.seconds,0);
     const ceiling=Math.max(125,25*Math.ceil(Math.max(...blocks.map(b=>Math.max(b.from,b.to)))/25));
@@ -70,7 +70,6 @@
     const svg='<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Power targets over '+clock(seconds)+'">'+
       paths.map((d,i)=>d?'<path class="studio-z'+i+'" d="'+d+'"/>':'').join("")+
       '<path class="studio-ftp-line" d="M0 '+y(100)+'H1000"/></svg>';
-    if (compact) return '<span class="calendar-power-profile">'+svg+'</span>';
     return '<figure class="studio-power"><figcaption>Power profile <span>'+ceiling+'% FTP</span></figcaption>'+svg+
       '<div><span>0:00</span><span>FTP'+(ftp>0?' · '+Math.round(ftp)+' W':'')+'</span><span>'+clock(seconds)+'</span></div></figure>';
   }
@@ -156,18 +155,9 @@
     return {kind,seconds:kind==="steady"?600:180,power:kind==="steady"?70:50};
   }
   const fromWorkout=workout=>zwift.templateFromWorkout(workout);
-  function calendarWorkoutOptions(custom) {
-    function group(label,templates) {
-      if (!templates.length) return "";
-      const rows=templates.map(t=>{
-        const seconds=library.blocks(t).reduce((total,block)=>total+block.seconds,0);
-        const duration=seconds%60 ? clock(seconds) : seconds/60+" min";
-        return '<option value="'+escape(t.id)+'">'+escape(t.name)+' · '+duration+'</option>';
-      });
-      return '<optgroup label="'+escape(label)+'">'+rows.join("")+'</optgroup>';
-    }
-    return group("My workouts",custom)+Object.entries(library.focuses).map(([key,label])=>
-      group(label,library.catalog.filter(t=>t.focus===key))).join("");
+  function calendarWorkoutGroups(custom) {
+    return [["personal","My workouts",custom],...Object.entries(library.focuses).map(([key,label])=>
+      [key,label,library.catalog.filter(template=>template.focus===key)])].filter(([, ,templates])=>templates.length);
   }
   function open(state,api,options={}) {
     const fromCalendar=options.mode==="calendar";
@@ -176,8 +166,6 @@
     const scheduled=options.workoutId && state.workouts.find(w=>w.id===options.workoutId);
     if (options.workoutId && !scheduled) {api.notify("This workout is no longer on the calendar.");return;}
     const initialLibrary=member(), all=[...library.catalog,...initialLibrary.templates];
-    const picker=fromCalendar ? '<label class="field">Workout<select id="calendar-workout-template"><option value="">Choose a workout</option>'+
-      calendarWorkoutOptions(initialLibrary.templates)+'</select></label>' : "";
     const stored=options.templateId && all.find(t=>t.id===options.templateId);
     if (options.templateId && !stored && !options.recipe) {api.notify("This workout is no longer in the library.");return;}
     let target=scheduled, personal=stored && initialLibrary.templates.find(t=>t.id===stored.id);
@@ -208,8 +196,11 @@
     };
     const opts=(items,selected)=>Object.entries(items).map(([id,name])=>'<option value="'+escape(id)+'"'+(id===selected?' selected':'')+'>'+escape(name)+'</option>').join("");
     const button=(action,label,primary=false)=>'<button type="button" class="button'+(primary?' primary':'')+'" data-studio="'+action+'">'+label+'</button>';
-    function panel(kicker,title,body) {
-      api.modal(api.modalHead(kicker,title)+'<section class="dialog-body workout-studio">'+body+'<p class="studio-error" role="alert" hidden></p></section>');
+    function panel(kicker,title,body,editing=false) {
+      const tag=editing?"form":"section";
+      const id=editing?' id="workout-studio-editor"':"";
+      api.modal(api.modalHead(kicker,title)+'<'+tag+id+' class="dialog-body workout-studio">'+body+
+        '<p class="studio-error" role="alert" hidden></p></'+tag+'>');
       return document.querySelector("#dialog .workout-studio");
     }
     function error(root,err) {
@@ -320,19 +311,19 @@
     }
     function editor(focus) {
       if (!api.canEdit() || (target && !canEditScheduled(state,target,api.today))) {details();return;}
-      const old=document.querySelector("#dialog").scrollTop;
-      const root=panel("Workout creator",target?"Edit scheduled workout":personal?"Edit workout":"Create a workout",
+      const old=document.querySelector("#dialog .dialog-scroll")?.scrollTop ?? 0;
+      const form=panel("Workout creator",target?"Edit scheduled workout":personal?"Edit workout":"Create a workout",
         (target?.adaptive ? '<p class="studio-note">Editing the original '+escape(draft.name)+'. The calendar currently shows '+escape(target.title)+' ('+
           escape(api.duration(target.minutes))+'). '+escape(target.adaptive.reason)+'</p>' : '')+
         (fallback?'<p class="studio-note">The original ride has written instructions. Use these starter steps to set power targets for the new version.</p>':'')+
-        '<form id="workout-studio-editor"><div class="field-grid"><label class="field">Workout name<input name="name" maxlength="80" required value="'+escape(draft.name)+'"></label>'+
+        '<div class="field-grid"><label class="field">Workout name<input name="name" maxlength="80" required value="'+escape(draft.name)+'"></label>'+
         '<label class="field">Training focus<select name="focus">'+opts(library.focuses,draft.focus)+'</select></label></div>'+
         '<label class="field">Description<textarea name="description" rows="2" maxlength="1000">'+escape(draft.description)+'</textarea></label>'+
         durationControl(draft,true)+'<div data-studio-profile></div><h3>Workout steps</h3><div class="studio-steps">'+draft.steps.map(stepFields).join("")+'</div>'+
         '<div class="studio-add"><label class="field">New step<select data-new-kind>'+opts(labels,"steady")+'</select></label>'+button("addStep","Add step")+'</div>'+
         '<div class="dialog-actions">'+(target?button("remove","Remove from calendar"):"")+button("download","Download .zwo")+
-        button("save",target?"Save as new workout":"Save workout",!target)+button("schedule",target?"Review calendar edit":"Review schedule",!!target)+'</div></form>');
-      const form=root.querySelector("form");
+        button("save",target?"Save as new workout":"Save workout",!target)+button("schedule",target?"Review calendar edit":"Review schedule",!!target)+'</div>',true);
+      const root=form;
       function update() {
         draft.name=form.elements.name.value;draft.description=form.elements.description.value;draft.focus=form.elements.focus.value;
         for (const field of form.querySelectorAll("[data-step]")) {
@@ -391,33 +382,63 @@
         api.close();api.notify("Saved "+custom.name+" to My workouts.");
       });
       if (focus) {
-        document.querySelector("#dialog").scrollTop=old;
+        form.querySelector(".dialog-scroll").scrollTop=old;
         const control=form.querySelector(focus);control?.focus({preventScroll:true});control?.scrollIntoView({block:"nearest"});
       }
+    }
+    let pickerSearch="", pickerCategory="";
+    function chooseCalendarWorkout() {
+      const groups=calendarWorkoutGroups(initialLibrary.templates);
+      const markup=groups.map(([key,label,templates])=>
+        '<section data-picker-group="'+escape(key)+'"><h3>'+escape(label)+'</h3><div class="calendar-picker-grid">'+templates.map(template=>{
+          const facts=library.metrics(template);
+          return '<button type="button" class="calendar-picker-option" data-picker-template="'+escape(template.id)+'" data-type="'+
+            escape(library.zones[template.focus])+'"><strong>'+escape(template.name)+'</strong><small>'+
+            escape(api.duration(facts.minutes))+' · IF '+facts.ifactor.toFixed(2)+' · '+Math.round(facts.tss)+' TSS</small></button>';
+        }).join("")+'</div></section>').join("");
+      const root=panel("Training calendar","Choose a workout",
+        '<p class="studio-description">'+escape(dateLabel(selectedDate()?date:api.today))+'</p>'+
+        '<div class="calendar-picker-filters"><label class="field">Search workouts<input type="search" name="picker-search" value="'+escape(pickerSearch)+'"></label>'+
+        '<label class="field">Category<select name="picker-category">'+opts(Object.fromEntries([["","All categories"],...groups.map(([key,label])=>[key,label])]),pickerCategory)+
+        '</select></label></div><div class="calendar-picker-groups">'+markup+'</div>'+
+        '<p data-picker-empty hidden>No workouts match those filters.</p><div class="dialog-actions">'+button("back",draft?"Back":"Cancel")+'</div>');
+      const categories=root.querySelector('[name="picker-category"]');
+      const search=root.querySelector('[name="picker-search"]');
+      function filter() {
+        pickerSearch=search.value;
+        pickerCategory=categories.value;
+        const query=pickerSearch.trim().toLowerCase();
+        let found=false;
+        for (const group of root.querySelectorAll("[data-picker-group]")) {
+          let hasMatch=false;
+          for (const option of group.querySelectorAll("[data-picker-template]")) {
+            option.hidden=!option.querySelector("strong").textContent.toLowerCase().includes(query);
+            hasMatch||=!option.hidden;
+          }
+          group.hidden=!hasMatch || Boolean(pickerCategory && group.dataset.pickerGroup!==pickerCategory);
+          found||=!group.hidden;
+        }
+        root.querySelector("[data-picker-empty]").hidden=found;
+      }
+      search.addEventListener("input",filter);
+      categories.addEventListener("change",filter);
+      filter();
+      for (const option of root.querySelectorAll("[data-picker-template]")) option.addEventListener("click",()=>{
+        const chosen=all.find(template=>template.id===option.dataset.pickerTemplate);
+        if (!chosen) return;
+        personal=initialLibrary.templates.find(template=>template.id===chosen.id);
+        sourceDigest=JSON.stringify(personal || null);
+        durationSource=draft=structuredClone(chosen);
+        schedule();
+        document.querySelector('#dialog [name="date"]')?.focus();
+      });
+      click(root,"back",draft?schedule:api.close);
+      search.focus();
     }
     function schedule() {
       if (!api.canEdit()) return;
       if (!stillCurrent()) {api.notify("This workout changed. Reopen it to use the current version.");return;}
-      function bindPicker(root) {
-        const select=root.querySelector("#calendar-workout-template");
-        if (!select) return;
-        select.value=durationSource?.id || "";
-        select.addEventListener("change",event=>{
-          const chosen=all.find(t=>t.id===event.target.value);
-          personal=initialLibrary.templates.find(t=>t.id===chosen?.id);
-          sourceDigest=JSON.stringify(personal || null);
-          durationSource=draft=chosen && structuredClone(chosen);
-          schedule();
-          document.querySelector("#calendar-workout-template")?.focus();
-        });
-      }
-      if (fromCalendar && !draft) {
-        const root=panel("Training calendar","Add workout",'<p class="studio-description">'+escape(dateLabel(selectedDate()?date:api.today))+'</p>'+
-          picker+'<div class="dialog-actions">'+button("back","Cancel")+'</div>');
-        bindPicker(root);click(root,"back",api.close);
-        root.querySelector("select").focus();
-        return;
-      }
+      if (fromCalendar && !draft) {chooseCalendarWorkout();return;}
       const rows=state.workouts.filter(w=>w.date===date);
       const recorded=recordings(state);
       const candidates=rows.filter(w=>canEditScheduled(state,w,api.today,recorded));
@@ -427,7 +448,7 @@
       const availability=adaptive.dayAvailability(adaptive.planForDate(adaptive.seasonPlans(state.settings),date),date);
       const notes=[availability?.timeOff?"Your plan has time off on this date.":availability?.minutes===0?"Your plan has a rest day on this date.":"",
         (recorded.get(date)||[]).length?"This day includes a recorded ride. Adding a workout keeps it as a separate session.":""].filter(Boolean);
-      const root=panel(fromCalendar?"Training calendar":"Schedule workout",fromCalendar?"Add workout":draft.name,picker+
+      const root=panel(fromCalendar?"Training calendar":"Schedule workout",draft.name,(fromCalendar?button("choose","Choose another workout"):"")+
         '<p class="studio-description">'+escape(fromCalendar?draft.description:library.focuses[draft.focus])+'</p>'+
         durationControl(draft)+
         '<div class="field-grid"><label class="field">Workout date<input name="date" type="date" min="'+api.today+'" value="'+escape(date)+'"'+(target?' disabled':'')+'></label>'+
@@ -437,7 +458,7 @@
         notes.map(n=>'<p class="studio-note">'+escape(n)+'</p>').join("")+'<label class="studio-check"><input type="checkbox" name="keep"'+(keep?' checked':'')+'>Keep workout as written</label>'+
         '<p class="studio-hint">Pinning keeps these steps and targets through future adaptive updates.</p>'+
         '<div class="dialog-actions">'+button("back",fromCalendar?"Cancel":"Back")+button("review","Preview changes",true)+'</div>');
-      bindPicker(root);
+      if (fromCalendar) click(root,"choose",chooseCalendarWorkout);
       root.querySelector('[name="date"]').addEventListener("change",e=>{date=e.target.value;replaceId="";schedule();});
       root.querySelector('[name="replace"]').addEventListener("change",e=>{replaceId=e.target.value;});
       root.querySelector('[name="keep"]').addEventListener("change",e=>{keep=e.target.checked;});

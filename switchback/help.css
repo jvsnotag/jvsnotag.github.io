@@ -17,9 +17,6 @@
   .help-grid, .help-tabs { grid-template-columns: 1fr; }
 }
 
-.help-nav { display: flex; flex-wrap: wrap; gap: .5rem; }
-.help-nav .button { text-decoration: none; }
-.help-nav [aria-current="page"] { background: var(--primary-container); color: var(--on-primary-container); }
 .help-card { max-width: 64rem; }
 .help-card h3 { margin-top: 1.5rem; }
 .help-card .help-tabs dt { overflow-wrap: anywhere; }

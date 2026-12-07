@@ -221,7 +221,7 @@
   }
   const message = text => '<p class="ra-empty">'+esc(text)+'</p>';
   function missing(detail,what) {
-    if (detail?.status==='unconnected') return message('Connect Intervals.icu in Account to load '+what+' for matched activities.');
+    if (detail?.status==='unconnected') return message('Connect Intervals.icu in Settings to load '+what+' for matched activities.');
     if (detail?.status==='unmatched') return message('No matching Intervals.icu recording was found. Import a recording containing '+what+' to see this view.');
     if (detail?.status==='unavailable') return message('Activity details could not be loaded. Reopen this activity to try again.');
     return message('This recording has no '+what+'.');
@@ -453,7 +453,7 @@
     const m=modelFor(row,ctx),selected=new Set(),tabs=['Timeline','Power','Heart rate','Route','Data'];
     let tab=tabs[0],from=0,to=m.end,lag=0,group='all';
     container.classList.add('ra-detail');
-    container.innerHTML='<nav class="ra-tabs" aria-label="Activity analysis">'+tabs.map((t,i)=>'<button type="button" data-ra-tab="'+i+'" aria-pressed="'+(!i)+'">'+t+'</button>').join('')+'</nav><div class="ra-pane"></div>';
+    container.innerHTML='<nav class="ra-tabs view-tabs" aria-label="Activity analysis">'+tabs.map((t,i)=>'<button type="button" data-ra-tab="'+i+'" aria-pressed="'+(!i)+'">'+t+'</button>').join('')+'</nav><div class="ra-pane"></div>';
     const pane=container.querySelector('.ra-pane');
     function updateCursor(t) {
       const readout=pane.querySelector('.ra-readout');

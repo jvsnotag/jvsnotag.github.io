@@ -21,14 +21,14 @@
   const sectionTabs = new Map([
     ["health-restingHR","health"], ["health-hrv","health"], ["health-sleepMinutes","health"],
     ["power-ftp","power"], ["power-vo2","power"], ["readiness-load","readiness"],
-    ["readiness-status","readiness"], ["activity-list","activities"],
+    ["readiness-status","readiness"], ["activity-list","activities"], ["smart-open","settings"],
     ["help-start","help"], ["help-connections","help"], ["help-planning","help"], ["help-about","help"]
   ]);
   const analysisViews = new Set(["activities","compare","totals","best-efforts"]);
   const dataViews = new Set(["home","power","health",...analysisViews]);
   const pagePaths = {admin:"admin",calendar:"calendar",workouts:"workouts",plans:"training-plans",account:"account",settings:"settings",
     home:"overview",activities:"activities",compare:"compare",totals:"totals","best-efforts":"best-efforts",power:"power",readiness:"readiness",health:"health",help:"help"};
-  const pageTitles = {admin:"Admin",calendar:"Training calendar",readiness:"Training Readiness",workouts:"Workouts",plans:"Training Plans",account:"Account",settings:"Settings",help:"Help"};
+  const pageTitles = {admin:"Admin",calendar:"Training calendar",readiness:"Readiness",workouts:"Workouts",plans:"Training Plans",account:"Account",settings:"Settings",help:"Help"};
   const pages = new Map(Object.entries(pagePaths).map(([page,path])=>[path,page]));
   const addressSection = () => (location.hash || "").slice(1);
   let pendingSection=sectionTabs.has(addressSection()) ? addressSection() : "";
@@ -36,11 +36,17 @@
   let manualAction="", manualMessage="", manualSource="";
   let sessionGeneration=0;
   let accountPageController, adminController;
+  let settingsLoaded=false;
   const phoneWidth = window.matchMedia?.("(max-width: 600px)");
-  const calendarRailWidth = window.matchMedia?.("(width > 1200px)");
-  let period = "month";
+  let period = "timeline";
   let listRange = "month";
-  const weekRange = () => period === "week" || (period === "list" && listRange === "week");
+  const rangeMode = () => period === "list" ? listRange : period;
+  const timelineBatch = 28;
+  const timelineWindow = date => ({start:P.addDays(date,-14),end:P.addDays(date,41)});
+  let timeline = timelineWindow(today);
+  let timelineAnchor = today;
+  let calendarScrollTop = 0;
+  let calendarWeekFrame, calendarWeekTimer;
   let selected = today;
   let selectedPlanId = "";
   let undoMove = null;
@@ -133,9 +139,27 @@
   }
   function modal(html) {
     const d = $("#dialog");
-    $("#dialog-content").innerHTML = html;
+    const content = $("#dialog-content");
+    content.innerHTML = html;
+    const heading = content.querySelector(".dialog-head");
+    const frame = heading.parentElement;
+    frame.classList.add("dialog-frame");
+    let body = heading.nextElementSibling;
+    if (!body?.matches(".dialog-body") || body.nextElementSibling) {
+      body = document.createElement("div");
+      body.className = "dialog-body";
+      while (heading.nextSibling) body.append(heading.nextSibling);
+      frame.append(body);
+    }
+    body.classList.add("dialog-main");
+    const actions = body.querySelector(":scope > .dialog-actions");
+    const scroll = document.createElement("div");
+    scroll.className = "dialog-scroll";
+    for (const node of [...body.childNodes]) {
+      if (node !== actions) scroll.append(node);
+    }
+    body.prepend(scroll);
     if (!d.open) d.showModal();
-    d.scrollTop=0;
   }
   function close() { if ($("#dialog").open) $("#dialog").close(); }
   // If another tab moves a session or syncs a ride, refresh this tab's working copy.
@@ -268,26 +292,6 @@
   }
 
 
-  function calendarPowerProfile(workout) {
-    if (!window.RideWorkoutStudio || !window.RideZwift || workout.plannedRide ||
-      !["endurance","threshold","vo2","tempo","recovery"].includes(workout.type) || !workout.minutes) return "";
-    try {
-      const recipe=workout.structure || window.RideZwift.templateFromWorkout(workout);
-      return window.RideWorkoutStudio.chart(recipe,state.settings.ftp,true);
-    } catch {
-      // A free ride or an older prescription can have no structured target.
-      return "";
-    }
-  }
-  function calendarZoneStrip(activity) {
-    const zones=Object.entries(activity.powerZoneSeconds || {}).filter(([zone,sec])=>/^[1-7]$/.test(zone) && known(sec) && sec>0)
-      .sort((a,b)=>Number(a[0])-Number(b[0]));
-    if (!zones.length) return "";
-    const total=sum(zones,entry=>entry[1]);
-    const label="Recorded power zones · "+zones.map(([zone,sec])=>"Z"+zone+" "+number(100*sec/total)+"%").join(" · ");
-    return '<span class="calendar-zone-strip" role="img" aria-label="'+escape(label)+'" title="'+escape(label)+'">'+
-      zones.map(([zone,sec])=>'<i class="studio-z'+(Number(zone)-1)+'" style="width:'+100*sec/total+'%"></i>').join("")+'</span>';
-  }
   function canMove(w, matches) {
     return canEdit() && P.canReschedule(w,today,matches || (w?.plannedRide ? plannedMatches() : undefined));
   }
@@ -361,11 +365,11 @@
       return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+
         '" data-type="'+t+'" draggable="'+movable+'"><span class="week-workout-heading"><span class="workout-title">'+
         escape(label)+'</span><span class="workout-meta">'+escape([recorded,rideTypeLabel(w),t!=="rest"?difficulty(w):"",status].filter(Boolean).join(" · "))+
-        '</span></span>'+metrics+calendarPowerProfile(w)+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
+        '</span></span>'+metrics+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
     }
     const summary = t==="rest" ? "" : [w.plannedRide?.kind && rideTypeLabel(w),duration(w.minutes),number(P.stress(w))+" TSS"].filter(Boolean).join(" · ");
     const meta=[period==="list" && recorded,summary].filter(Boolean).join(" · ");
-    return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+escape(meta)+'</span>':'')+calendarPowerProfile(w)+'</button>';
+    return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+escape(meta)+'</span>':'')+'</button>';
   }
   function actualCard(a, planned, startTime, detailed) {
     if (detailed) {
@@ -382,12 +386,12 @@
       ]);
       return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+
         '"><span class="week-workout-heading"><span class="workout-title">'+icon("check")+escape(planned?.title || a.title)+
-        '</span><span class="workout-meta">'+escape(context)+'</span></span>'+metrics+calendarZoneStrip(a)+'</button>';
+        '</span><span class="workout-meta">'+escape(context)+'</span></span>'+metrics+'</button>';
     }
     const label = planned ? timeLabel(startTime) + " · " + planned.title : a.title;
     const summary = [period==="list" && "Recorded",period==="list" && !planned && startTime && timeLabel(startTime),
       duration(a.minutes),known(a.tss) && number(a.tss)+" TSS"].filter(Boolean).join(" · ");
-    return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+escape(summary)+'</span>'+calendarZoneStrip(a)+'</button>';
+    return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+escape(summary)+'</span>'+'</button>';
   }
 
   function dayRecovery(row) {
@@ -413,6 +417,7 @@
       '<ol>'+bars+'</ol></figure>';
   }
   const zoneRequests = new Map();
+  let calendarZoneWeeks = new Map();
   function zoneClock(seconds) {
     const rounded=Math.round(seconds);
     const hours=Math.floor(rounded/3600), minutes=Math.floor(rounded/60)%60, remainder=rounded%60;
@@ -456,52 +461,46 @@
       planned:upcoming.length ? zoneChart("Planned",groups(targets),upcoming.length,true) : ""
     };
   }
-  function zoneDisclosure(week,open,label="Power zones") {
+  function zoneButton(week) {
     if (!week) return "";
-    return '<details class="calendar-zones" data-zone-week="'+week.start+'"'+(open?' open':'')+'><summary>'+escape(label)+'</summary>'+
-      '<div class="zone-panels">'+(week.rides.length?'<div data-zone-recorded>'+week.recorded+'</div>':'')+week.planned+'</div></details>';
+    const range=short(week.start)+" – "+short(P.addDays(week.start,6));
+    return '<button type="button" class="icon-button calendar-zone-button" data-zone-week="'+week.start+
+      '" aria-haspopup="dialog" aria-label="'+escape("Power zones, "+range)+'" title="Power zones">'+icon("chart")+'</button>';
   }
-  function connectZoneDisclosures(grid,weeks) {
-    if (!memberSession() || accounts.isDemo() || !window.RideTelemetry) return;
-    for (const panel of grid.querySelectorAll("[data-zone-week]")) {
-      const week=weeks.get(panel.dataset.zoneWeek);
-      if (!week.rides.length) continue;
-      const recorded=panel.querySelector("[data-zone-recorded]");
-      let loaded=false, loading=false;
-      async function refresh() {
-        if (!panel.open || loaded || loading || !signedIn()) return;
-        loading=true;
-        const generation=sessionGeneration, zone=riderZone();
-        const through=P.addDays(week.start,6);
-        const end=through<today?through:today;
-        const key=zone+"/"+week.start+"/"+end;
-        let request=zoneRequests.get(key);
-        if (!request) {
-          request=api.activitySummaries(week.start,end).finally(()=>{
-            if (zoneRequests.get(key)===request) zoneRequests.delete(key);
-          });
-          zoneRequests.set(key,request);
-        }
-        recorded.setAttribute("aria-busy","true");
-        try {
-          const result=await request;
-          if (generation!==sessionGeneration || !panel.isConnected || view!=="calendar" || zone!==riderZone()) return;
-          const provider=(result.activities || []).filter(row=>row.powerZoneSeconds);
-          const rows=window.RideTelemetry.mergeActivities(week.rides,provider,{matchedOnly:true,preferPowerZones:true});
-          if (rows.length) recorded.innerHTML=zoneChart("Recorded",window.TrainingTotals.powerZoneGroups(rows),week.rides.length);
-          if (result.status==="unavailable") recorded.insertAdjacentHTML("beforeend",'<p class="zone-note">Intervals.icu is unavailable. Reopen to retry.</p>');
-          loaded=result.status!=="unavailable";
-        } catch {
-          if (panel.isConnected && generation===sessionGeneration && view==="calendar") {
-            recorded.innerHTML=week.recorded+'<p class="zone-note">Intervals.icu is unavailable. Reopen to retry.</p>';
-          }
-        } finally {
-          recorded.removeAttribute("aria-busy");
-          loading=false;
-        }
-      }
-      panel.ontoggle=refresh;
-      if (panel.open) refresh();
+  async function openCalendarZones(week) {
+    if (!week) return;
+    const through=P.addDays(week.start,6);
+    const range=short(week.start)+" – "+short(through);
+    modal(modalHead(range,"Power zones")+'<div class="dialog-body"><div class="zone-panels">'+
+      (week.rides.length?'<div data-zone-recorded>'+week.recorded+'</div>':'')+week.planned+'</div></div>');
+    if (!week.rides.length || !memberSession() || accounts.isDemo() || !window.RideTelemetry) return;
+
+    const recorded=$("#dialog-content [data-zone-recorded]");
+    const generation=sessionGeneration, zone=riderZone();
+    const end=through<today?through:today;
+    const key=zone+"/"+week.start+"/"+end;
+    let request=zoneRequests.get(key);
+    if (!request) {
+      request=api.activitySummaries(week.start,end).finally(()=>{
+        if (zoneRequests.get(key)===request) zoneRequests.delete(key);
+      });
+      zoneRequests.set(key,request);
+    }
+    const active=()=>recorded.isConnected && $("#dialog").open && generation===sessionGeneration &&
+      view==="calendar" && zone===riderZone();
+    const unavailable='<p class="zone-note">Intervals.icu is unavailable. Reopen to retry.</p>';
+    recorded.setAttribute("aria-busy","true");
+    try {
+      const result=await request;
+      if (!active()) return;
+      const provider=(result.activities || []).filter(row=>row.powerZoneSeconds);
+      const rows=window.RideTelemetry.mergeActivities(week.rides,provider,{matchedOnly:true,preferPowerZones:true});
+      if (rows.length) recorded.innerHTML=zoneChart("Recorded",window.TrainingTotals.powerZoneGroups(rows),week.rides.length);
+      if (result.status==="unavailable") recorded.insertAdjacentHTML("beforeend",unavailable);
+    } catch {
+      if (active()) recorded.insertAdjacentHTML("beforeend",unavailable);
+    } finally {
+      recorded.removeAttribute("aria-busy");
     }
   }
 
@@ -523,63 +522,116 @@
       (prior?metric("7-day ramp",number(latest.fitness-prior.fitness,1),"Fitness change"):"")+'</dl>':"";
     const details=extra || model?'<details class="week-more"><summary>Week details</summary>'+
       (extra?'<dl class="week-details-grid">'+extra+'</dl>':'')+model+'</details>':"";
-    return '<section class="week-overview" aria-label="Week summary"><h3>Week summary</h3><dl class="week-primary">'+
+    return '<section class="week-overview" aria-label="Week summary"><div class="calendar-week-heading"><h3>Week summary</h3>'+zones+'</div><dl class="week-primary">'+
       metric("Training time",range,percent)+metric("TSS so far",number(totals.completed),stressNote)+
       metric("Recorded sessions",String(records.length),rides.length+(rides.length===1?" ride":" rides"))+'</dl>'+
-      (totals.estimated?'<small class="week-estimate">Includes estimated TSS</small>':'')+weekLoadChart(days)+details+zones+'</section>';
+      (totals.estimated?'<small class="week-estimate">Includes estimated TSS</small>':'')+weekLoadChart(days)+details+'</section>';
   }
-  function weekTotalsColumn(start, end, totals, zones) {
+  function weekTotalsColumn(start, end, totals, zones, rolling) {
     const range = escape(short(start) + " – " + short(end));
     // ISO weeks belong to the calendar year of their Thursday.
     const thursday = P.addDays(start,3);
     const first = thursday.slice(0,4)+"-01-01";
     const week = 1 + Math.floor((Date.parse(thursday)-Date.parse(first))/604800000);
-    const entry = (label,value) => '<div><dt>'+label+'</dt><dd>'+escape(value)+'</dd></div>';
+    const entry = (label,value,primary=false) => '<div'+(primary?' class="week-time"':'')+'><dt>'+label+'</dt><dd>'+escape(value)+'</dd></div>';
     const note = totals.estimated ? '<small class="calendar-week-estimate">Includes estimated TSS</small>' : "";
-    return '<section class="calendar-week-totals" aria-label="Weekly totals, '+range+'">'+
-      '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">Week '+week+' '+icon("chevron-right")+'</button>'+
-      '<span class="calendar-week-dates">'+range+'</span><dl>'+
-      entry("Recorded time",duration(totals.minutes))+
-      (totals.plannedMinutes>0?entry("Planned time",duration(totals.plannedMinutes)):"")+
+    return '<section class="calendar-week-totals" aria-label="Weekly totals, '+range+'"><div class="calendar-week-heading">'+
+      (rolling ? '<strong class="rolling-week-label">7-day totals</strong>' :
+        '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">Week '+week+' '+icon("chevron-right")+'</button>')+
+      zones+'</div><span class="calendar-week-dates">'+range+'</span><dl>'+
+      entry("Recorded",duration(totals.minutes),true)+
+      (totals.plannedMinutes>0?entry("Planned",duration(totals.plannedMinutes),true):"")+
       entry("TSS so far",number(totals.completed))+
       (totals.hasPlan?entry("TSS goal",number(totals.goal)):"")+
-      (totals.km===null?"":entry("Distance",number(totals.km*.621371,1)+" mi"))+
-      (totals.ascent===null?"":entry("Climbing",number(totals.ascent*3.28084)+" ft"))+
-      '</dl>'+note+zones+'</section>';
+      '</dl>'+note+'</section>';
   }
-  function agendaWeek(start,end,totals,days,open,zones) {
+  function agendaWeek(start,end,totals,days,open,zones,rolling) {
     const range=escape(short(start)+" – "+short(end));
     const load=number(totals.completed)+(totals.hasPlan?" of "+number(totals.goal):"")+" TSS";
-    return '<details class="agenda-week" data-week-start="'+start+'"'+(open?' open':'')+'>'+
-      '<summary><strong>'+range+'</strong><span>'+escape(duration(totals.minutes)+' · '+load)+'</span></summary>'+zones+days+
-      '<div class="agenda-week-end">'+(totals.estimated?'<small>Includes estimated TSS</small>':'')+
-      '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">Week details '+icon("chevron-right")+'</button></div></details>';
+    const note=totals.estimated ? '<small>Includes estimated TSS</small>' : "";
+    const details=rolling ? "" : '<button type="button" class="tss-week-link" data-open-week="'+start+
+      '" aria-label="View week of '+range+'">Week details '+icon("chevron-right")+'</button>';
+    return '<div class="agenda-week-row"><details class="agenda-week" data-week-start="'+start+'"'+(open?' open':'')+'>'+
+      '<summary><strong>'+range+'</strong><span>'+escape(duration(totals.minutes)+' · '+load)+'</span></summary>'+days+
+      ((note || details) ? '<div class="agenda-week-end">'+note+details+'</div>' : "")+'</details>'+zones+'</div>';
+  }
+  function listSchedule(start,end,activities,recordedStarts,matches) {
+    const days=new Map();
+    function add(date,card) {
+      if (date<start || date>end) return;
+      if (!days.has(date)) days.set(date,[]);
+      days.get(date).push(card);
+    }
+    function place(date,time,minutes,card) {
+      if (!time) { add(date,{html:card,minutes}); return; }
+      const [hour,minute]=time.split(":").map(Number);
+      let from=hour*60+minute;
+      let remaining=Number.isFinite(minutes) && minutes>0 ? minutes : 0;
+      do {
+        const span=Math.min(remaining,1440-from);
+        add(date,{html:card,from,minutes:span});
+        remaining-=span;
+        date=P.addDays(date,1);
+        from=0;
+      } while (remaining>0 && date<=end);
+    }
+    for (const a of activities) {
+      const match=recordedStarts.get(a.id);
+      const stamp=window.RideAdaptive.recordedRideStart(a,riderZone());
+      place(stamp?.date || a.date,stamp?.time,a.minutes,
+        actualCard(a,match?.plan,stamp?.time || "",false));
+    }
+    for (const w of state.workouts) {
+      if (matches.has(w.id) || replaced(w)) continue;
+      place(w.date,w.plannedRide?.startTime,w.minutes,planCard(w,false,matches));
+    }
+    return days;
+  }
+  function listSessions(cards) {
+    if (!cards.length) return '<span class="week-empty">No sessions</span>';
+    return cards.slice().sort((a,b)=>(a.from ?? 1440)-(b.from ?? 1440)).map(card=>{
+      const width=Number.isFinite(card.minutes) ? Math.max(0,card.minutes)*.2 : 0;
+      return '<div class="list-session" style="--session-width:'+width+'rem">'+card.html+'</div>';
+    }).join("");
+  }
+  function listWeek(start,end,days,zones) {
+    if (!days) return "";
+    const range=escape(short(start)+" – "+short(end));
+    return '<section class="calendar-list-week" aria-label="'+range+'">'+
+      '<header class="calendar-list-zones"><span>'+range+'</span>'+zones+'</header>'+
+      '<div class="calendar-list-days">'+days+'</div></section>';
   }
   function drawCalendar(matches, recordedStarts, activities, forecast) {
     const date=asDate(selected), first=localKey(new Date(date.getFullYear(),date.getMonth(),1));
+    const mode=rangeMode();
+    const rolling=mode==="timeline";
     const detailed=period==="week";
     const list=period==="list";
-    const agenda=period==="month" && phoneWidth?.matches;
+    const agenda=!list && !detailed && phoneWidth?.matches;
     const monthGrid=!detailed && !agenda && !list;
     const grid=$("#calendar-grid");
-    const openZones=new Set(Array.from(grid.querySelectorAll?.("[data-zone-week][open]") || [],panel=>panel.dataset.zoneWeek));
     const zoneWeeks=new Map();
     const priorWeeks=agenda ? new Map(Array.from(grid.querySelectorAll(".agenda-week"),week=>[week.dataset.weekStart,week.open])) : null;
-    const start=weekRange()?monday(selected):monday(first);
+    if (rolling && (selected<timeline.start || selected>timeline.end)) resetTimeline(selected);
+    const start=rolling ? timeline.start : mode==="week" ? monday(selected) : monday(first);
     const last=localKey(new Date(date.getFullYear(),date.getMonth()+1,0));
-    const end=weekRange()?P.addDays(start,6):P.addDays(monday(last),6);
-    $("#calendar-period-label").textContent=weekRange()?short(start)+' – '+short(end)+', '+asDate(end).getFullYear():fmt(selected,{month:"long",year:"numeric"});
-    const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], plans=byDate(state.workouts),
+    const end=rolling ? timeline.end : mode==="week" ? P.addDays(start,6) : P.addDays(monday(last),6);
+    const startLabel=start.slice(0,4)===end.slice(0,4) ? short(start) : fmt(start,{month:"short",day:"numeric",year:"numeric"});
+    $("#calendar-period-label").textContent=mode==="week" ?
+      startLabel+' – '+fmt(end,{month:"short",day:"numeric",year:"numeric"}) : fmt(selected,{month:"long",year:"numeric"});
+    const days=Array.from({length:7},(_,i)=>fmt(P.addDays(start,i),{weekday:"short"}));
+    const plans=byDate(state.workouts),
       acts=byDate(activities, a => recordedStarts.get(a.id)?.date || window.RideAdaptive.recordedRideStart(a)?.date || a.date);
     const wellness=detailed?byDate(api.reportWellness()):new Map();
+    const schedule=list ? listSchedule(start,end,activities,recordedStarts,matches) : null;
     const daily=[];
     let weekRows="";
-    let html=monthGrid?["Week",...days].map(d=>'<div class="weekday">'+d+'</div>').join(""):"";
+    let html=monthGrid?["",...days].map(d=>'<div class="weekday">'+d+'</div>').join(""):"";
     let weekStart = start;
     let totals;
     for(let d=start;d<=end;d=P.addDays(d,1)){
-      if (d === weekStart) totals = {completed:0,goal:0,hasPlan:false,estimated:false,minutes:0,plannedMinutes:0,km:null,ascent:null};
-      const outside=!weekRange() && (d<first || d>last);
+      if (d === weekStart) totals = {completed:0,goal:0,hasPlan:false,estimated:false,minutes:0,plannedMinutes:0};
+      const outside=mode==="month" && (d<first || d>last);
       const wo=plans.get(d)||[], actual=acts.get(d)||[];
       // The prescription stays in the goal when its recording arrives. Only
       // recordings contribute to progress, including rides without a plan.
@@ -591,12 +643,9 @@
       if (d <= today) {
         totals.completed += recorded;
         totals.minutes += sum(actual,a=>a.minutes);
-        for (const entry of actual) for (const key of ["km","ascent"]) {
-          if (known(entry[key]) && entry[key]>=0) totals[key]=(totals[key] ?? 0)+entry[key];
-        }
         totals.estimated ||= actual.some(a => !known(a.tss) || a.tss < 0 || /estimat|reconstruct/i.test(a.tssSource || ""));
       }
-      const cards = actual.map(a => {
+      const cards = list ? [] : actual.map(a => {
         const recorded = recordedStarts.get(a.id);
         const time = recorded?.time || (detailed || list ? window.RideAdaptive.recordedRideStart(a)?.time : "");
         return {time:time || "", html:actualCard(a, recorded?.plan, time, detailed)};
@@ -604,27 +653,27 @@
       cards.sort((a,b) => a.time.localeCompare(b.time));
       const header = agenda || list ? '<small>'+escape(fmt(d,{weekday:"short"}))+'</small><strong>'+escape(short(d))+'</strong>' :
         escape(detailed ? weekday(d) : asDate(d).getDate());
-      const sessions = cards.map(card => card.html).join("");
+      const sessions = list ? listSessions(schedule.get(d) || []) : cards.map(card => card.html).join("");
       const dayRow='<div class="day'+(outside?' is-outside':'')+(d===today?' is-today':'')+(d===selected?' is-selected':'')+
         '" data-date="'+d+'"><div class="day-head"><button type="button" class="day-number" data-select="'+d+
         '" aria-label="View '+weekday(d)+'" aria-pressed="'+(d===selected)+'"'+(d===today?' aria-current="date"':'')+'>'+header+'</button>'+
-        (d===today?'<span class="day-tag">Today</span>':'')+(detailed?dayRecovery(wellness.get(d)?.[0]):'')+'</div>'+
+        (detailed?dayRecovery(wellness.get(d)?.[0]):'')+'</div>'+
         ((detailed || agenda || list) ? '<div class="week-sessions">'+(sessions || '<span class="week-empty">No sessions</span>')+'</div>' : sessions)+'</div>';
-      if (!list || (!outside && cards.length)) weekRows+=dayRow;
+      if (!list || !outside) weekRows+=dayRow;
       if (d === P.addDays(weekStart,6)) {
         const dates=Array.from({length:7},(_,i)=>P.addDays(weekStart,i));
-        const records=dates.filter(day=>day<=today && (!list || weekRange() || day>=first && day<=last)).flatMap(day=>acts.get(day) || []);
-        const prescriptions=dates.filter(day=>!list || weekRange() || day>=first && day<=last).flatMap(day=>plans.get(day) || []);
+        const records=dates.filter(day=>day<=today && (!list || mode!=="month" || day>=first && day<=last)).flatMap(day=>acts.get(day) || []);
+        const prescriptions=dates.filter(day=>!list || mode!=="month" || day>=first && day<=last).flatMap(day=>plans.get(day) || []);
         const zones=weekZones(weekStart,records,prescriptions,matches);
         if (zones) zoneWeeks.set(weekStart,zones);
-        const disclosure=zoneDisclosure(zones,openZones.has(weekStart),list ? "Power zones · "+short(weekStart)+" – "+short(d) : undefined);
+        const power=zoneButton(zones);
         if (agenda) {
           const isSelected=weekStart<=selected && selected<=d;
           const selectionChanged=grid.dataset.selectedDay!==selected;
-          const open=(selectionChanged && isSelected) || (priorWeeks.get(weekStart) ?? isSelected);
-          html+=agendaWeek(weekStart,d,totals,weekRows,open,disclosure);
-        } else html+=(monthGrid?weekTotalsColumn(weekStart,d,totals,disclosure):list && disclosure
-          ? '<section class="calendar-list-zones" aria-label="Power zones for '+escape(short(weekStart)+' – '+short(d))+'">'+disclosure+'</section>' : "")+weekRows;
+          const open=(selectionChanged && isSelected) || (priorWeeks.get(weekStart) ?? (rolling || isSelected));
+          html+=agendaWeek(weekStart,d,totals,weekRows,open,power,rolling);
+        } else if (list) html+=listWeek(weekStart,d,weekRows,power);
+        else html+=(monthGrid?weekTotalsColumn(weekStart,d,totals,power,rolling):"")+weekRows;
         weekRows="";
         if (detailed) {
           const through=end<today?end:today;
@@ -632,59 +681,37 @@
           if (end>today) {
             history.push(...window.RidePerformance.projectFitness(history.at(-1),forecast.days,today,end,P.addDays(end,-7)));
           }
-          html=weekSummary(records,prescriptions,totals,history,daily,disclosure)+html;
+          html=weekSummary(records,prescriptions,totals,history,daily,power)+html;
         }
         weekStart = P.addDays(d,1);
       }
     }
+    const rangeKey=[period,start,end].join(":");
+    const rangeChanged=grid.dataset.range!==rangeKey;
+    grid.dataset.range=rangeKey;
     grid.dataset.selectedDay=selected;
     grid.classList.toggle("month-grid",monthGrid);
+    grid.classList.toggle("calendar-timeline",rolling);
     grid.classList.toggle("month-agenda",Boolean(agenda || list));
     grid.classList.toggle("calendar-session-list",list);
-    grid.innerHTML=html || (list ? '<p class="calendar-list-empty">No sessions scheduled or recorded this '+(weekRange()?'week':'month')+'.</p>' : "");
+    grid.innerHTML=html || (list ? '<p class="calendar-list-empty">No sessions scheduled or recorded this '+mode+'.</p>' : "");
     grid.classList.toggle("week-view",detailed);
-    connectZoneDisclosures(grid,zoneWeeks);
+    $("#timeline-earlier").hidden=$("#timeline-later").hidden=!rolling;
+    if (rolling && timelineAnchor) {
+      const anchor=grid.querySelector('[data-date="'+timelineAnchor+'"]');
+      if (anchor) {
+        const weekdayHeight=grid.querySelector(".weekday")?.offsetHeight || 0;
+        scrollCalendar(anchor,weekdayHeight);
+      }
+      timelineAnchor="";
+    } else if (rangeChanged && !rolling) grid.parentElement.scrollTop=0;
+    calendarScrollTop=grid.parentElement.scrollTop;
+    calendarZoneWeeks=zoneWeeks;
     window.RideCalendarWeather?.calendar(grid,{start,end,today,selected});
-    document.querySelectorAll("[data-period]").forEach(b=>{const on=b.dataset.period===period;b.classList.toggle("active",on);b.setAttribute("aria-pressed",on);});
   }
   function goalEvent(upcomingOnly=false) {
     const races=state.workouts.filter(w=>w.type==="race" && (!upcomingOnly || w.date>=today)).sort((a,b)=>a.date.localeCompare(b.date));
     return races.find(w=>w.date===state.settings.plan?.eventDate) || races.find(w=>w.date>=today) || races.at(-1);
-  }
-  function showSelectedDay(matches, recordedStarts, activities) {
-    const rows=[];
-    for (const w of state.workouts) {
-      if (w.date!==selected || matches.has(w.id) || replaced(w)) continue;
-      const time=w.plannedRide?.startTime;
-      const meta=[time && timeLabel(time)+" "+P.clock.label(riderZone()), w.done ? "Completed" : rideTypeLabel(w),
-        w.minutes>0 ? duration(w.minutes) : null, w.adaptive ? "Adapted" : null];
-      rows.push({id:w.id,kind:"workout",type:w.type,title:w.title,time,meta});
-    }
-    for (const a of activities) {
-      const start=recordedStarts.get(a.id) || window.RideAdaptive.recordedRideStart(a);
-      if ((start?.date || a.date)!==selected) continue;
-      const meta=[start?.time && timeLabel(start.time)+" "+P.clock.label(riderZone()),"Recorded",known(a.minutes) ? duration(a.minutes) : null];
-      rows.push({id:a.id,kind:"activity",type:"activity",title:start?.plan?.title || a.title,time:start?.time,meta});
-    }
-    rows.sort((a,b)=>(a.time || "24:00").localeCompare(b.time || "24:00"));
-    const sessions=rows.map(({id,kind,type,title,meta})=>
-      '<li><button class="day-session" data-'+kind+'="'+escape(id)+'" data-type="'+escape(type)+'"><strong>'+
-      escape(title)+'</strong><small>'+escape(meta.filter(Boolean).join(" · "))+'</small></button></li>').join("");
-    $("#today-heading-label").textContent=selected===today?"Today":"Selected day";
-    $("#today-agenda").innerHTML='<p class="day-agenda-date">'+escape(weekday(selected))+'</p>'+
-      (sessions ? '<ul class="day-agenda">'+sessions+'</ul>' : '<p class="day-agenda-empty">No rides scheduled or recorded.</p>');
-  }
-  function placeCalendarOverview() {
-    const overview=$("#calendar-overview");
-    const wide=calendarRailWidth?.matches;
-    const target=wide ? $("#calendar-rail") : $("#calendar-overview-top");
-    if (overview.parentNode===target) return;
-    const active=document.activeElement;
-    const focused=active?.closest("#calendar-overview")===overview;
-    const details=$("#calendar-readiness-more");
-    target.prepend(overview);
-    details.open=Boolean(wide || (focused && details.contains(active)));
-    if (focused) active.focus({preventScroll:true});
   }
   function renderWorkouts() {
     window.RideWorkoutWorkspace.render($("#workouts-view"),state,{...api,get today(){return today;},
@@ -784,6 +811,16 @@
     const plans=window.RidePlanBuilder.listPlans(state,today);
     const plan=plans.find(item=>item.id===selectedPlanId) || window.RidePlanBuilder.primaryPlan(plans,today);
     const summary=$("#plan-summary");
+    const picker=$("#plan-picker");
+    const showPicker=plans.length>1 && Boolean(plan);
+    $("#plan-picker-label").hidden=!showPicker;
+    if (showPicker) {
+      picker.innerHTML=plans.map(item=>{
+        const status=item.startDate>today ? "Upcoming" : item.eventDate<today ? "Past" : "Current";
+        return '<option value="'+escape(item.id)+'">'+escape(item.name)+' · '+status+'</option>';
+      }).join("");
+      picker.value=plan.id;
+    } else picker.replaceChildren();
     const newButton=canEdit() ? '<button type="button" id="plan-builder-new" class="button" data-plan-mode="new">Build another plan</button>' : "";
     if (!plan) {
       delete summary.dataset.timelinePlan;
@@ -792,10 +829,6 @@
         (canEdit()?'<button type="button" id="plan-builder-open" class="button primary" data-plan-mode="new">Build a plan</button>':'')+'</section>';
       return;
     }
-    const switcher=plans.length>1 ? '<label class="plan-picker">View plan<select id="plan-picker">'+plans.map(item=>{
-      const status=item.startDate>today ? "Upcoming" : item.eventDate<today ? "Past" : "Current";
-      return '<option value="'+escape(item.id)+'"'+(item.id===plan.id?' selected':'')+'>'+escape(item.name)+' · '+status+'</option>';
-    }).join("")+'</select></label>' : "";
     const rows=state.workouts.filter(w=>w.date>=plan.startDate && w.date<=plan.eventDate)
       .sort((a,b)=>a.date.localeCompare(b.date) || (a.plannedRide?.startTime || "").localeCompare(b.plannedRide?.startTime || "") ||
         a.id.localeCompare(b.id));
@@ -840,7 +873,7 @@
       return '<li><button type="button" data-workout="'+escape(w.id)+'"><span class="plan-workout-icon" data-type="'+escape(w.type)+'">'+icon("bike")+'</span>'+
         '<span class="plan-row-text"><strong>'+escape(w.title)+'</strong><small>'+escape(info)+'</small></span>'+icon("chevron-right")+'</button></li>';
     }).join("")+'</ul>' : '<p class="plan-empty">No upcoming workouts in this plan window.</p>';
-    summary.innerHTML=switcher+'<section class="workspace-card plan-cover"><div class="plan-cover-head"><div><p class="plan-status">'+
+    summary.innerHTML='<section class="workspace-card plan-cover"><div class="plan-cover-head"><div><p class="plan-status">'+
       icon("layers")+status+'</p><h2 id="plan-heading">'+escape(plan.name)+'</h2><p class="plan-dates">'+
       escape(fullPlanDate(plan.startDate))+' – '+escape(fullPlanDate(plan.eventDate))+'</p></div>'+controls+'</div>'+
       '<div class="plan-progress"><strong>'+escape(progress)+'</strong>'+
@@ -899,7 +932,11 @@
     window.RideCalendarWeather?.setRider(signedIn() ? (hosted?"rider-"+accounts.username():"local") : "");
     if (!signedIn()) return;
     const adminOnly = accounts?.isDedicatedAdmin();
-    if ((view==="admin" && !accounts?.canAdmin()) || (adminOnly && !["account","admin"].includes(view))) {
+    if (view==="account") {
+      view="settings";
+      window.history?.replaceState(null,"","#settings");
+    }
+    if ((view==="admin" && !accounts?.canAdmin()) || (adminOnly && !["settings","admin"].includes(view))) {
       view=adminOnly ? "admin" : "calendar";
       pendingSection="";
       window.history?.replaceState(null,"","#"+pagePaths[view]);
@@ -923,23 +960,16 @@
     $("#workout-sync").hidden=!memberSession() || demo;
     $("#local-account").hidden=hosted;
     $("#rider-preferences").hidden=waiting || adminOnly;
-    $("#rider-time-zone").hidden=!editing;
-    $("#rider-time-zone-value").textContent=(state.settings.timeZoneMode==="fixed" ? "" : "Device time zone · ")+riderZone().replaceAll("_"," ");
-    $("#working-ftp").hidden=!editing;
-    $("#working-ftp-value").textContent=state.settings.ftp>0 ? number(state.settings.ftp)+" W" : "Set your FTP to see workout targets in watts.";
     $("#calendar-actions").hidden=!calendar || waiting;
     $("#calendar-add-actions").hidden=!calendar || !editing;
-    $("#calendar-instructions").textContent=canEdit()
-      ? "Select a ride for details. Drag it or use its date picker to move it."
-      : "Select a ride to see its details.";
     document.querySelectorAll(".main-nav [data-nav], #data-nav [data-nav]").forEach(control=>{
-      if (adminOnly && control.closest(".main-nav")) control.hidden=!["account","admin"].includes(control.dataset.nav);
+      if (adminOnly && control.closest(".main-nav")) control.hidden=!["settings","admin"].includes(control.dataset.nav);
       const active=control.dataset.workspace==="data" ? data : control.dataset.nav===view;
       control.classList.toggle("active",active);
       if (active) control.setAttribute("aria-current","page");
       else control.removeAttribute("aria-current");
     });
-    const reportNames={home:"Overview",power:"Power Rankings",health:"Health"};
+    const reportNames={power:"Power Rankings",health:"Health"};
     $("#reports-label").textContent=reportNames[view] || "More reports";
     $("#page-title").textContent=data ? "Training Data" : pageTitles[view];
     const event=calendar ? goalEvent() : null;
@@ -951,25 +981,32 @@
     } else subtitle.textContent=event ? event.title+" · "+fullPlanDate(event.date) : "";
     subtitle.hidden=(!calendarPlan || calendarPlan.eventDate<today) && !event;
     $("#calendar-view").hidden=waiting || !calendar;
-    $("#calendar-overview").hidden=waiting || !calendar;
+    $("#workspace").classList.toggle("workspace-calendar",calendar);
     $("#workouts-view").hidden=waiting || !workouts;
     $("#plans-view").hidden=waiting || view!=="plans";
+    if ($("#plans-view").hidden) $("#plan-picker-label").hidden=true;
     $("#admin-view").hidden=view!=="admin";
     if (view==="admin" && !adminController) {
       adminController=new AbortController();
       accounts.renderAdmin($("#admin-view"),adminController.signal);
     } else if (view!=="admin") clearAdminPage();
-    $("#account-view").hidden=view!=="account";
-    $("#settings-view").hidden=view!=="settings";
-    if (view==="settings") window.RideCalendarWeather?.settings($("#settings-view"));
+    $("#account-view").hidden=view!=="settings";
+    const settingsForm=$("#settings-view");
+    settingsForm.hidden=waiting || adminOnly || view!=="settings";
+    if (settingsForm.hidden) settingsLoaded=false;
+    else {
+      if (!settingsLoaded) loadSettingsForm(settingsForm);
+      syncSettingsForm(settingsForm,editing);
+    }
     $("#data-nav").hidden=waiting || !data;
     $("#secondary-view").hidden=waiting || (!data && view!=="readiness");
     $("#help-view").hidden=view!=="help";
     if (view==="help") renderHelp();
-    if (view==="account" && memberSession() && !accountPageController) {
+    if (view==="settings" && !waiting && !adminOnly) window.RideCalendarWeather?.settings($("#weather-preferences"));
+    if (view==="settings" && memberSession() && !accountPageController) {
       accountPageController=new AbortController();
       accounts.openMember($("#account-content"),accountPageController.signal);
-    } else if (view!=="account") clearAccountPage();
+    } else if (view!=="settings") clearAccountPage();
     if (waiting) return;
     if (workouts) renderWorkouts();
     if (view==="plans") renderPlanSummary();
@@ -980,15 +1017,14 @@
         if (activity) recordedStarts.set(activity.id,{plan,...window.RideAdaptive.recordedRideStart(activity)});
       }
       const activities=recordsForView();
-      const forecast=window.RideReports.render("calendar",$("#calendar-readiness"),state,activities,riderReports,api);
+      const forecast=replan(state.workouts);
       drawCalendar(matches,recordedStarts,activities,forecast);
-      showSelectedDay(matches,recordedStarts,activities);
-      placeCalendarOverview();
-      window.RideSmartTraining?.render(today,selected,matches);
+      window.RideSmartTraining?.render(today,selected,matches,forecast.days[selected]);
+      sizeCalendar();
     }
     else if (analysisViews.has(view)) window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
     else if (view === "health") window.RideLogs.render(view,$("#secondary-view"),state,api);
-    else if (view==="account") window.RideSmartTraining?.renderSummary(today);
+    else if (view==="settings") window.RideSmartTraining?.renderSummary(today);
     else if (data || view==="readiness") window.RideReports.render(view,$("#secondary-view"),state,recordsForView(),riderReports,api);
     if (pendingSection) {
       const target=document.getElementById(pendingSection);
@@ -1088,7 +1124,7 @@
     const start=plan?.startDate>today ? plan.startDate : today;
     const end=plan?.eventDate;
     return '<form id="move-session" data-id="'+escape(w.id)+'"><label class="field">Move to a different day<input type="date" name="target" required min="'+start+'"'+
-      (end ? ' max="'+end+'"' : '')+' value="'+w.date+'"></label><div class="dialog-actions"><button class="button primary" type="submit">Preview move</button></div></form>';
+      (end ? ' max="'+end+'"' : '')+' value="'+w.date+'"></label></form>';
   }
   function outdoorWorkoutSteps(workout) {
     if (workout.rideMode!=="outdoor" || !workout.structure) return "";
@@ -1144,14 +1180,15 @@
   }
   function planDetails(id) {
     const w=state.workouts.find(x=>x.id===id); if(!w)return;
+    const moveButton='<button class="button primary" type="submit" form="move-session">Preview move</button>';
     if (w.plannedRide) {
       const actual=plannedMatches().get(w.id);
       if (actual) return activityDetails(String(actual.id));
       const edit=canMove(w);
-      const actions='<div class="prescription-actions">'+
-        (edit?'<button type="button" class="button" id="planned-edit">Edit ride</button>':'')+deleteRideAction(w)+'</div>';
+      const actions='<div class="dialog-actions">'+
+        (edit?'<button type="button" class="button" id="planned-edit">Edit ride</button>':'')+deleteRideAction(w)+(edit?moveButton:"")+'</div>';
       modal(modalHead("Calendar-only ride",w.title)+'<div class="dialog-body"><p>'+escape(weekday(w.date))+' · '+escape(timeLabel(w.plannedRide.startTime)+' '+P.clock.label(riderZone()))+'</p>'+
-        metricRows([["Planned duration",duration(w.minutes)],["Ride type",rideTypeLabel(w)],["Estimated intensity",number(w.ifactor,2)+" IF"],["Estimated stress",number(P.stress(w),1)+" TSS"]])+actions+(edit ? moveForm(w) : "")+'</div>');
+        metricRows([["Planned duration",duration(w.minutes)],["Ride type",rideTypeLabel(w)],["Estimated intensity",number(w.ifactor,2)+" IF"],["Estimated stress",number(P.stress(w),1)+" TSS"]])+(edit ? moveForm(w) : "")+actions+'</div>');
       if (edit) $("#planned-edit").onclick=()=>plannedRideEditor(w);
       return;
     }
@@ -1180,8 +1217,12 @@
       escape(eventPlan.id)+'">'+(included ? "Edit plan events" : "Include in plan")+'</button>' : "";
     const download=(devicesReady || (hosted && boardLoaded)) && window.RideDevices.canDownload(id)
       ? '<button type="button" class="button" data-zwift-download="'+escape(id)+'">Download Zwift workout (.zwo)</button>' : '';
+    const movable=canEdit() && !editEvent && canMove(w);
+    const move=movable ? moveForm(w) : !canEdit() || editEvent ? "" : notice(
+      w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout.");
     modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+'<p class="session-notes">'+escape(w.notes||"")+'</p>'+
-      adaptationDetails(w)+outdoorWorkoutSteps(w)+'<div class="prescription-actions">'+editWorkout+download+alternate+unlock+editEvent+deleteRideAction(w)+'</div>'+review+(!canEdit()||editEvent?'':canMove(w)?moveForm(w):notice(w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout."))+'</div>');
+      adaptationDetails(w)+outdoorWorkoutSteps(w)+review+move+'<div class="dialog-actions">'+
+      editWorkout+download+alternate+unlock+editEvent+deleteRideAction(w)+(movable?moveButton:"")+'</div></div>');
     $("#replace-recorded-workout")?.addEventListener("submit", event => {
       event.preventDefault();
       if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
@@ -1269,24 +1310,27 @@
     return items.length ? '<ul class="changes-list prescription-changes">'+items.join('')+'</ul>' : '';
   }
 
-  function fourWeekForecast(before,after,forecast,open=false) {
+  function fourWeekForecastRows(forecast,baseline=forecast) {
     const dates=Array.from({length:28},(_,i)=>P.addDays(today,i));
-    const baseline=before===after ? forecast : replan(before).days;
     const totals=(projection,week)=>{
       const load=sum(week,date=>projection[date]?.load || 0);
       const minutes=sum(week,date=>projection[date]?.minutes || 0);
       return duration(minutes)+" · "+number(load)+" TSS";
     };
-    const weeks=[0,7,14,21].map(i=>{
+    return [0,7,14,21].map(i=>{
       const week=dates.slice(i,i+7);
       const prior=totals(baseline,week), next=totals(forecast,week);
       const adjusted=week.filter(date=>forecast[date]?.adjusted).length;
       const detail=adjusted ? '<small> · '+adjusted+' '+(adjusted===1?'adjusted day':'adjusted days')+'</small>' : '';
       return '<div class="info-row"><span>'+escape(short(week[0])+' – '+short(week[6]))+detail+
         '</span><strong>'+escape(prior===next?next:prior+' → '+next)+'</strong></div>';
-    });
+    }).join("");
+  }
+  function fourWeekForecast(before,after,forecast,open=false) {
+    const baseline=before===after ? forecast : replan(before).days;
     return '<details class="ride-review"'+(open?' open':'')+'><summary>Four-week forecast</summary>'+
-      '<p class="muted">Recorded and planned training time and estimated load from today. A matched ride counts once.</p>'+weeks.join("")+'</details>';
+      '<p class="muted">Recorded and planned training time and estimated load from today. A matched ride counts once.</p>'+
+      fourWeekForecastRows(forecast,baseline)+'</details>';
   }
   function previewMove(id,target,pinPrescription) {
     const w=state.workouts.find(x=>x.id===id); if(!w)return;
@@ -1348,9 +1392,6 @@
     $("#toast").append(undo);
     clearTimeout(notificationTimer);
     notificationTimer=setTimeout(()=>{$("#toast").hidden=true;},20000);
-  }
-  function ftpDetails() {
-    modal(modalHead("Training settings","Working FTP")+'<div class="dialog-body"><p>Enter your FTP to see estimated watt targets in session details.</p><form id="ftp-form"><label class="field">Functional threshold power (W)<input type="number" name="ftp" min="40" max="700" step="1" value="'+(state.settings.ftp>0?Number(state.settings.ftp):"")+'"></label><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary">Save FTP</button></div></form></div>');
   }
   function replaceableSessions(date) {
     return state.workouts.filter(w => w.date===date && !w.fixed && !w.plannedRide && !w.done && !w.pinned &&
@@ -1479,36 +1520,66 @@
       }
     };
   }
-  function openTimeZone() {
-    const detected=P.clock.detectZone();
+  function loadSettingsForm(form) {
+    const {timeZoneMode,timeZone,ftp,colorMode}=form.elements;
+    const detected=P.clock.detectZone(), zone=riderZone();
     const common=["America/New_York","America/Chicago","America/Denver","America/Los_Angeles","Europe/London","Asia/Tokyo","Australia/Sydney"];
-    const zones=[...new Set(["UTC",detected,riderZone(),...(Intl.supportedValuesOf?.("timeZone") || common)])].sort();
-    modal(modalHead("Training preferences","Time zone")+'<form id="rider-zone-form" class="dialog-body">'+
-      '<label class="field">Calendar time zone<select name="mode"><option value="auto">Use device time zone ('+escape(detected.replaceAll("_"," "))+')</option><option value="fixed">Choose a time zone</option></select></label>'+
-      '<label class="field" data-zone-field>Time zone<input name="zone" list="rider-zone-options" maxlength="80" autocomplete="off" required><datalist id="rider-zone-options">'+
-      zones.map(zone=>'<option value="'+escape(zone)+'"></option>').join("")+'</datalist></label>'+
-      '<p>Recorded times and daily totals follow this zone. Scheduled workouts keep their calendar dates and start times.</p>'+
-      '<div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Save time zone</button></div></form>');
-    const form=$("#rider-zone-form"), {mode,zone}=form.elements;
-    mode.value=state.settings.timeZoneMode || "auto";zone.value=riderZone();
-    function showZone() {
-      zone.disabled=mode.value==="auto";
-      form.querySelector("[data-zone-field]").hidden=zone.disabled;
+    const zones=[...new Set(["UTC",detected,zone,...(Intl.supportedValuesOf?.("timeZone") || common)])].sort();
+    $("#rider-zone-options").replaceChildren(...zones.map(value=>new Option("",value)));
+    timeZoneMode.options[0].textContent="Use device time zone ("+detected.replaceAll("_"," ")+")";
+    timeZoneMode.value=state.settings.timeZoneMode==="fixed" ? "fixed" : "auto";
+    timeZone.value=zone;
+    timeZone.setCustomValidity("");
+    ftp.value=state.settings.ftp>0 ? state.settings.ftp : "";
+    colorMode.value=window.RideAppearance.preference;
+    settingsLoaded=true;
+  }
+  function syncSettingsForm(form,editing=canEdit()) {
+    const {timeZoneMode,timeZone,ftp}=form.elements;
+    const fixed=timeZoneMode.value==="fixed";
+    timeZoneMode.disabled=ftp.disabled=!editing;
+    timeZone.disabled=!editing || !fixed;
+    $("#settings-zone-field").hidden=!fixed;
+  }
+  function applySettingsField(form,field) {
+    if (!signedIn() || !settingsLoaded || form.hidden) return;
+    const {timeZoneMode,timeZone,ftp,colorMode}=form.elements;
+    if (field.name==="colorMode") {
+      if (colorMode.value===window.RideAppearance.preference) return;
+      const saved=window.RideAppearance.save(colorMode.value);
+      notify(saved ? "Appearance saved." : "Appearance changed for this tab. Browser storage is unavailable.");
+      return;
     }
-    mode.onchange=showZone;showZone();
-    zone.oninput=()=>zone.setCustomValidity("");
-    form.onsubmit=event=>{
-      event.preventDefault();
-      const value=P.clock.canonicalZone(mode.value==="auto" ? P.clock.detectZone() : zone.value.trim());
-      if (!value) {zone.setCustomValidity("Choose a region and city, such as America/Los_Angeles.");zone.reportValidity();return;}
-      if (applyPlan({workouts:state.workouts,settings:{timeZone:value,timeZoneMode:mode.value}})) {
-        close();notify("Time zone saved.");
-      }
-    };
+    if (!canEdit()) return;
+    if (field===ftp) {
+      if (!ftp.reportValidity()) return;
+      const value=ftp.value==="" ? null : Number(ftp.value);
+      if (value===(state.settings.ftp || null)) return;
+      if (applyPlan({workouts:state.workouts,settings:{ftp:value}})) notify("Working FTP saved.");
+      return;
+    }
+    if (field!==timeZoneMode && field!==timeZone) return;
+    const mode=timeZoneMode.value;
+    const zone=P.clock.canonicalZone(mode==="auto" ? P.clock.detectZone() : timeZone.value.trim());
+    if (!zone) {
+      timeZone.setCustomValidity("Choose a region and city, such as America/Los_Angeles.");
+      timeZone.reportValidity();
+      return;
+    }
+    const savedMode=state.settings.timeZoneMode==="fixed" ? "fixed" : "auto";
+    if (mode===savedMode && zone===riderZone()) {
+      timeZone.value=zone;
+      return;
+    }
+    if (applyPlan({workouts:state.workouts,settings:{timeZone:zone,timeZoneMode:mode}})) {
+      timeZone.value=zone;
+      notify("Time zone saved.");
+    }
   }
   function updateTrainingDay() {
     const day=trainingDate();
     if (selected===today) selected=day;
+    if (day!==today && selected===day) resetTimeline(day);
     today=day;
   }
   function autoZoneChanged() {
@@ -1593,6 +1664,7 @@
     if(changed) useDeviceZone();
     if(now===today && !changed) return;
     if(selected===today) selected=now;
+    if(now!==today && selected===now) resetTimeline(now);
     today=now;undoMove=null;
     if (!hosted) applyPlan({workouts:replan(state.workouts).workouts});
     else {
@@ -1634,25 +1706,61 @@
       if (generation===sessionGeneration) {manualAction="";render();}
     }
   }
-  function openCalendarJump() {
-    const date=asDate(selected);
-    const options=Array.from({length:12},(_,month)=>{
-      const name=new Date(2000,month,1).toLocaleDateString("en-US",{month:"long"});
-      return '<option value="'+month+'"'+(month===date.getMonth()?' selected':'')+'>'+name+'</option>';
-    }).join("");
-    modal(modalHead("Training calendar","Jump to month")+
-      '<form id="calendar-jump-form" class="dialog-body"><div class="field-grid">'+
-      '<label class="field">Month<select name="month">'+options+'</select></label>'+
-      '<label class="field">Year<input name="year" type="number" inputmode="numeric" required min="1000" max="9998" step="1" value="'+date.getFullYear()+'"></label></div>'+
-      '<div class="dialog-actions"><button type="button" class="button" data-close>Cancel</button>'+
-      '<button type="submit" class="button primary">Go to month</button></div></form>');
-    $("#calendar-jump-form select").focus();
+  const jumpPicker=$("#calendar-date-picker");
+  const jumpMonth=$("#jump-month"), jumpYear=$("#jump-year"), jumpDays=$("#jump-days");
+  for (let month=0;month<12;month++) {
+    jumpMonth.add(new Option(new Date(2000,month,1).toLocaleDateString("en-US",{month:"long"}),month));
   }
-  function advance(amount) {
-    if(weekRange()) selected=P.addDays(selected,7*amount);
-    else{const d=asDate(selected), max=new Date(d.getFullYear(),d.getMonth()+amount+1,0).getDate();selected=localKey(new Date(d.getFullYear(),d.getMonth()+amount,Math.min(max,d.getDate())));}
-    render();
+  function drawJumpDays() {
+    jumpDays.replaceChildren();
+    if (!jumpYear.validity.valid) return;
+    const year=jumpYear.valueAsNumber, month=Number(jumpMonth.value);
+    const count=new Date(year,month+1,0).getDate();
+    for (let day=1;day<=count;day++) {
+      const date=new Date(year,month,day,12), key=localKey(date);
+      const button=document.createElement("button");
+      button.type="button";
+      button.dataset.jumpDate=key;
+      button.textContent=day;
+      button.setAttribute("aria-label",fmt(key,{dateStyle:"full"}));
+      button.setAttribute("aria-pressed",String(key===selected));
+      if (key===today) button.setAttribute("aria-current","date");
+      if (day===1) button.style.gridColumnStart=date.getDay()+1;
+      jumpDays.append(button);
+    }
   }
+  function setJumpOpen(open) {
+    jumpPicker.hidden=!open;
+    $("#calendar-jump").setAttribute("aria-expanded",String(open));
+    if (open) {
+      const date=asDate(selected);
+      jumpMonth.value=date.getMonth();
+      jumpYear.value=date.getFullYear();
+      drawJumpDays();
+      jumpDays.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+    }
+    sizeCalendar();
+  }
+  jumpMonth.addEventListener("change",drawJumpDays);
+  jumpYear.addEventListener("input",drawJumpDays);
+  jumpPicker.addEventListener("keydown",event=>{
+    if (event.key==="Escape") {
+      event.preventDefault();
+      setJumpOpen(false);
+      $("#calendar-jump").focus();
+      return;
+    }
+    const key=event.target.dataset.jumpDate;
+    const offsets={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7};
+    if (!key || !(event.key in offsets)) return;
+    event.preventDefault();
+    const next=P.addDays(key,offsets[event.key]), date=asDate(next);
+    if (date.getFullYear()<1000 || date.getFullYear()>9998) return;
+    jumpYear.value=date.getFullYear();
+    jumpMonth.value=date.getMonth();
+    drawJumpDays();
+    jumpDays.querySelector('[data-jump-date="'+next+'"]').focus();
+  });
   window.addEventListener("hashchange",()=>{
     const section=addressSection();
     if (section && !sectionTabs.has(section) && !pages.has(section)) return;
@@ -1662,11 +1770,9 @@
   });
   const menu=$("#workspace-menu");
   const setMenu=open=>menu.setAttribute("aria-expanded",String(open));
-  $("#plan-summary").addEventListener("change",event=>{
-    if (event.target.id!=="plan-picker") return;
+  $("#plan-picker").addEventListener("change",event=>{
     selectedPlanId=event.target.value;
     renderPlanSummary();
-    $("#plan-picker")?.focus();
   });
   document.addEventListener("keydown",event=>{
     if (event.key==="Escape" && menu.getAttribute("aria-expanded")==="true") {
@@ -1674,12 +1780,25 @@
       menu.focus();
     }
   });
+  function selectCalendarDay(date) {
+    selected=date;
+    render();
+    grid.querySelector('[data-select="'+date+'"]')?.focus({preventScroll:true});
+  }
   document.addEventListener("click",e=>{
     const b=e.target.closest("button,[data-nav]");
+    if (!jumpPicker.hidden && !e.target.closest("#calendar-date-picker,#calendar-jump")) setJumpOpen(false);
     if (b===menu) {setMenu(menu.getAttribute("aria-expanded")!=="true");return;}
     if (!e.target.closest(".masthead")) setMenu(false);
     if (!e.target.closest("#data-reports") || b?.dataset.nav) $("#data-reports").open=false;
-    if(!b)return;
+    if (!b) {
+      const day=e.target.closest("#calendar-grid .day[data-date]");
+      if (day && signedIn() && !e.defaultPrevented &&
+          !e.target.closest("a,input,select,textarea,label,summary,[contenteditable],[role=button]")) {
+        selectCalendarDay(day.dataset.date);
+      }
+      return;
+    }
     if(b.hasAttribute("data-close")){b.closest("dialog[open]")?.close();return;}
     if (b.id==="landing-signin") {
       if (memberSession()) board?.refresh();
@@ -1695,6 +1814,10 @@
       if (b.tagName==="A" && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
       e.preventDefault();
       if (b.dataset.nav==="activities") window.RideLogs.showList();
+      if (b.dataset.nav==="calendar" && !b.dataset.planWeek && period==="week") {
+        period="timeline";
+        resetTimeline(selected);
+      }
       if (b.dataset.planWeek) {selected=b.dataset.planWeek;period="week";}
       if (b.dataset.nav==="plans" && b.dataset.planId) selectedPlanId=b.dataset.planId;
       setMenu(false);
@@ -1711,39 +1834,30 @@
       if (monday(selected) !== b.dataset.openWeek) selected = b.dataset.openWeek;
       period="week";
       render();
-      document.querySelector('[data-period="week"]').focus();
+      $("#calendar-jump").focus();
       return;
     }
-    if(b.dataset.period){
-      if (b.dataset.period==="list" && period!=="list") listRange=period;
-      period=b.dataset.period;render();return;
-    }
-    if(b.id==="calendar-jump"){openCalendarJump();return;}
-    if(b.dataset.select){
-      selected=b.dataset.select;
+    if(b.id==="calendar-jump"){setJumpOpen(jumpPicker.hidden);return;}
+    if(b.dataset.jumpDate){
+      selected=b.dataset.jumpDate;
+      if (period==="timeline") resetTimeline(selected);
+      if (period==="list") listRange="month";
+      setJumpOpen(false);
       render();
-      grid.querySelector('[data-select="'+selected+'"]')?.focus({preventScroll:true});
+      $("#calendar-jump").focus({preventScroll:true});
       return;
     }
+    if(b.dataset.zoneWeek){openCalendarZones(calendarZoneWeeks.get(b.dataset.zoneWeek));return;}
+    if(b.dataset.select){selectCalendarDay(b.dataset.select);return;}
     if(b.dataset.workout){planDetails(b.dataset.workout);return;}
     if(b.dataset.analyze){openActivity(b.dataset.analyze);return;}
     if(b.dataset.activity){activityDetails(b.dataset.activity);return;}
     if(b.dataset.zwiftDownload && (devicesReady || (hosted && boardLoaded))){window.RideDevices.download(b.dataset.zwiftDownload);return;}
-    if(b.dataset.action==="time-zone" && canEdit()){openTimeZone();return;}
-    if(b.dataset.action==="ftp" && canEdit()){ftpDetails();return;}
-    if (b.id==="calendar-forecast") {
-      const forecast=replan(state.workouts);
-      modal(modalHead("Calendar","Upcoming training")+'<div class="dialog-body">'+
-        fourWeekForecast(forecast.workouts,forecast.workouts,forecast.days,true)+'</div>');
-      return;
-    }
     if (b.dataset.deleteRide) {previewDeleteRide(b.dataset.deleteRide);return;}
     if (b.id==="calendar-workout-open" && canEdit()) {
       window.RideWorkoutStudio.open(state,api,{mode:"calendar",date:selected<today ? today : selected,
         onScheduled(date) {
-          selected=date;
-          render();
-          grid.querySelector('[data-select="'+date+'"]')?.focus({preventScroll:true});
+          selectCalendarDay(date);
         }});
       return;
     }
@@ -1793,30 +1907,144 @@
       if(applyPlan({workouts:undoMove.before})) notify("Previous schedule restored.");
       return;
     }
-    if(b.id==="prev")advance(-1);
-    if(b.id==="next")advance(1);
-    if(b.id==="today"){selected=today;delete grid.dataset.selectedDay;render();}
+    if(b.id==="today"){selected=today;resetTimeline(today);delete grid.dataset.selectedDay;render();}
+    if (b.id==="timeline-earlier" || b.id==="timeline-later") {
+      extendTimeline(b.id==="timeline-earlier" ? -1 : 1,true);
+    }
     if(b.id==="public-retry" && hosted){if(board)board.refresh();else location.reload();}
     if(b.id==="public-use-cloud" && canEdit())board.resolve("cloud");
     if(b.id==="public-use-local" && canEdit())board.resolve("local");
     if(b.id==="connect")openConnections();
     if(b.id==="devices" && devicesReady)window.RideDevices.open();
   });
-  document.addEventListener("submit",e=>{
-    if(e.target.id==="calendar-jump-form"){
-      e.preventDefault();
-      const {month,year}=e.target.elements;
-      if (!e.target.reportValidity()) return;
-      selected=localKey(new Date(Number(year.value),Number(month.value),1));
-      close();render();$("#calendar-jump").focus();return;
-    }
-    if(e.target.id==="move-session"){e.preventDefault();if(canEdit())previewMove(e.target.dataset.id,e.target.elements.target.value);}
-    if(e.target.id==="ftp-form"){e.preventDefault();if(!canEdit())return;const old=state.settings;state.settings={...old,ftp:e.target.elements.ftp.value===""?null:Number(e.target.elements.ftp.value)};if(applyPlan({workouts:replan(state.workouts).workouts})) close();else state.settings=old;}
+  const settingsForm=$("#settings-view");
+  settingsForm.addEventListener("input",event=>{
+    if (event.target===settingsForm.elements.timeZone) event.target.setCustomValidity("");
   });
+  settingsForm.addEventListener("change",event=>{
+    if (event.target===settingsForm.elements.timeZoneMode) {
+      settingsForm.elements.timeZone.setCustomValidity("");
+      syncSettingsForm(settingsForm);
+    }
+    applySettingsField(settingsForm,event.target);
+  });
+  settingsForm.addEventListener("keydown",event=>{
+    const {ftp,timeZone}=settingsForm.elements;
+    if (event.key!=="Enter" || event.isComposing || (event.target!==ftp && event.target!==timeZone)) return;
+    event.preventDefault();
+    applySettingsField(settingsForm,event.target);
+  });
+  settingsForm.addEventListener("reset",event=>{
+    event.preventDefault();
+    loadSettingsForm(settingsForm);
+    syncSettingsForm(settingsForm);
+    notify("Fields restored to their saved values.");
+  });
+  document.addEventListener("submit",e=>{
+    if(e.target===settingsForm){e.preventDefault();return;}
+    if(e.target.id==="move-session"){e.preventDefault();if(canEdit())previewMove(e.target.dataset.id,e.target.elements.target.value);}
+  });
+  function resetTimeline(date) {
+    timeline=timelineWindow(date);
+    timelineAnchor=date;
+  }
+  function scrollCalendar(day,offset) {
+    const scroll=day.closest(".calendar-scroll");
+    scroll.scrollTop+=day.getBoundingClientRect().top-scroll.getBoundingClientRect().top-offset;
+    calendarScrollTop=scroll.scrollTop;
+  }
+  function extendTimeline(direction,moveFocus=false) {
+    if (view!=="calendar" || period!=="timeline" || dragId) return;
+    const scroll=grid.parentElement;
+    const top=scroll.getBoundingClientRect().top;
+    const headerHeight=grid.querySelector(".weekday")?.offsetHeight || 0;
+    const focusDate=direction<0 ? P.addDays(timeline.start,-1) : P.addDays(timeline.end,1);
+    const anchor=direction<0 && !moveFocus &&
+      Array.from(grid.querySelectorAll("[data-date]")).find(day=>day.getBoundingClientRect().bottom>top+headerHeight);
+    const anchorOffset=anchor ? anchor.getBoundingClientRect().top-top : 0;
+    const focused=document.activeElement;
+    const focusAttribute=!moveFocus && grid.contains(focused) &&
+      ["data-select","data-workout","data-activity"].find(attribute=>focused.hasAttribute(attribute));
+    const focusKey=focusAttribute && focused.getAttribute(focusAttribute);
+    if (direction<0) timeline.start=P.addDays(timeline.start,-timelineBatch);
+    else timeline.end=P.addDays(timeline.end,timelineBatch);
+    render();
+    if (moveFocus) {
+      const day=grid.querySelector('[data-date="'+focusDate+'"]');
+      if (day) {
+        scrollCalendar(day,headerHeight);
+        day.querySelector("[data-select]").focus({preventScroll:true});
+      }
+    } else if (anchor) {
+      const sameDay=grid.querySelector('[data-date="'+anchor.dataset.date+'"]');
+      if (sameDay) scrollCalendar(sameDay,anchorOffset);
+    }
+    if (focusAttribute) {
+      grid.querySelector("["+focusAttribute+'="'+CSS.escape(focusKey)+'"]')?.focus({preventScroll:true});
+    }
+  }
+  function fitCalendarWeeks() {
+    if (view!=="calendar" || $("#calendar-view").hidden) return;
+    const card=$(".calendar-card");
+    const scroll=grid.parentElement;
+    const weeks=grid.querySelectorAll(".calendar-week-totals");
+    const fit=grid.classList.contains("calendar-timeline") && weeks.length>=3;
+    card.toggleAttribute("data-week-window",fit);
+    if (!fit) return;
+
+    const headerHeight=grid.querySelector(".weekday").getBoundingClientRect().height;
+    const top=scroll.getBoundingClientRect().top;
+    const visibleTop=top+headerHeight;
+    let start=0;
+    while (start<weeks.length-3) {
+      const current=weeks[start].getBoundingClientRect().top;
+      const next=weeks[start+1].getBoundingClientRect().top;
+      if (visibleTop<=(current+next)/2) break;
+      start++;
+    }
+    const first=weeks[start], last=weeks[start+2];
+    const rowsHeight=last.getBoundingClientRect().bottom-first.getBoundingClientRect().top;
+    const scrollHeight=headerHeight+rowsHeight+(scroll.offsetHeight-scroll.clientHeight);
+    const controlsHeight=top-card.getBoundingClientRect().top;
+    card.style.setProperty("--calendar-three-weeks",scrollHeight+"px");
+    card.style.setProperty("--calendar-controls-height",Math.ceil(controlsHeight)+"px");
+    scrollCalendar(first,headerHeight);
+  }
+  function sizeCalendar() {
+    if ($("#calendar-view").hidden || $("#app-shell").hidden) return;
+    const card=$(".calendar-card");
+    const viewportHeight=window.visualViewport?.height ?? window.innerHeight;
+    const top=card.getBoundingClientRect().top+window.scrollY;
+    const bottomPadding=parseFloat(window.getComputedStyle($("#workspace")).paddingBottom);
+    card.style.setProperty("--calendar-height",Math.floor(viewportHeight-top-bottomPadding)+"px");
+    cancelAnimationFrame(calendarWeekFrame);
+    calendarWeekFrame=requestAnimationFrame(fitCalendarWeeks);
+  }
+  window.addEventListener("resize",sizeCalendar);
+  window.visualViewport?.addEventListener("resize",sizeCalendar);
+  if (window.ResizeObserver) {
+    const calendarSizing=new ResizeObserver(sizeCalendar);
+    for (const selector of [".masthead",".page-header","#manual-status","#public-board-bar"]) calendarSizing.observe($(selector));
+  }
   const grid=$("#calendar-grid");
-  phoneWidth?.addEventListener?.("change",()=>{if(view==="calendar" && signedIn())render();});
-  calendarRailWidth?.addEventListener?.("change",()=>{
-    if (view==="calendar" && signedIn() && !$("#calendar-overview").hidden) placeCalendarOverview();
+  const calendarScroll=grid.parentElement;
+  calendarScroll.addEventListener("scroll",()=>{
+    const top=calendarScroll.scrollTop;
+    const direction=Math.sign(top-calendarScrollTop);
+    calendarScrollTop=top;
+    if (direction<0 && top<80) extendTimeline(-1);
+    if (direction>0 && calendarScroll.scrollHeight-top-calendarScroll.clientHeight<140) extendTimeline(1);
+    if (direction && period==="timeline" && grid.classList.contains("month-grid") && !dragId) {
+      clearTimeout(calendarWeekTimer);
+      calendarWeekTimer=setTimeout(()=>{
+        if (view==="calendar" && !dragId) fitCalendarWeeks();
+      },160);
+    }
+  },{passive:true});
+  phoneWidth?.addEventListener?.("change",()=>{
+    if (view!=="calendar" || !signedIn()) return;
+    if (period==="timeline") timelineAnchor=selected;
+    render();
   });
   grid.addEventListener("dragstart",e=>{
     const b=e.target.closest('[draggable="true"][data-workout]');if(!canEdit()||!b)return;
@@ -1890,8 +2118,13 @@
     clearAdminPage();
     window.RideWorkoutWorkspace?.reset();
     window.RideLogs?.reset?.();
+    settingsLoaded=false;
+    settingsForm.elements.timeZone.value="";
+    settingsForm.elements.ftp.value="";
+    $("#rider-zone-options").replaceChildren();
     importedRecordings.clear();
     zoneRequests.clear();
+    calendarZoneWeeks.clear();
     delete $("#plan-summary").dataset.timelinePlan;
     setMenu(false);
     if ($("#smart-dialog").open) $("#smart-dialog").close();
@@ -1904,8 +2137,8 @@
     visibleActivities=state.activities;
     savedWorkouts=state.workouts; savedActivities=state.activities;
     undoMove=null; boardLoaded=false; boardWritable=false; dragId=""; selectedPlanId="";
-    for (const selector of ["#calendar-grid","#calendar-readiness","#today-agenda","#today-heading-label","#secondary-view","#dialog-content",
-      "#smart-summary","#smart-review","#smart-load-signal","#page-subtitle","#public-board-status","#plan-summary","#working-ftp-value"]) {
+    for (const selector of ["#calendar-grid","#smart-day-label","#smart-saved-adjustments","#secondary-view","#dialog-content",
+      "#smart-summary","#smart-review","#smart-load-signal","#page-subtitle","#public-board-status","#plan-summary","#plan-picker"]) {
       $(selector).textContent="";
     }
   }

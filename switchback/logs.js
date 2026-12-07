@@ -31,16 +31,12 @@
 
   function metric(icon, label, value, unit, foot, api) {
     return `<div class="sl-metric"><div class="sl-metric-top"><span class="sl-mini-icon">${api.icon(icon)}</span>${esc(label)}</div>
-      <strong>${esc(value)}${unit ? ` <small>${esc(unit)}</small>` : ''}</strong><span class="sl-foot">${esc(foot)}</span></div>`;
+      <strong>${esc(value)}${unit ? ` <small>${esc(unit)}</small>` : ''}</strong>${foot ? `<span class="sl-foot">${esc(foot)}</span>` : ''}</div>`;
   }
 
   function sumKnown(rows, field) {
     const known = rows.filter(row => available(row[field]));
     return { count: known.length, total: known.reduce((total, row) => total + row[field], 0) };
-  }
-
-  function coverage(known, total) {
-    return known === 0 ? 'No values recorded' : (known === total ? 'All listed activities' : `${known} of ${total} activities`);
   }
 
   function sportLabel(sport) {
@@ -207,7 +203,7 @@
       <label><span class="sl-sr">Activity type</span><select id="sl-sport"></select></label>
       <label><span class="sl-sr">Date range</span><select id="sl-period">${[['7','Last 7 days'],['42','Last 42 days'],['90','Last 90 days'],['365','Last year'],['','All synced history'],['custom','Custom dates']].map(([value,label]) =>
         `<option value="${value}"${value === listFilters.period ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
-      <details class="sl-columns"><summary>Columns</summary><div>${columns.map(([key,label])=>`<label><input type="checkbox" value="${key}"${visibleColumns.has(key)?' checked':''}> ${esc(label)}</label>`).join('')}</div></details></div>
+      <details class="sl-columns"><summary>Edit columns</summary><fieldset><legend class="sl-sr">Visible columns</legend>${columns.map(([key,label])=>`<label><input type="checkbox" value="${key}"${visibleColumns.has(key)?' checked':''}> ${esc(label)}</label>`).join('')}</fieldset></details></div>
       <div class="sl-date-fields"${listFilters.period !== 'custom'?' hidden':''}><label>From<input type="date" data-date="start" value="${esc(listFilters.start)}"></label><label>Through<input type="date" data-date="end" value="${esc(listFilters.end)}"></label></div>
       <p class="sl-coverage" role="status"></p><div class="sl-selection" hidden></div><div class="sl-scroll"><table class="sl-table sl-history"><thead></thead><tbody></tbody></table></div><div class="sl-empty" hidden></div><div class="sl-pagination" hidden></div></section></div>`;
     const panel = root.firstElementChild;
@@ -224,10 +220,10 @@
       const filtered=filteredRows(rows,api.today), total=filtered.length;
       const time=sumKnown(filtered,'minutes'), distance=sumKnown(filtered,'km'), load=sumKnown(filtered,'tss');
       panel.querySelector('#sl-log-kpis').innerHTML =
-        metric('bike','Activities',total,'','Across selected dates',api) +
-        metric('clock','Moving time',time.count ? api.duration(time.total) : '—','',coverage(time.count,total),api) +
-        metric('route','Distance',distance.count ? number.format(distance.total / 1.609344) : '—',distance.count ? 'mi' : '',coverage(distance.count,total),api) +
-        metric('layers','Training load',load.count ? number.format(load.total) : '—',load.count ? 'TSS' : '',coverage(load.count,total),api);
+        metric('bike','Activities',total,'','',api) +
+        metric('clock','Total moving time',time.count ? api.duration(time.total) : '—','','',api) +
+        metric('route','Total distance',distance.count ? number.format(distance.total / 1.609344) : '—',distance.count ? 'mi' : '','',api) +
+        metric('layers','Total training load',load.count ? number.format(load.total) : '—',load.count ? 'TSS' : '','',api);
       const lastPage=Math.max(0,Math.ceil(total / perPage)-1);
       listFilters.page=Math.min(listFilters.page,lastPage);
       const offset=listFilters.page * perPage, list=filtered.slice(offset,offset+perPage);
@@ -258,7 +254,7 @@
       const empty=panel.querySelector('.sl-empty');
       empty.hidden=Boolean(total);
       empty.innerHTML=rows.length ? '<b>No matching activities</b><p>Choose another date range or clear your filters.</p><button class="button" type="button">Clear filters</button>' :
-        '<b>No activities yet</b><p>Connect an activity provider in Account or import a recording.</p>';
+        '<b>No activities yet</b><p>Connect an activity provider in Settings or import a recording.</p>';
       if (empty.querySelector('button')) empty.querySelector('button').onclick=()=>{Object.assign(listFilters,listDefaults,{period:''});renderList(root,state,api);};
       const pager=panel.querySelector('.sl-pagination');
       pager.hidden=!lastPage;
@@ -300,7 +296,19 @@
     dates.querySelectorAll('input').forEach(input=>input.onchange=()=>{
       listFilters[input.dataset.date]=input.value; listFilters.page=0;refreshRange();
     });
-    panel.querySelectorAll('.sl-columns input').forEach(input=>input.onchange=()=>{
+    const columnPicker=panel.querySelector('.sl-columns');
+    const columnTrigger=columnPicker.querySelector('summary');
+    panel.addEventListener('click',event=>{
+      if (columnPicker.open && !columnPicker.contains(event.target)) columnPicker.open=false;
+    });
+    columnPicker.addEventListener('keydown',event=>{
+      if (event.key!=='Escape' || !columnPicker.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      columnPicker.open=false;
+      columnTrigger.focus();
+    });
+    columnPicker.querySelectorAll('input').forEach(input=>input.onchange=()=>{
       if(input.checked) visibleColumns.add(input.value); else visibleColumns.delete(input.value);
       draw();
     });

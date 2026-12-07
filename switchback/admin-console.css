@@ -20,8 +20,7 @@
 .admin-action {font-weight:650}
 .admin-actor,.admin-time,.admin-outcome {font-size:.875rem}
 .admin-outcome {justify-self:end;min-width:4.8rem;text-align:center;border-radius:2rem;padding:.15rem .5rem;border:1px solid var(--line);font-weight:650}
-.admin-outcome.ok {color:#135535;background:#e4f5eb;border-color:#a2c8b0}
-:root[data-color-mode="dark"] .admin-outcome.ok {color:#b9f2ce;background:#183c2a;border-color:#477456}
+.admin-outcome.ok {color:var(--secondary);background:color-mix(in srgb,var(--brand-olive) 20%,var(--surface));border-color:var(--line)}
 .admin-outcome.failed {color:#84271f;background:#ffebe7;border-color:#daa49c}
 :root[data-color-mode="dark"] .admin-outcome.failed {color:#ffd0c7;background:#512d29;border-color:#a36961}
 .admin-event .admin-reason {margin:.35rem 1rem;color:var(--ink)}

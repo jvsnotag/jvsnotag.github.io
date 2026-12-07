@@ -87,7 +87,7 @@
     const vo2=latestReading([...wellness,...all],"vo2",api.today);
     const weight=latestReading(P.periodRows(wellness,api.today,30),"weightKg",api.today);
     const thresholds='<div class="rp-two">'+panel("Cycling FTP",'<strong class="rp-measure">'+(ftp?fmt(ftp)+' W':'—')+'</strong><p class="rp-caption">'+
-      (ftp && weight?fmt(ftp/weight.weightKg,2)+' W/kg using weight from '+dateText(weight.date)+'. ':'')+'The planner uses your working threshold to set workout targets.</p>'+(api.canEdit?.()?'<button class="button" type="button" data-action="ftp">Edit working FTP</button>':''),"power-ftp")+
+      (ftp && weight?fmt(ftp/weight.weightKg,2)+' W/kg using weight from '+dateText(weight.date)+'. ':'')+'The planner uses your working threshold to set workout targets.</p>'+(api.canEdit?.()?'<a class="button" href="#settings" data-nav="settings">Edit working FTP</a>':''),"power-ftp")+
       panel("Cycling VO₂ max",'<strong class="rp-measure">'+(vo2?fmt(vo2.vo2,1)+' <small>ml/kg/min</small>':'—')+'</strong><p class="rp-caption">'+
         (vo2?'Latest cycling estimate · '+dateText(vo2.date):'No cycling estimate has been imported.')+'</p>',"power-vo2")+'</div>';
     const allW=P.powerCurve(all,wellness), allKg=P.powerCurve(all,wellness,"W/kg");
@@ -168,7 +168,7 @@
     const grid = ticks.map(t=>'<line class="fit-grid" x1="0" x2="100" y1="'+y(t)+'" y2="'+y(t)+'"/>').join("");
     const split=boundary>0?'<line class="fit-split" x1="'+x(boundary-1)+'" x2="'+x(boundary-1)+'" y1="0" y2="100"/>':'';
     return '<div class="fit-plot'+(isForm?' fit-form-plot':'')+'"><div class="fit-axis" aria-hidden="true">'+ticks.map(t=>'<span style="top:'+y(t)+'%">'+t+'</span>').join("")+'</div>'+
-      '<div class="fit-canvas" data-fit-canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="'+(isForm?'Form over time with load balance bands':'Fitness and fatigue in daily load points')+'">'+bands+grid+
+      '<div class="fit-canvas" data-fit-canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="'+(isForm?'Form over time with load balance bands':(loadLines==='both'?'Fitness and fatigue':loadLines==='fitness'?'Fitness':'Fatigue')+' in daily load points')+'">'+bands+grid+
       (isForm?path("form"):(loadLines!=="fatigue"?path("fitness"):"")+(loadLines!=="fitness"?path("fatigue"):""))+split+'</svg><i class="fit-cursor" aria-hidden="true"></i></div></div>';
   }
   function fitnessValues(day) {
@@ -242,13 +242,13 @@
     const day=days[current];
     const fitness=preferences.loadView==="fitness";
     const tabs=[["fitness","Fitness"],["stress","Daily stress"]].map(([id,label])=>'<button type="button" role="tab" id="load-tab-'+id+'" aria-controls="load-panel" aria-selected="'+(id===preferences.loadView)+'" tabindex="'+(id===preferences.loadView?'0':'-1')+'" data-load-tab="'+id+'">'+label+'</button>').join("");
-    const header='<div class="fit-heading"><div class="load-tabs" role="tablist" aria-label="Training load charts">'+tabs+'</div><div class="fit-controls"><label class="rp-control">History <select data-fit-period>'+options(fitnessRanges,preferences.fitness)+'</select></label>'+
+    const header='<div class="load-tabs view-tabs" role="tablist" aria-label="Training load charts">'+tabs+'</div><section class="fit-control-group" aria-label="Chart range"><h3>Chart range</h3><div class="fit-controls"><label class="rp-control">History <select data-fit-period>'+options(fitnessRanges,preferences.fitness)+'</select></label>'+
       '<label class="rp-control">From <input type="date" data-fit-start max="'+model.through+'" value="'+start+'"></label>'+
-      '<label class="rp-control">Through <input type="date" data-fit-end'+(preferences.fitness===0?' min="'+start+'"':'')+' max="'+model.today+'" value="'+model.through+'"></label><label class="rp-control">Forecast <select data-fit-forecast'+(model.through!==model.today?' disabled':'')+'>'+options([[0,"Off"],[1,"1 day"],[3,"3 days"],[7,"7 days"],[14,"14 days"],[21,"21 days"],[28,"28 days"]],preferences.lookahead)+'</select></label></div></div>'+
+      '<label class="rp-control">Through <input type="date" data-fit-end'+(preferences.fitness===0?' min="'+start+'"':'')+' max="'+model.today+'" value="'+model.through+'"></label><label class="rp-control">Forecast <select data-fit-forecast'+(model.through!==model.today?' disabled':'')+'>'+options([[0,"Off"],[1,"1 day"],[3,"3 days"],[7,"7 days"],[14,"14 days"],[21,"21 days"],[28,"28 days"]],preferences.lookahead)+'</select></label></div>'+
       '<div class="fit-time-tools"><button type="button" class="button" data-fit-pan="-1"'+(start<=earliest?' disabled':'')+'>Previous range</button>'+
       '<button type="button" class="button" data-fit-pan="1"'+(model.through===model.today?' disabled':'')+'>Next range</button>'+
       '<button type="button" class="button" data-fit-today>Through today</button>'+
-      '<span>'+esc(dateText(start))+' – '+esc(dateText(model.through))+' · '+fmt(span)+' days</span></div>'+
+      '<span>'+esc(dateText(start))+' – '+esc(dateText(model.through))+' · '+fmt(span)+' days</span></div></section>'+
       '<details class="fit-method fit-advanced" data-fit-advanced'+(preferences.fitAdvanced?' open':'')+'><summary>Chart settings</summary><div class="fit-controls">'+
       '<label class="rp-control">Fitness window <select data-fit-fitness>'+options(fitnessWindows,preferences.fitnessDays)+'</select></label>'+
       '<label class="rp-control">Fatigue window <select data-fit-fatigue>'+options(fatigueWindows,preferences.fatigueDays)+'</select></label>'+
@@ -264,19 +264,20 @@
       '<span>'+esc(axisDate(days[i].date,span>=365))+'</span>').join("");
     const stressGroup='<label class="rp-control">Stress totals by <select data-fit-group>'+
       options([["daily","Day"],["weekly","Calendar week"],["monthly","Calendar month"]],preferences.stressGrouping)+'</select></label>';
-    return header+pane+'<div class="fit-readout" data-fit-values>'+(fitness?fitnessValues(day):'')+'</div>'+
+    return header+pane+
       '<div class="fit-figures">'+(fitness?'<h3>Training load <small>points per day</small></h3>'+fitnessPlot(days,false)+
       '<h3>Form <small>fitness minus fatigue</small></h3>'+fitnessPlot(days,true):'<div class="fit-stress-heading"><h3>Training stress <small>TSS</small></h3>'+stressGroup+'</div>'+dailyStressPlot(days))+
       '<div class="fit-dates">'+dates+'</div>'+legend+
       (!fitness && preferences.stressGrouping!=="daily" ? '<p class="rp-caption">Bars total the days shown in each calendar period. The cursor still shows the selected day.</p>' : '')+'</div>'+
       (projected?'<p class="rp-caption fit-outlook">'+(fitness?'Dashed lines show projected load':'Lighter bars show projected stress')+' through '+esc(shortDay(days.at(-1).date))+'.'+(!days.some(d=>!d.projected)?' Projection starts from zero because this account has no recorded training load.':'')+'</p>':'')+
-      '<label class="fit-inspect">Inspect day <input type="range" data-fit-day min="0" max="'+(days.length-1)+'" value="'+current+'" aria-valuetext="'+dateText(day.date)+'"'+
+      '<section class="fit-control-group" aria-label="Selected day"><h3>Selected day</h3><label class="fit-inspect">Day <input type="range" data-fit-day min="0" max="'+(days.length-1)+'" value="'+current+'" aria-valuetext="'+dateText(day.date)+'"'+
       (days.length===1?' disabled':'')+'><output data-fit-date>'+shortDay(day.date)+'</output></label>'+
-      '<div class="fit-time-tools"><label class="rp-control">Inspect date <input type="date" data-fit-date-input min="'+days[0].date+'" max="'+days.at(-1).date+'" value="'+day.date+'"></label>'+
+      '<div class="fit-time-tools"><label class="rp-control">Date <input type="date" data-fit-date-input min="'+days[0].date+'" max="'+days.at(-1).date+'" value="'+day.date+'"></label>'+
       '<button type="button" class="button" data-fit-step="-1" aria-label="Previous day">−1 day</button><button type="button" class="button" data-fit-step="1" aria-label="Next day">+1 day</button>'+
       '<button type="button" class="button" data-fit-zoom="7">Zoom to 7 days</button><button type="button" class="button" data-fit-zoom="30">Zoom to 30 days</button></div>'+
-      '<div class="fit-day-info" data-fit-sessions>'+dayReadout(day,model)+'</div>'+
-      '<details class="fit-method"><summary>Daily values and export</summary><div class="fit-data-toolbar"><button type="button" class="button" data-fit-export>Export daily CSV</button></div>'+
+      '<div class="fit-readout" data-fit-values>'+(fitness?fitnessValues(day):'')+'</div>'+
+      '<div class="fit-day-info" data-fit-sessions>'+dayReadout(day,model)+'</div></section>'+
+      '<details class="fit-method fit-data"><summary>Daily values and export</summary><button type="button" class="button fit-data-export" data-fit-export>Export daily CSV</button>'+
       '<div class="fit-data-scroll"><table><thead><tr><th scope="col">Date</th><th scope="col">Source</th><th scope="col">TSS</th><th scope="col">Fitness</th><th scope="col">Fatigue</th><th scope="col">Form</th><th scope="col">7-day TSS</th><th scope="col">28-day TSS</th><th scope="col">7-day fitness change</th></tr></thead><tbody>'+
       '</tbody></table></div><div class="fit-time-tools"><button type="button" class="button" data-fit-table-page="-1">Previous rows</button>'+
       '<span data-fit-table-status aria-live="polite"></span><button type="button" class="button" data-fit-table-page="1">Next rows</button></div></details>'+
@@ -378,6 +379,7 @@
     const updateSteps=()=>{stepButtons[0].disabled=current===0;stepButtons[1].disabled=current===days.length-1;};
     const canvases = section.querySelectorAll("[data-fit-canvas]");
     let current=Number(range.value);
+    section.classList.toggle("fit-day-selected",days[current].date===preferences.fitInspect);
     updateSteps();
     const table=section.querySelector(".fit-data-scroll tbody");
     const pageButtons=[...section.querySelectorAll("[data-fit-table-page]")];
@@ -398,7 +400,7 @@
     const cursor=index=>preferences.loadView==="stress"?(index+.5)*100/days.length:days.length===1?50:100*index/(days.length-1);
     section.style.setProperty("--cursor",cursor(current)+"%");
     function select(index) {
-      if (index===current) return;
+      section.classList.add("fit-day-selected");
       current=index;
       const day=days[index];
       preferences.fitInspect=day.date;
@@ -430,8 +432,7 @@
         const fraction=Math.max(0,Math.min(1,(event.clientX-bounds.left)/bounds.width));
         select(preferences.loadView==="stress"?Math.min(days.length-1,Math.floor(fraction*days.length)):Math.round(fraction*(days.length-1)));
       };
-      canvas.onpointerdown=inspect;
-      canvas.onpointermove=event=>{if(event.pointerType==="mouse" || event.buttons===1) inspect(event);};
+      canvas.onclick=inspect;
     }
   }
   const levelNames={normal:"Follow the plan",reduce:"Shorten the session",easy:"Keep it easy",rest:"Rest"};
@@ -578,7 +579,7 @@
       return {today,signals,forecast,assessment:"Full rest",explanation,level:"rest"};
     }
     const assessment=!enabled?"Fatigue detection is off":!usable?"Insufficient recent data":levelNames[signal.level];
-    const explanation=!enabled?"Turn on fatigue detection under Account → Adaptive rides to see the planner’s recommendation.":!usable?
+    const explanation=!enabled?"Turn on fatigue detection under Settings → Adaptive rides to see the planner’s recommendation.":!usable?
       "A recent activity or two recovery readings with personal baselines are needed to assess today.":signal.reason;
     return {today,signals,forecast,assessment,explanation,level:enabled && usable ? signal.level : null};
   }
@@ -609,7 +610,7 @@
     }
     const first=[...recorded.keys()].reduce((earliest,date)=>date<earliest && Number.isFinite(P.stamp(date))?date:earliest,today);
     const model={today,first,through:preferences.fitThrough && preferences.fitThrough<=today ? preferences.fitThrough : today,ftp,forecast:forecast.days,activities,recorded,scheduled,duration:api.duration,pending:forecast.days[today]?.plannedLoad || 0};
-    root.innerHTML='<div class="sl-page"><article class="sl-box rp-card ready-overview" id="readiness-status" tabindex="-1"><div class="rp-hero"><span class="rp-kicker">Training status · Switchback estimate</span><h2>'+esc(status.label)+'</h2><p>'+esc(status.reason)+'</p></div>'+
+    root.innerHTML='<div class="sl-page"><article class="sl-box rp-card ready-overview" id="readiness-status" tabindex="-1"><div class="rp-hero" data-status-tone="'+statusTone(status.label)+'"><span class="rp-kicker">Training status · Switchback estimate</span><h2>'+esc(status.label)+'</h2><p>'+esc(status.reason)+'</p></div>'+
       '<div><h3>Today’s workout</h3>'+workoutGuidance(summary)+'</div>'+statusEvidence(status,api,expanded)+'</article>'+
       panel("Today’s recovery factors",'<div class="rp-factors">'+recoveryFactors(signals,api)+'</div>')+
       '<section class="sl-box rp-card fit-card" id="readiness-load" tabindex="-1" aria-label="Fitness and daily stress">'+fitnessMarkup(model)+'</section></div>';
@@ -640,8 +641,8 @@
       .concat(recent.filter(a=>a.date===today).map(a=>detail("activity",a.id,a.title,"Recorded · "+activityMeta(a))));
     const todayCard='<article class="sl-box home-card home-today"><h3>Today’s sessions</h3>'+
       (todayList.length?todayList.join(""):'<p>No sessions on the calendar today.</p>')+link("calendar","Open today in Calendar","data-home-today")+'</article>';
-    const statusCard='<article class="sl-box home-card"><h3>Training status</h3><strong class="home-feature">'+esc(status.label)+'</strong><small>Switchback estimate</small><p>'+
-      esc(status.reason)+'</p>'+sectionLink("readiness","readiness-status","View training readiness")+'</article>';
+    const statusCard='<article class="sl-box home-card"><h3>Training status</h3><strong class="home-feature" data-status-tone="'+statusTone(status.label)+'">'+esc(status.label)+'</strong><small>Switchback estimate</small><p>'+
+      esc(status.reason)+'</p>'+sectionLink("readiness","readiness-status","View readiness")+'</article>';
 
     const kmRows=cycling.filter(r=>Number.isFinite(r.km));
     const miles=kmRows.reduce((sum,r)=>sum+r.km*.621371,0);
@@ -691,30 +692,10 @@
     const eventCard='<article class="sl-box home-card"><h2>Goal event</h2>'+
       (next?detail("workout",next.id,next.title,[dateText(next.date),countdown===1?"Tomorrow":countdown?"In "+countdown+" days":"Today",next.venue].filter(Boolean).join(" · ")):
         '<p>No upcoming goal event.</p>')+link("calendar","View calendar")+'</article>';
-    root.innerHTML='<div class="sl-page home-page"><section><h2>Training overview</h2><div class="home-focus">'+todayCard+statusCard+bikeCard+
-      '</div></section><section><h2>Rider metrics</h2><div class="home-glance">'+glance+'</div></section>'+
+    root.innerHTML='<div class="sl-page home-page"><section class="home-focus" aria-label="Training overview">'+todayCard+statusCard+bikeCard+
+      '</section><section class="home-glance" aria-label="Rider metrics">'+glance+'</section>'+
       '<div class="home-bottom"><section class="sl-box home-card"><h2>Recent activities</h2>'+
       (recentList || '<p>Your recorded activities will appear here.</p>')+link("activities","Open activity log")+'</section>'+eventCard+'</div></div>';
-  }
-
-  function calendarReadiness(root,state,status,activities,api) {
-    const expanded=root.querySelector?.("#calendar-readiness-more")?.open;
-    const summary=readinessSummary(state,api);
-    const windows={fitness:preferences.fitnessDays,fatigue:preferences.fatigueDays};
-    const history=P.fitnessHistory(activities,P.offset(api.today,-27),api.today,state.settings.ftp,window.RideAdaptive,windows);
-    const latest=history.at(-1);
-    const fitness=latest ? fitnessValues(latest)+'<figure class="calendar-fitness-history"><figcaption>Last 28 days</figcaption>'+
-      fitnessPlot(history,false,"both")+'</figure>' : '<p>Import an activity to see fitness, fatigue, and form.</p>';
-    root.innerHTML='<section id="calendar-status" class="rail-card calendar-status-card" aria-labelledby="calendar-status-title">'+
-      '<h2 id="calendar-status-title"><a class="calendar-status-link" href="#readiness-status" data-nav="readiness" data-section="readiness-status">'+
-      '<span>Training status</span><strong data-status-tone="'+statusTone(status.label)+'">'+esc(status.label)+'</strong></a></h2>'+
-      '<p class="calendar-status-summary">'+esc(status.reason)+'</p></section>'+
-      '<details id="calendar-readiness-more" class="calendar-readiness-more"'+(expanded?' open':'')+'><summary>Readiness details</summary>'+
-      '<div class="calendar-overview"><section class="rail-card calendar-workout-guidance"><h2>Today’s workout</h2>'+workoutGuidance(summary)+'</section>'+
-      '<section class="rail-card calendar-recovery"><h2>Today’s recovery factors</h2><div class="rp-factors">'+recoveryFactors(summary.signals,api)+'</div></section>'+
-      '<section class="rail-card fit-card calendar-fitness-card"><h2>Fitness &amp; fatigue</h2>'+fitness+
-      '<a href="#readiness-load" data-nav="readiness" data-section="readiness-load">Fitness and daily stress charts</a></section></div></details>';
-    return summary.forecast;
   }
 
   function render(view,root,state,activities,reports,api) {
@@ -725,7 +706,6 @@
       return;
     }
     const status=trainingStatus(all,wellness,api.today,state.settings.ftp);
-    if (view==="calendar") return calendarReadiness(root,state,status,all,api);
     if (view==="readiness") readiness(root,state,status,all,api);
     if (view==="home") home(root,state,all,wellness,status,api);
   }

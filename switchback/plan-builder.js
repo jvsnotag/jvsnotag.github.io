@@ -731,8 +731,8 @@
         input("Weekly time budget (hours)",'name="weeklyHours" type="number" min="1" max="25" step=".25" required value="'+esc(draft.weeklyHours)+'"')+
         select("Interval days per week",'name="qualityCount"',counts,qualityCount)+'</div>'+
         '<button type="button" class="builder-link" data-restore>Restore suggested week</button></div>'+
-        '<p class="builder-hint">Set your usual ride lengths. Recovery and taper weeks can be shorter. Drag a ride or use Move to switch days.</p>'+
-        '<div class="builder-week-grid">'+rows+'</div><p class="builder-schedule-note" role="status"></p>';
+        '<p class="builder-schedule-note" role="status"></p><p class="builder-hint">Set your usual ride lengths. Recovery and taper weeks can be shorter. Drag a ride or use Move to switch days.</p>'+
+        '<div class="builder-week-grid">'+rows+'</div>';
     }
     function targetsPanel() {
       const settings=draft.targets || {}, added=settings.weeks || [];
@@ -960,7 +960,7 @@
       const pages=[goalPage,draft.mode==="fitness"?fitnessPage:eventPage,approachPage,()=>weekPanel()+targetsPanel()+sportTargetPanel()+breaksPanel(),reviewPage];
       // Removing the focused schedule input may dispatch a final change on the old form.
       const dialog=document.getElementById("dialog");
-      const scrollTop=focus ? dialog.scrollTop : 0;
+      const scrollTop=focus ? (dialog.querySelector(".dialog-scroll")?.scrollTop ?? 0) : 0;
       liveForm=null;
       api.modal(api.modalHead((existing?"Edit training plan":"Build a training plan")+" · "+(step+1)+" of 5",titles[step])+
         '<form id="plan-builder-form" class="dialog-body builder-form">'+progress()+pages[step]()+
@@ -975,7 +975,7 @@
       const heading=document.getElementById("dialog-title");
       heading.tabIndex=-1;
       const target=focus && form.querySelector(focus) || heading;
-      dialog.scrollTop=scrollTop;
+      dialog.querySelector(".dialog-scroll").scrollTop=scrollTop;
       target.focus({preventScroll:true});
       if (focus) target.scrollIntoView({block:"nearest"});
       form.addEventListener("input",e=>{

@@ -128,7 +128,8 @@
     dialog.setAttribute('closedby', 'closerequest');
     dialog.setAttribute('aria-labelledby','workout-picker-title');
     // All interpolated options and UI markup are application-owned constants.
-    dialog.innerHTML = `<div class="dialog-head"><h2 id="workout-picker-title">${workoutId?'Find an alternate':'Create workout'}</h2><button class="icon-button" data-close aria-label="Close">×</button></div>
+    dialog.innerHTML = `<div class="dialog-frame"><div class="dialog-head"><h2 id="workout-picker-title">${workoutId?'Find an alternate':'Create workout'}</h2><button class="icon-button" data-close aria-label="Close">×</button></div>
+      <div class="dialog-main"><div class="dialog-scroll">
       <div class="field-grid"><label class="field">Workout date<input data-date type="date"></label>
       <label class="field">Available minutes<input data-minutes type="number" min="15" max="360" step="1"></label>
       <label class="field">Focus<select data-focus><option value="auto">Use plan and recent rides</option>${Object.entries(zones).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>
@@ -136,7 +137,8 @@
       <label class="field">Ride indoors or outside<select data-mode><option value="">Keep calendar format</option><option value="indoor">Indoor · Zwift</option><option value="outdoor">Outdoor · Show power targets</option></select></label></div>
       <section class="workout-choice" aria-live="polite"><h3 data-title></h3><div data-metrics></div><p data-notes></p><p data-why></p></section>
       <p data-week class="workout-context"></p><p data-impact class="workout-context"></p><p data-message role="status"></p>
-      <div class="dialog-actions"><button class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div>`;
+      </div>
+      <div class="dialog-actions"><button class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div></div></div>`;
     const el = key=>dialog.querySelector(`[data-${key}]`);
     el('date').min=today; el('date').value=initial?.date || date; el('date').disabled=!!workoutId;
     el('minutes').value=Math.max(15,Math.min(360,Math.round(offer==='shorter'?minutes-15:initial?.minutes || minutes)));

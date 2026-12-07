@@ -1,9 +1,7 @@
-#dialog:has(.builder-form) { width: min(800px, calc(100% - 28px)); max-height: min(90dvh, 940px); }
-#dialog:has(.builder-form) #dialog-content { padding: clamp(16px, 3vw, 32px); }
+#dialog:has(.builder-form) { width: min(800px, calc(100% - 28px)); --dialog-limit: min(90dvh, 940px); --dialog-inset: clamp(16px, 3vw, 32px); }
 .builder-form { min-width: 0; }
 .builder-form :is(fieldset, label, input, select) { min-width: 0; }
 .builder-form h3 { margin: 1rem 0 .55rem; font-size: 1rem; }
-.builder-form .dialog-actions { border-top: 1px solid var(--line); padding-top: 1rem; }
 .builder-progress {
   display: flex; list-style: none; gap: 5px; padding: 0; margin: .8rem 0 1.45rem;
   color: var(--muted); font-size: .75rem; font-weight: 600;
@@ -91,9 +89,8 @@
   .builder-event-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 480px) {
-  #dialog:has(.builder-form) { width: calc(100% - 14px); max-height: calc(100dvh - 24px); }
-  #dialog:has(.builder-form) #dialog-content { padding: 14px; }
-  .builder-choice-grid, .builder-form > .field-grid, .builder-import { display: grid; grid-template-columns: 1fr; }
+  #dialog:has(.builder-form) { width: calc(100% - 14px); --dialog-limit: calc(100dvh - 24px); --dialog-inset: 14px; }
+  .builder-choice-grid, .builder-form .dialog-scroll > .field-grid, .builder-import { display: grid; grid-template-columns: 1fr; }
   .builder-day-row { grid-template-columns: 1fr 1fr; }
   .builder-schedule-head > .field-grid { width: 100%; }
   .builder-schedule-head .builder-link { padding: .25rem 0; }
@@ -120,12 +117,8 @@
 /* The target, calendar and recording share a common zero baseline and scale. */
 #plan-annual,.builder-form [data-target-preview] {
   min-width:0;
-  --annual-target-color:#7450a6;
-  --annual-recorded-color:#a66c11;
-}
-:root[data-color-mode="dark"] :is(#plan-annual,.builder-form [data-target-preview]) {
-  --annual-target-color:#bf9ef2;
-  --annual-recorded-color:#ff9c82;
+  --annual-target-color:var(--zone-6);
+  --annual-recorded-color:var(--pine);
 }
 .annual-head,.annual-controls,.annual-legend,.annual-footer { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem 1rem; }
 .annual-head { justify-content:space-between; }
@@ -155,10 +148,10 @@ button.annual-column:hover { background:var(--soft); }
   .annual-actual { background:Highlight; }
   .annual-bars i[style="height:0.00%"] { border:0; }
 }
-.annual-phase-band { display:block; background:#549176; }
-[data-phase="build"]>.annual-phase-band { background:#488ec1; }
-[data-phase="race"]>.annual-phase-band { background:#d7a13e; }
-[data-phase="recovery"]>.annual-phase-band { background:#9873b0; }
+.annual-phase-band { display:block; background:var(--secondary); }
+[data-phase="build"]>.annual-phase-band { background:var(--pine); }
+[data-phase="race"]>.annual-phase-band { background:var(--brand-orange); }
+[data-phase="recovery"]>.annual-phase-band { background:var(--brand-gold); }
 .annual-column-label { font-size:.72rem; align-self:center; white-space:nowrap; }
 .annual-race-mark { position:absolute; top:.2rem; right:.15rem; border-radius:1rem; background:var(--ink); color:var(--surface); font-size:.75rem; padding:.1rem .3rem; }
 .annual-detail { display:flex; flex-wrap:wrap; gap:.6rem 1.8rem; align-items:center; padding:.75rem 0; border-bottom:1px solid var(--line); }
