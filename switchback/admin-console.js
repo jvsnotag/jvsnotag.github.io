@@ -3,11 +3,11 @@
   "use strict";
   const categories = [
     ["","All events"], ["authentication","Sign-ins and access"], ["passwords","Passwords and recovery"],
-    ["training","Calendar and workouts"], ["integrations","Connections and sync"], ["operations","Service operations"]
+    ["adaptations","Workout adaptations"], ["training","Calendar and workouts"], ["integrations","Connections and sync"], ["operations","Service operations"]
   ];
   const names = {
     sign_in:"Sign-in", sign_out:"Sign-out", owner_recovery_code_issued:"Rider reset code",
-    admin_password_issued:"Temporary admin password", owner_audit_view:"Audit log opened",
+    admin_password_issued:"Temporary admin password", workout_adaptation:"Workout adaptation", owner_audit_view:"Audit log opened",
     calendar_access:"Calendar opened", calendar_change:"Calendar saved", zwift_push:"Push to Zwift",
     garmin_refresh:"Garmin refresh", audit_export:"Audit archive", integration_access:"Connection status checked"
   };
@@ -31,7 +31,7 @@
     if (className) el.className=className;
     return el;
   }
-  function mount(section,{request,signal,owner,mustChangePassword,changePassword,resetRider,issueAdminPassword}) {
+  function mount(section,{request,signal,owner,mustChangePassword,changePassword,resetRider}) {
     if (mustChangePassword) {
       section.innerHTML='<article class="workspace-card admin-setup"><h2>Choose your admin password</h2><p>Replace your temporary password to access the audit log and rider account tools. You’ll sign in again after saving.</p><button class="button primary" type="button">Change password</button></article>';
       section.querySelector("button").onclick=changePassword;
@@ -40,7 +40,8 @@
     section.innerHTML=`<nav class="admin-tabs" aria-label="Admin tools">
       <button type="button" data-tab="accounts">Account access</button>
       <button type="button" data-tab="log">Activity log</button>
-      <button type="button" data-tab="signin">Sign-ins</button></nav>
+      <button type="button" data-tab="signin">Sign-ins</button>
+      <button type="button" data-tab="adaptations">Workout adaptations</button></nav>
       <section data-log class="workspace-card admin-card">
         <header><h2>Activity and sign-in log</h2><p>Filter account events or look up the support reference from an error message.</p></header>
         <form id="audit-filters" class="admin-filters">
@@ -56,28 +57,44 @@
         <div class="admin-results-head"><h3>Events</h3>
           <label class="admin-page-size">Show <select name="page-size" form="audit-filters">
             ${Array.from({length:10},(_,i)=>'<option>'+(i+1)*50+'</option>').join("")}<option value="all">All matching events</option>
-          </select></label><button type="button" class="button" data-refresh>Refresh</button></div>
+          </select></label><button type="button" class="button" data-refresh>Refresh</button>
+          <button type="button" class="button" data-download hidden disabled>Download JSON</button></div>
         <p class="admin-status" data-status role="status"></p><div class="admin-events"></div>
         <nav class="admin-pages" aria-label="Event pages"><button class="button" data-prev type="button">Newer</button><span data-page></span><button class="button" data-next type="button">Older</button></nav>
       </section>
       <section class="workspace-card admin-card" data-accounts hidden><h2>Account access</h2>
         <div class="admin-access-row"><div><h3>Rider password reset</h3><p>Generate a 24-hour recovery code for one rider or all eligible riders. Give each rider their own code.</p></div>
         <button type="button" class="button" data-reset>Reset rider passwords</button></div>
-        ${owner ? '<div class="admin-access-row"><div><h3>Dedicated administrator</h3><p>Set up or recover <strong>notag-admin</strong>. Issuing a temporary password revokes its current credentials and sessions.</p></div><button type="button" class="button" data-issue>Issue admin sign-in password</button></div>' : ''}
+
       </section>`;
     const get=q=>section.querySelector(q);
     const log=get("[data-log]"), accounts=get("[data-accounts]"), form=get("form");
     const rows=get(".admin-events"), status=get("[data-status]"), prev=get("[data-prev]"), next=get("[data-next]");
     for (const [value,label] of categories) form.elements.group.add(new Option(label,value));
     get("[data-reset]").onclick=resetRider;
-    if (owner) get("[data-issue]").onclick=issueAdminPassword;
+    const download=get("[data-download]");
+    let loaded=[];
+    download.onclick=()=>{
+      const blob=new Blob([JSON.stringify(loaded,null,2)],{type:"application/json"});
+      const url=URL.createObjectURL(blob);
+      const link=make("a");
+      link.href=url;
+      link.download="switchback-workout-adaptations.json";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
     const tabs=section.querySelectorAll("[data-tab]");
     function openTab(tab) {
       currentTab=tab.dataset.tab;
       log.hidden=currentTab==="accounts"; accounts.hidden=!log.hidden;
       if (!log.hidden) {
-        form.elements.group.closest("label").hidden=currentTab==="signin";
-        log.querySelector("h2").textContent=currentTab==="signin" ? "Sign-in history" : "Activity and sign-in log";
+        form.elements.group.closest("label").hidden=currentTab!=="log";
+        download.hidden=currentTab!=="adaptations";
+        log.querySelector("h2").textContent=currentTab==="signin" ? "Sign-in history" :
+          currentTab==="adaptations" ? "Workout adaptations" : "Activity and sign-in log";
+        log.querySelector("header p").textContent=currentTab==="adaptations"
+          ? "Review saved workout changes and download the loaded events."
+          : "Filter account events or look up the support reference from an error message.";
         firstPage();
       }
       tabs.forEach(item=>item.setAttribute("aria-pressed",String(item===tab)));
@@ -94,6 +111,7 @@
         if (value) result.set(name,value);
       }
       if (currentTab==="signin") result.set("group","signin");
+      if (currentTab==="adaptations") result.set("group","adaptations");
       if (form.elements.period.value) result.set("since",new Date(Date.now()-Number(form.elements.period.value)*86400000).toISOString());
       return result;
     }
@@ -102,7 +120,9 @@
       const wrap=make("details",undefined,"admin-event");
       const summary=make("summary");
       const outcome=event.status<400 ? "Success" : "Failed";
-      summary.append(make("span",names[action] || friendly(action),"admin-action"),
+      const change=event.details ? JSON.parse(event.details) : null;
+      const label=change ? change.date+" · "+change.after.title : names[action] || friendly(action);
+      summary.append(make("span",label,"admin-action"),
         make("span",event.actor || event.subject || "Unidentified","admin-actor"),
         make("time",format.format(new Date(event.occurred_at)),"admin-time"),
         make("span",outcome,"admin-outcome "+(event.status<400 ? "ok" : "failed")));
@@ -115,6 +135,15 @@
           ["Cloudflare Ray ID",event.edge_request_id],["User agent",event.user_agent],
           ["Affected accounts",event.targets ? JSON.parse(event.targets).join(", ") : null]]) {
         detail.append(make("dt",label),make("dd",value || "—"));
+      }
+      if (change) {
+        const dose=row=>row ? [row.title, row.minutes+" min", row.ifactor==null ? null : "IF "+row.ifactor.toFixed(2),
+          row.tss==null ? null : row.tss+" TSS"].filter(Boolean).join(" · ") : "—";
+        for (const [label,value] of [["Workout date",change.date],["Change",friendly(change.change)],
+            ["Before",dose(change.before)],["After",dose(change.after)],["Planner reason",change.reason],
+            ["Calendar revision",String(change.revision)],["Workout ID",change.workoutId]]) {
+          detail.append(make("dt",label),make("dd",value || "—"));
+        }
       }
       wrap.append(summary);
       if (reason) wrap.append(make("p",reasons[reason] || friendly(reason)+".","admin-reason"));
@@ -146,6 +175,8 @@
       if (cursors.at(-1)) query.set("before",String(cursors.at(-1)));
       const showAll=size.value==="all";
       query.set("limit",showAll ? "250" : size.value);
+      loaded=[];
+      download.disabled=true;
       prev.disabled=next.disabled=true;
       following=null; rows.replaceChildren();
       status.textContent="Loading events…"; get("[data-page]").textContent="";
@@ -159,6 +190,11 @@
           if (signal.aborted || sequence!==version) return;
           if (actors) choices.replaceChildren(...actors.map(actor=>new Option(actor)));
           for (const event of events) showEvent(event,format);
+          if (currentTab==="adaptations") {
+            for (const {id,occurred_at,event,actor,subject,request_id,route,details} of events)
+              loaded.push({id,occurred_at,event,actor,subject,request_id,route,details:JSON.parse(details)});
+            download.disabled=!loaded.length;
+          }
           total+=events.length;
           following=cursor;
           if (cursor) query.set("before",String(cursor));

@@ -254,23 +254,6 @@
         } finally { picker.disabled=false; }
       },message,signal);
     }
-    function openAdminPassword() {
-      const {section,message,signal}=panel("Issue admin sign-in password", `
-        <p>This replaces the sign-in password for <strong>notag-admin</strong> and signs it out on every device. Use the temporary password within one hour to choose a new password.</p>
-        <form>${currentField}<div class="dialog-actions"><button type="submit" class="button primary">Issue temporary password</button></div></form>
-        <label class="field" data-admin-output hidden>Temporary password for notag-admin<input readonly autocomplete="off" spellcheck="false"></label>`,"Admin");
-      const result=section.querySelector("[data-admin-output]"), input=result.querySelector("input");
-      section.closest("dialog").addEventListener("close",()=>{input.value="";result.hidden=true;},{once:true});
-      submitPassword(section.querySelector("form"),async body=>{
-        input.value=""; result.hidden=true;
-        const value=await request("owner/admin-password",{method:"POST",body,signal});
-        if (signal.aborted) return;
-        input.value=value.password; result.hidden=false;
-        section.querySelector("form").hidden=true;
-        input.focus(); input.select();
-        message("Save this password in your password manager before closing.");
-      },message,signal);
-    }
     function renderAdmin(section,signal) {
       if (!canAdmin()) return;
       if (!root.SwitchbackAdmin) {
@@ -278,7 +261,7 @@
         return;
       }
       root.SwitchbackAdmin.mount(section,{request,signal,owner:role==="owner-viewer",mustChangePassword,
-        resetRider:openRiderReset, issueAdminPassword:openAdminPassword, changePassword:()=>openPasswordSettings(close)});
+        resetRider:openRiderReset, changePassword:()=>openPasswordSettings(close)});
     }
     const providers = {garmin:"Garmin Connect",intervals:"Intervals.icu"};
     const providerHelp = {
