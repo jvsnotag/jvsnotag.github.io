@@ -112,6 +112,7 @@
       case 'avgHR': return integer.format(value) + ' bpm';
       case 'np': case 'avgPower': case 'ftp': return integer.format(value) + ' W';
       case 'intensity': return integer.format(value * 100) + '%';
+      case 'tss': return number.format(value) + (/estimat|reconstruct/i.test(row.tssSource || '') ? ' est.' : '');
       case 'kcal': return integer.format(value) + ' kcal';
       case 'ascent': return integer.format(value / .3048) + ' ft';
       case 'weightKg': return number.format(value * lbsPerKg) + ' lb';
@@ -126,7 +127,7 @@
     const rows = state.activities || [];
     const merged = window.RideTelemetry?.mergeActivities
       ? window.RideTelemetry.mergeActivities(rows,[...providerRows.values()].map(row=>window.RideAdaptive.inTimeZone(row))) : rows;
-    return applyMetadata(merged,state.settings);
+    return applyMetadata(merged,state.settings).map(row=>window.RideAdaptive.withPowerLoad(row,state.settings.ftp));
   }
   function inclusiveStart(through, days) {
     return new Date(dateValue(through) - (days - 1) * oneDay).toISOString().slice(0,10);
@@ -223,7 +224,8 @@
         metric('bike','Activities',total,'','',api) +
         metric('clock','Total moving time',time.count ? api.duration(time.total) : '—','','',api) +
         metric('route','Total distance',distance.count ? number.format(distance.total / 1.609344) : '—',distance.count ? 'mi' : '','',api) +
-        metric('layers','Total training load',load.count ? number.format(load.total) : '—',load.count ? 'TSS' : '','',api);
+        metric('layers','Total training load',load.count ? number.format(load.total) : '—',load.count ? 'TSS' : '',
+          filtered.some(row=>/estimat|reconstruct/i.test(row.tssSource || '')) ? 'Includes estimated TSS' : '',api);
       const lastPage=Math.max(0,Math.ceil(total / perPage)-1);
       listFilters.page=Math.min(listFilters.page,lastPage);
       const offset=listFilters.page * perPage, list=filtered.slice(offset,offset+perPage);
@@ -372,7 +374,7 @@
       ${api.canEdit() && api.saveActivityMetadata?'<button type="button" class="button" data-edit>Edit activity</button>':''}
       ${api.importRecording?'<label class="button sl-file">Import recording<input aria-label="Import TCX or GPX recording" type="file" accept=".tcx,.gpx"></label>':''}</div></div>
       <dl class="sl-detail-list sl-metadata">${[['Moving time','minutes'],['Distance','km'],['Average power','avgPower'],['Normalized power','np'],['Average HR','avgHR'],['Intensity','intensity'],['Training load','tss'],['Energy','kcal'],['Elevation gain','ascent'],['FTP','ftp'],['Weight','weightKg'],['W′','wPrime'],['Source','source']].filter(([,k])=>cellText(row,k,api)!=='—').map(([label,k])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(cellText(row,k,api))+'</dd></div>').join('')}
-      ${[['Gear',row.gear],['Trainer',typeof row.trainer==='boolean' ? (row.trainer?'Yes':'No'):''],['Tags',Array.isArray(row.tags)?row.tags.join(', '):row.tags]].filter(([,v])=>v).map(([label,v])=>'<div><dt>'+label+'</dt><dd>'+esc(v)+'</dd></div>').join('')}</dl>
+      ${[['Stress source',row.tssSource],['Gear',row.gear],['Trainer',typeof row.trainer==='boolean' ? (row.trainer?'Yes':'No'):''],['Tags',Array.isArray(row.tags)?row.tags.join(', '):row.tags]].filter(([,v])=>v).map(([label,v])=>'<div><dt>'+label+'</dt><dd>'+esc(v)+'</dd></div>').join('')}</dl>
       ${row.description?'<p class="sl-description">'+esc(row.description)+'</p>':''}</section>
       <div class="sl-trace-status" role="status"></div><div data-ride-analysis></div></div>`;
     root.querySelector('[data-edit]')?.addEventListener('click',()=>editActivity(row,state,api,()=>api.render()));

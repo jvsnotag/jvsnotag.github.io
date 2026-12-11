@@ -24,14 +24,14 @@
   <link rel="stylesheet" href="./palette.css?v=c08211649e08c2dc">
   <script defer src="./planner.js?v=db37d312abc1040d"></script>
   <script defer src="./workout-library.js?v=5581d2af85c5bdb9"></script>
-  <script defer src="./adaptive.js?v=d11498b9a3d09f31"></script>
+  <script defer src="./adaptive.js?v=d9c6e35ba1d6420d"></script>
   <script defer src="./plan-builder.js?v=c36f6e7666e198da"></script>
   <script defer src="./workout-tools.js?v=c0782bd84330dc35"></script>
   <script defer src="./smart-training.js?v=0665c7e436f43d1c"></script>
   <script defer src="./data.js?v=3a8d6ae93c2d0225"></script>
   <link rel="stylesheet" href="./reports.css?v=92a74e679dc4a2bf">
   <script defer src="./performance.js?v=83cd43db46650c9a"></script>
-  <script defer src="./reports.js?v=3b17df2c983ed385"></script>
+  <script defer src="./reports.js?v=fe57f3f8de4be783"></script>
   <link rel="stylesheet" href="./ride-analysis.css?v=666b433116fcce6b">
   <link rel="stylesheet" href="./training-totals.css?v=a6c2f0768ef13899">
   <link rel="stylesheet" href="./admin-console.css?v=b4dc0a1d42001971">
@@ -39,8 +39,8 @@
   <script defer src="./recording-import.js?v=975a60b063fd5b51"></script>
   <script defer src="./telemetry.js?v=765e301c2cff4cc2"></script>
   <script defer src="./ride-analysis.js?v=f91d7cf69807c4b4"></script>
-  <script defer src="./training-totals.js?v=b5c13f8d494fb857"></script>
-  <script defer src="./logs.js?v=a1ec084b2aa40976"></script>
+  <script defer src="./training-totals.js?v=278a040c4f372fb8"></script>
+  <script defer src="./logs.js?v=77ac174346a85928"></script>
   <script defer src="./zwift.js?v=af5d41822116504a"></script>
   <script defer src="./zwift-folder.js?v=813e3d4c3681832d"></script>
   <script defer src="./devices.js?v=0044aeb6869c3aaa"></script>
@@ -53,7 +53,7 @@
   <script defer src="./workout-workspace.js?v=69986421e062c2b7"></script>
   <script defer src="./calendar-weather.js?v=53b56a6ac58dd121"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=e8b7ac4032eb56d5"></script>
+  <script defer src="./app.js?v=db68d24aa562f032"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -389,7 +389,7 @@
         <p>Open <strong>Training Plans</strong> to find your plan by name, review a week, or choose <strong>Edit plan</strong>. You can revise goals, event dates and priorities, riding days, and time off. Review the preview before saving. Completed rides and pinned sessions stay on your calendar. To change a race, open its calendar card and choose <strong>Edit plan events</strong>.</p>
         <h3>What makes a workout change?</h3>
         <p>Switchback uses both planned and recorded load. Training Stress Score (TSS) summarizes how long and how hard a session was. Switchback uses recorded training stress when available and estimates it when needed. It compares recent load with your longer-term training, checks the spacing of hard days, and can use sleep, resting heart rate, and heart rate variability (HRV) when it has enough readings to establish your baseline.</p>
-        <p>With fatigue detection and automatic swaps enabled in <strong>Settings → Adaptive rides</strong>, an eligible workout can get shorter, easier, or become a rest day. A recorded ride that substantially exceeds the day’s planned cycling load can turn intervals in the next two days into easy endurance, even across a rest day or a change of week. A brisk planned group ride can count as a hard day. A matched recording updates the forecast with the effort you actually rode. After a long aerobic ride, two recent pairs of comparable endurance days can support a longer easy follow-up when recovery indicators allow it. Open an <strong>Adapted</strong> workout to see why. If the reason clears, Switchback can restore its original prescription. Pin a workout to keep its duration and effort, or choose <strong>Allow automatic changes</strong> to release it.</p>
+        <p>With fatigue detection and automatic swaps enabled in <strong>Settings → Adaptive rides</strong>, an eligible workout can get shorter, easier, or become a rest day. Exceeding the day’s cycling target can move intervals to easy endurance across a rest day or a change of week. A brisk planned group ride can count as a hard day. A matched recording updates the forecast with the effort you actually rode. After a long aerobic ride, two recent pairs of comparable endurance days can support a longer easy follow-up when recovery indicators allow it. Open an <strong>Adapted</strong> workout to see why. If the reason clears, Switchback can restore its original prescription. Pin a workout to keep its duration and effort, or choose <strong>Allow automatic changes</strong> to release it.</p>
         <h3>Try these calendar scenarios</h3>
         <div class="help-grid">
           <details class="help-topic">
@@ -399,6 +399,7 @@
           <details class="help-topic">
             <summary>A Zwift ride replaced my recovery workout</summary>
             <p>Select the day in Calendar. In the calendar’s <strong>Workout adjustments</strong> panel, choose <strong>It replaced the workout</strong>, or open the planned workout and choose <strong>Replace with recorded ride</strong>. This also works on past dates. The recording counts once toward the week’s progress. If you did an extra ride and still plan to do today’s workout, choose <strong>Still riding this workout</strong>.</p>
+            <p>Switchback compares the ride with the recovery target saved on your calendar, including any earlier adjustment. A major overrun can turn the next day’s adjustable rides into rest. The following day allows up to 75 easy minutes at 57% of working FTP or lower. A shorter time limit or another fatigue signal can reduce that further. Two other demanding cycling days in the previous six days can make the third day a rest day too. Open an <strong>Adapted</strong> workout to see the recorded and prescribed TSS.</p>
           </details>
           <details class="help-topic">
             <summary>I have a group ride or need to move a workout</summary>

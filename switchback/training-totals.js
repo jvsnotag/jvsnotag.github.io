@@ -200,7 +200,12 @@
       const delta=cur[key].v-old[key].v;
       return 'Prior '+metricValue(old,key,format)+' · '+(delta>0?'+':delta<0?'−':'')+format(Math.abs(delta));
     };
-    const summary = displayMetrics.filter(([key])=>key!=='kgLifted'||cur[key].n||p.compare&&old[key].n).map(([key,label,format])=>`<div><dt>${label}</dt><dd>${metricValue(cur,key,format)}</dd><small>${p.compare ? periodDelta(key,format) : cur[key].n < rows.length ? `${cur[key].n} of ${rows.length} activities` : ''}</small></div>`).join('');
+    const estimated = rows.some(row=>/estimat|reconstruct/i.test(row.tssSource || ''));
+    const summary = displayMetrics.filter(([key])=>key!=='kgLifted'||cur[key].n||p.compare&&old[key].n).map(([key,label,format])=>{
+      const coverage=p.compare ? periodDelta(key,format) : cur[key].n < rows.length ? `${cur[key].n} of ${rows.length} activities` : '';
+      const note=[coverage,key==='tss' && estimated && 'Includes estimated TSS'].filter(Boolean).join(' · ');
+      return `<div><dt>${label}</dt><dd>${metricValue(cur,key,format)}</dd><small>${note}</small></div>`;
+    }).join('');
     const groupKey = row=>{
       if (p.group==='setting') return environment(row);
       if (p.group==='month') return row.date.slice(0,7);
@@ -366,7 +371,10 @@
     const prefs={range:efforts?'42':'ytd',start:'',end:today,sport:'All',env:'All',commutes:true,compare:false,type:'power',unit:'W',
       zones:'all',group:'sport',distanceUnits:'metric',band:'all',axis:'log',query:'',advanced:false};
     const base=state.activities || [];
-    const editedRows=rows=>window.RideLogs?.applyMetadata ? window.RideLogs.applyMetadata(rows,state.settings) : rows;
+    const editedRows=rows=>{
+      const edited=window.RideLogs?.applyMetadata ? window.RideLogs.applyMetadata(rows,state.settings) : rows;
+      return efforts ? edited : edited.map(row=>window.RideAdaptive.withPowerLoad(row,state.settings.ftp));
+    };
     root.innerHTML='<div class="tt-page"><div data-tt-filter></div><div role="status" class="tt-status"></div><div class="tt-body"></div></div>';
     const shell=root.firstElementChild, form=shell.querySelector('[data-tt-filter]'), status=shell.querySelector('.tt-status'), body=shell.querySelector('.tt-body');
     let rows=editedRows(base), activeRange='', request=0;

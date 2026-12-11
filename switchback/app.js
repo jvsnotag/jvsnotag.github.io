@@ -372,13 +372,14 @@
     return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+escape(meta)+'</span>':'')+'</button>';
   }
   function actualCard(a, planned, startTime, detailed) {
+    const estimated = /estimat|reconstruct/i.test(a.tssSource || "");
     if (detailed) {
       const time = startTime || window.RideAdaptive.recordedRideStart(a)?.time;
       const context = ["Recorded",time && timeLabel(time)+" "+P.clock.label(riderZone()),a.source].filter(Boolean).join(" · ");
       const metrics = weekMetrics([
         ["Duration",known(a.minutes)?duration(a.minutes):null],
         ["Distance",known(a.km)?number(a.km*0.621371,1)+" mi":null],
-        ["Training stress",known(a.tss)?number(a.tss,1)+" TSS":null],
+        [estimated?"Est. training stress":"Training stress",known(a.tss)?number(a.tss,1)+" TSS":null],
         ["Avg. HR",a.avgHR>0?number(a.avgHR)+" bpm":null],
         ["Avg. power",known(a.avgPower)?number(a.avgPower)+" W":null],
         ["Normalized power",known(a.np)?number(a.np)+" W":null],
@@ -390,7 +391,7 @@
     }
     const label = planned ? timeLabel(startTime) + " · " + planned.title : a.title;
     const summary = [period==="list" && "Recorded",period==="list" && !planned && startTime && timeLabel(startTime),
-      duration(a.minutes),known(a.tss) && number(a.tss)+" TSS"].filter(Boolean).join(" · ");
+      duration(a.minutes),known(a.tss) && number(a.tss)+(estimated?" est. TSS":" TSS")].filter(Boolean).join(" · ");
     return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+escape(summary)+'</span>'+'</button>';
   }
 
@@ -1016,7 +1017,7 @@
         const activity=matches.get(plan.id);
         if (activity) recordedStarts.set(activity.id,{plan,...window.RideAdaptive.recordedRideStart(activity)});
       }
-      const activities=recordsForView();
+      const activities=recordsForView().map(row=>window.RideAdaptive.withPowerLoad(row,state.settings.ftp));
       const forecast=replan(state.workouts);
       drawCalendar(matches,recordedStarts,activities,forecast);
       window.RideSmartTraining?.render(today,selected,matches,forecast.days[selected]);
@@ -1104,9 +1105,12 @@
     return {html,bind};
   }
   function activityDetails(id) {
-    const a=recordsForView().find(x=>String(x.id)===id) || riderReports.rides?.find(x=>String(x.id)===id);if(!a)return;
+    const row=recordsForView().find(x=>String(x.id)===id) || riderReports.rides?.find(x=>String(x.id)===id);
+    if (!row) return;
+    const a=window.RideAdaptive.withPowerLoad(row,state.settings.ftp);
     const metrics=[["Duration",duration(a.minutes)],["Distance",known(a.km)?number(a.km*0.621371,1)+" mi":"—"],["Normalized power",known(a.np)?number(a.np)+" W":"—"],["Training stress",known(a.tss)?number(a.tss,1)+" TSS":"—"],["Energy",known(a.kcal)?number(a.kcal)+" kcal":"—"]];
     const matches=plannedMatches();
+    if (a.tssSource) metrics.splice(4,0,["Stress source",a.tssSource]);
     const planned=state.workouts.find(w => matches.get(w.id)?.id === a.id);
     const recordedStart=planned && window.RideAdaptive.recordedRideStart(a);
     if (planned) metrics.unshift(["Matched planned ride",planned.title],

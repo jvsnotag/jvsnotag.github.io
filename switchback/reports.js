@@ -455,7 +455,7 @@
     Productive:"positive",Maintaining:"steady",Recovery:"steady",Overreaching:"caution",
     "High load":"caution",Detraining:"caution",Unproductive:"caution"
   })[label] || "unknown";
-  const estimatedLoad=row=>!Number.isFinite(row.tss) || row.tss<0 || /estimat|reconstruct/i.test(row.tssSource || "");
+  const estimatedLoad=(row,load)=>!Number.isFinite(row.tss) || row.tss<0 || (row.tss===0 && load>0) || /estimat|reconstruct/i.test(row.tssSource || "");
 
   function trainingStatus(activities,wellness,today,ftp) {
     const adaptive=window.RideAdaptive, end=P.offset(today,-1);
@@ -468,7 +468,7 @@
       const age=(P.stamp(end)-P.stamp(row.date))/P.dayMs;
       const week=weeks[Math.floor(age/7)];
       week.load+=load;
-      week.estimated+=Number(estimatedLoad(row));
+      week.estimated+=Number(estimatedLoad(row,load));
       week.sessions++;
       week.days.add(row.date);
     }
