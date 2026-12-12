@@ -11,7 +11,7 @@
   <title>Switchback</title>
   <meta name="description" content="Plan your rides, track training, and review your readiness with Switchback.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%20-7%2052%2048%22%3E%3Cpath%20fill%3D%22%23fa7921%22%20d%3D%22M5.1%2029%2022%203l19.5%2026Z%22/%3E%3Cpath%20fill%3D%22%23fe9920%22%20d%3D%22M19%2018%2022%203l19.5%2026H10.2Z%22/%3E%3Cpath%20fill%3D%22%23b9a44c%22%20d%3D%22M0%2029%2014%2014l13%2015Z%22/%3E%3Cpath%20fill%3D%22%23566e3d%22%20d%3D%22M21%2029%2036%2010l16%2019Z%22/%3E%3Cpath%20fill%3D%22%230c4767%22%20d%3D%22M36%2010%2052%2029H43Z%22/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css?v=105efcd5d371dbf5">
+  <link rel="stylesheet" href="./style.css?v=ad7b0898ff105905">
   <link rel="stylesheet" href="./logs.css?v=39f5d7d8e81835ac">
   <link rel="stylesheet" href="./devices.css?v=32762431720c6330">
   <link rel="stylesheet" href="./adaptive-calendar.css?v=3dc5b2b9c36c2786">
@@ -53,7 +53,7 @@
   <script defer src="./workout-workspace.js?v=69986421e062c2b7"></script>
   <script defer src="./calendar-weather.js?v=53b56a6ac58dd121"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=db68d24aa562f032"></script>
+  <script defer src="./app.js?v=b5cf2cb029d63ce2"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -166,13 +166,17 @@
         <header class="calendar-toolbar">
           <div class="calendar-toolbar-start">
             <h2 id="calendar-title"><button type="button" id="calendar-jump" aria-controls="calendar-date-picker" aria-expanded="false" title="Choose a date" aria-labelledby="calendar-period-label calendar-jump-hint"><span id="calendar-period-label" aria-live="polite"></span><span class="calendar-caret" aria-hidden="true"></span><span id="calendar-jump-hint" class="calendar-sr-only">Choose a date</span></button></h2>
+            <div class="step-buttons" role="group" aria-label="Change month">
+              <button type="button" class="icon-button" data-month-step="-1" aria-label="Previous month" title="Previous month"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right" transform="translate(24 0) scale(-1 1)"/></svg></button>
+              <button type="button" class="icon-button" data-month-step="1" aria-label="Next month" title="Next month"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+            </div>
             <button type="button" class="button today-button" id="today">Today</button>
             <section id="calendar-date-picker" aria-label="Choose a calendar date" hidden>
               <div class="date-picker-period">
                 <select id="jump-month" aria-label="Month"></select>
                 <input id="jump-year" type="number" min="1000" max="9998" required inputmode="numeric" aria-label="Year">
               </div>
-              <div class="date-picker-grid" aria-hidden="true"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div>
+              <div class="date-picker-grid" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
               <div id="jump-days" class="date-picker-grid"></div>
             </section>
           </div>
@@ -186,9 +190,7 @@
           <span class="legend-item" data-type="rest">Rest</span>
         </div>
         <div class="calendar-scroll" tabindex="0" aria-label="Training calendar days">
-          <button type="button" class="timeline-more" id="timeline-earlier" hidden>Load earlier dates</button>
           <div class="calendar-grid" id="calendar-grid"></div>
-          <button type="button" class="timeline-more" id="timeline-later" hidden>Load later dates</button>
         </div>
         <section id="smart-training" class="calendar-adjustments" aria-labelledby="smart-heading" tabindex="0">
           <div class="smart-day-status" role="status">
