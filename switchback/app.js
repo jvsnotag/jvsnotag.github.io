@@ -108,14 +108,11 @@
     updateTrainingDay();
     const beforeReplan = state.workouts;
     state.workouts = replan(state.workouts).workouts;
-    if (hosted) {
-      savePublic();
-      return true;
-    }
-    if (!persist(allowRecovery === true)) {
+    if (!(hosted ? savePublic() : persist(allowRecovery === true))) {
       state.workouts = beforeReplan;
       return false;
     }
+    if (hosted) return true;
     const planChanged = savedWorkouts !== state.workouts, activityChanged = savedActivities !== state.activities;
     savedWorkouts = state.workouts;
     savedActivities = state.activities;
@@ -1499,7 +1496,7 @@
         selected=date;
         close();
         render();
-        scheduleUndo(workouts,repeat>1 ? "Weekly rides scheduled." : "Planned ride saved.");
+        scheduleUndo(workouts,repeat>1 ? "Weekly rides scheduled." : "Ride scheduled.");
       }
     };
   }
@@ -1988,13 +1985,29 @@
     $("#public-use-local").hidden = !editable || status.state !== "conflict";
   }
 
-  async function savePublic() {
+  function savePublic() {
     if (!hosted || !canEdit()) return false;
-    try { return await board.save(window.RidePublicBoard.fromState(state)); }
-    catch {
-      notify("The dashboard could not save these changes. Your draft is still open in this tab.",true);
-      return false;
+    // The status bar tracks network confirmation, retries and conflicts.
+    // Reject invalid edits here so the editor can stay open and roll back.
+    let message="This change could not be saved. Check the calendar size and try again.";
+    try {
+      if (board.enqueueSave(window.RidePublicBoard.fromState(state))) return true;
+    } catch {
+      message="This change could not be saved. Check your entries and remove any links or file paths from names.";
     }
+    const body=$("#dialog").open && $("#dialog-content .dialog-main");
+    if (body) {
+      let error=body.querySelector("[data-save-error]");
+      if (!error) {
+        error=document.createElement("p");
+        error.dataset.saveError="";
+        error.className="notice";
+        error.setAttribute("role","alert");
+        body.prepend(error);
+      }
+      error.textContent=message;
+    } else notify(message,true);
+    return false;
   }
 
   function applyPublicData(doc) {

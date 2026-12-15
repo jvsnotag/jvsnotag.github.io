@@ -1,8 +1,8 @@
 /* Power records and rider profiles use measured efforts, in elapsed seconds. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.RidePerformance = factory();
-})(globalThis, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./adaptive.js"));
+  else root.RidePerformance = factory(root.RideAdaptive);
+})(globalThis, function (adaptive) {
   "use strict";
 
   const durations = [1,2,5,10,20,30,60,120,300,600,1200,1800,3600,7200,18000];
@@ -10,7 +10,7 @@
   const stamp = day => Date.parse(day + "T00:00:00Z");
   const offset = (day, n) => new Date(stamp(day) + n * dayMs).toISOString().slice(0,10);
   const positive = n => Number.isFinite(n) && n > 0;
-  const isCycling = row => /cycl|bik|ride|mtb|bmx|velodrome/i.test(row.sport || row.activityType || "");
+  const isCycling = adaptive.isRecordedRide;
   const periodRows = (rows, today, days) => {
     const start = days ? offset(today,1 - days) : "";
     return rows.filter(row => row.date >= start && row.date <= today && Number.isFinite(stamp(row.date)));

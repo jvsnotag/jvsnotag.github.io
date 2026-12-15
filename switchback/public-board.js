@@ -453,11 +453,16 @@
     return {workouts:doc.workouts,activities:doc.training.activities,wellness:doc.training.wellness,
       settings:{...doc.settings,ftp:doc.training.ftp},nutrition:doc.nutrition};
   }
-  function validateDocument(doc) {
+  function canonicalDocument(doc) {
     if (!object(doc) || doc.version !== 1 || !object(doc.training) || !object(doc.settings) || !object(doc.nutrition)) bad("document");
     trainingSnapshot(doc.training, true);
-    if (!same(doc, fromState(stateFields(doc)))) bad("field or derived workout file");
+    const canonical = fromState(stateFields(doc));
+    if (!same(doc, canonical)) bad("field or derived workout file");
     if (new TextEncoder().encode(JSON.stringify(doc)).length > LIMIT) bad("document size");
+    return canonical;
+  }
+  function validateDocument(doc) {
+    canonicalDocument(doc);
     return true;
   }
   function toState(doc) {
@@ -480,8 +485,7 @@
       onStatus({...status});
     }
     function checked(value, sha = null) {
-      validateDocument(value);
-      const doc = fromState(stateFields(value));
+      const doc = canonicalDocument(value);
       return {doc,text:JSON.stringify(doc),sha};
     }
     function apply(record, force = false) {
@@ -562,15 +566,20 @@
       }
       return refreshing;
     }
-    function save(doc) {
-      if (!owner() || !base) return Promise.resolve(false);
+    // Synchronous editors need to know whether a valid draft entered the queue.
+    // Keep any earlier draft and its retry or conflict controls on rejection.
+    function enqueueSave(doc) {
+      if (!owner() || !base) return null;
       try { draft=checked(doc); }
       catch {
-        show("error","This change contains unsupported data and could not be saved.");
-        return Promise.resolve(false);
+        if (!draft) show("error","This change contains unsupported data and could not be saved.");
+        return null;
       }
       show(conflict?"conflict":"pending",conflict?"Choose which version to keep.":"Changes are waiting to save.");
       return queue();
+    }
+    function save(doc) {
+      return enqueueSave(doc) ?? Promise.resolve(false);
     }
     function resolve(which) {
       if(!owner() || !conflict || !["cloud","local"].includes(which)) return Promise.resolve(false);
@@ -594,7 +603,7 @@
       }
       return refresh();
     }
-    return {init,refresh,save,resolve,discard,status:()=>({...status})};
+    return {init,refresh,enqueueSave,save,resolve,discard,status:()=>({...status})};
   }
   return {create,isHosted,fromState,toState,validateDocument,activityMetadata,planSettings,seasonPlans,planWorkoutFields,workoutLibrary,workoutStructure};
 });
