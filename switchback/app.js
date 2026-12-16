@@ -339,7 +339,7 @@
     if (intensity>=.82 || stress>=95) return "Hard";
     return intensity>=.68 || stress>=55 ? "Moderate" : "Easy";
   }
-  function planCard(w, detailed, matches) {
+  function planCard(w, detailed, matches, showStatus=period==="list") {
     const movable=canMove(w,matches), t=typeNames[w.type]?w.type:"endurance";
     const label=(w.plannedRide ? timeLabel(w.plannedRide.startTime)+" · " : "") + (w.title || typeNames[t]), recorded=replaced(w)?"Replaced by recorded ride":w.done?"Completed":"Planned";
     const status=replaced(w)?"Replaced by recorded ride":w.pinned?"Pinned":w.adaptive?"Adapted":"";
@@ -358,10 +358,10 @@
         '</span></span>'+metrics+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
     }
     const summary = t==="rest" ? "" : [w.plannedRide?.kind && rideTypeLabel(w),duration(w.minutes),number(P.stress(w))+" TSS"].filter(Boolean).join(" · ");
-    const meta=[period==="list" && recorded,summary].filter(Boolean).join(" · ");
+    const meta=[showStatus && recorded,summary].filter(Boolean).join(" · ");
     return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+escape(meta)+'</span>':'')+'</button>';
   }
-  function actualCard(a, planned, startTime, detailed) {
+  function actualCard(a, planned, startTime, detailed, showStatus=period==="list") {
     const estimated = /estimat|reconstruct/i.test(a.tssSource || "");
     if (detailed) {
       const time = startTime || window.RideAdaptive.recordedRideStart(a)?.time;
@@ -380,7 +380,7 @@
         '</span><span class="workout-meta">'+escape(context)+'</span></span>'+metrics+'</button>';
     }
     const label = planned ? timeLabel(startTime) + " · " + planned.title : a.title;
-    const summary = [period==="list" && "Recorded",period==="list" && !planned && startTime && timeLabel(startTime),
+    const summary = [showStatus && "Recorded",showStatus && !planned && startTime && timeLabel(startTime),
       duration(a.minutes),known(a.tss) && number(a.tss)+(estimated?" est. TSS":" TSS")].filter(Boolean).join(" · ");
     return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+escape(summary)+'</span>'+'</button>';
   }
@@ -595,6 +595,14 @@
       '<header class="calendar-list-zones"><span>'+range+'</span>'+zones+'</header>'+
       '<div class="calendar-list-days">'+days+'</div></section>';
   }
+  function compactMonth(grid) {
+    const width=grid.parentElement.clientWidth;
+    return width>0 && width<=800;
+  }
+  function monthMarkers(cards) {
+    const dots=cards.slice(0,3).map(card=>'<i data-type="'+escape(card.type)+'"></i>').join("");
+    return '<span class="day-markers" aria-hidden="true">'+dots+(cards.length>3?'+':'')+'</span>';
+  }
   function drawCalendar(matches, recordedStarts, activities, forecast) {
     const date=asDate(selected), first=localKey(new Date(date.getFullYear(),date.getMonth(),1));
     const mode=rangeMode();
@@ -602,6 +610,7 @@
     const list=period==="list";
     const monthGrid=!detailed && !list;
     const grid=$("#calendar-grid");
+    const compact=monthGrid && compactMonth(grid);
     const zoneWeeks=new Map();
     const expandedZones=new Set(Array.from(grid.querySelectorAll("[data-zone-disclosure][open]"),el=>el.dataset.zoneDisclosure));
     const start=mode==="week" ? monday(selected) : monday(first);
@@ -616,8 +625,9 @@
     const wellness=detailed?byDate(api.reportWellness()):new Map();
     const schedule=list ? listSchedule(start,end,activities,recordedStarts,matches) : null;
     const daily=[];
-    let weekRows="";
-    let html=monthGrid?'<div class="weekday calendar-stats-heading">Week stats</div>'+days.map(d=>'<div class="weekday" aria-label="'+fmt(d,{weekday:"long"})+'">'+fmt(d,{weekday:"short"})+'</div>').join(""):"";
+    let weekRows="",selectedSessions="",selectedWeek="";
+    let html=monthGrid && !compact?'<div class="weekday calendar-stats-heading">Week stats</div>':"";
+    if (monthGrid) html+=days.map(d=>'<div class="weekday" aria-label="'+fmt(d,{weekday:"long"})+'">'+fmt(d,{weekday:"short"})+'</div>').join("");
     let weekStart = start;
     let totals;
     for(let d=start;d<=end;d=P.addDays(d,1)){
@@ -636,20 +646,31 @@
         totals.minutes += sum(actual,a=>a.minutes);
         totals.estimated ||= actual.some(a => !known(a.tss) || a.tss < 0 || /estimat|reconstruct/i.test(a.tssSource || ""));
       }
+      const showCards=!compact || d===selected;
       const cards = list ? [] : actual.map(a => {
         const recorded = recordedStarts.get(a.id);
-        const time = recorded?.time || (detailed || list ? window.RideAdaptive.recordedRideStart(a)?.time : "");
-        return {time:time || "", html:actualCard(a, recorded?.plan, time, detailed)};
-      }).concat(wo.filter(w => !matches.has(w.id) && !replaced(w)).map(w => ({time:w.plannedRide?.startTime || "", html:planCard(w,detailed,matches)})));
+        const time = recorded?.time || (detailed || compact ? window.RideAdaptive.recordedRideStart(a)?.time : "");
+        return {time:time || "", type:"activity", html:showCards && actualCard(a,recorded?.plan,time,detailed,compact)};
+      }).concat(wo.filter(w => !matches.has(w.id) && !replaced(w)).map(w => ({
+        time:w.plannedRide?.startTime || "", type:typeNames[w.type]?w.type:"endurance",
+        html:showCards && planCard(w,detailed,matches,compact)
+      })));
       cards.sort((a,b) => a.time.localeCompare(b.time));
       const header = list ? '<small>'+escape(fmt(d,{weekday:"short"}))+'</small><strong>'+escape(short(d))+'</strong>' :
         escape(detailed ? weekday(d) : asDate(d).getDate());
-      const sessions = list ? listSessions(schedule.get(d) || []) : cards.map(card => card.html).join("");
+      const sessions = list ? listSessions(schedule.get(d) || []) : showCards ? cards.map(card => card.html).join("") : "";
+      const sessionList='<div class="week-sessions">'+(sessions || '<span class="week-empty">No sessions</span>')+'</div>';
+      const count=compact ? ', '+cards.length+(cards.length===1?' session':' sessions') : '';
+      if (compact && d===selected) {
+        selectedSessions='<section class="selected-sessions" aria-labelledby="selected-day-title">'+
+          '<h3 id="selected-day-title">'+fmt(d,{weekday:"long",month:"short",day:"numeric"})+'</h3>'+sessionList+'</section>';
+      }
       const dayRow='<div class="day'+(d===today?' is-today':'')+(d===selected?' is-selected':'')+
         '" data-date="'+d+'"><div class="day-head"><button type="button" class="day-number" data-select="'+d+
-        '" aria-label="View '+weekday(d)+'" aria-pressed="'+(d===selected)+'"'+(d===today?' aria-current="date"':'')+'>'+header+'</button>'+
+        '" aria-label="View '+weekday(d)+count+'" aria-pressed="'+(d===selected)+'"'+(d===today?' aria-current="date"':'')+'>'+
+        (compact?'<span class="day-value">'+header+'</span>'+monthMarkers(cards):header)+'</button>'+
         (detailed?dayRecovery(wellness.get(d)?.[0]):'')+'</div>'+
-        ((detailed || list) ? '<div class="week-sessions">'+(sessions || '<span class="week-empty">No sessions</span>')+'</div>' : sessions)+'</div>';
+        (compact ? "" : detailed || list ? sessionList : sessions)+'</div>';
       if (monthGrid && outside) weekRows+='<div class="day month-padding" aria-hidden="true"></div>';
       else if (!list || !outside) weekRows+=dayRow;
       if (d === P.addDays(weekStart,6)) {
@@ -659,7 +680,10 @@
         const zones=weekZones(weekStart,records,prescriptions,matches);
         if (zones) zoneWeeks.set(weekStart,zones);
         const power=zoneButton(zones);
-        if (list) html+=listWeek(weekStart,d,weekRows,power);
+        if (compact) {
+          html+=weekRows;
+          if (selected>=weekStart && selected<=d) selectedWeek=weekTotalsColumn(weekStart,d,totals,zones,expandedZones.has(weekStart));
+        } else if (list) html+=listWeek(weekStart,d,weekRows,power);
         else html+=(monthGrid?weekTotalsColumn(weekStart,d,totals,zones,expandedZones.has(weekStart)):"")+weekRows;
         weekRows="";
         if (detailed) {
@@ -673,10 +697,12 @@
         weekStart = P.addDays(d,1);
       }
     }
+    if (compact) html+=selectedSessions+selectedWeek;
     const rangeKey=[period,start,end].join(":");
     const rangeChanged=grid.dataset.range!==rangeKey;
     grid.dataset.range=rangeKey;
     grid.classList.toggle("month-grid",monthGrid);
+    grid.classList.toggle("compact-month",compact);
     grid.classList.toggle("month-agenda",list);
     grid.classList.toggle("calendar-session-list",list);
     grid.innerHTML=html || (list ? '<p class="calendar-list-empty">No sessions scheduled or recorded this '+mode+'.</p>' : "");
@@ -1945,6 +1971,13 @@
     for (const selector of [".masthead",".page-header","#manual-status","#public-board-bar"]) calendarSizing.observe($(selector));
   }
   const grid=$("#calendar-grid");
+  if (window.ResizeObserver) {
+    const monthSizing=new ResizeObserver(()=>{
+      if (grid.parentElement.clientWidth && grid.classList.contains("month-grid") &&
+          grid.classList.contains("compact-month")!==compactMonth(grid)) render();
+    });
+    monthSizing.observe(grid.parentElement);
+  }
   function loadWeekZoneDropdown(disclosure) {
     const week=calendarZoneWeeks.get(disclosure.dataset.zoneDisclosure);
     const recorded=disclosure.querySelector("[data-zone-recorded]");

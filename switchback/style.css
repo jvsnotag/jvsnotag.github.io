@@ -377,18 +377,6 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
 @media (max-width: 720px) {
   .workspace .page-header { flex-direction: row; align-items: center; flex-wrap: wrap; }
 }
-@container (max-width: 41rem) {
-  .calendar-grid:not(.week-view):not(:where(.month-agenda)) { min-width: 0; }
-  .calendar-grid:not(.week-view):not(:where(.month-agenda)) .weekday { justify-content: center; padding: .25rem 0; }
-  .calendar-grid:not(.week-view):not(:where(.month-agenda)) .day { min-height: 70px; padding: 3px; gap: 3px; }
-  .calendar-grid:not(.week-view):not(:where(.month-agenda)) .day-head { justify-content: center; }
-  .calendar-grid:not(.week-view):not(:where(.month-agenda)) .day-number { width: 100%; min-height: 29px; border-radius: 5px; }
-  .calendar-grid:not(.week-view):not(:where(.month-agenda)) .workout { min-height: 26px; padding: 4px 3px; }
-  .calendar-grid:not(.week-view):not(:where(.month-agenda)) .workout-title {
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem;
-  }
-  .calendar-grid:not(.week-view):not(:where(.month-agenda)) :is(.workout-meta, .adaptation-marker, .workout-title .icon) { display: none; }
-}
 @media (max-width: 540px) {
   .workspace .page-header h1 { font-size: 1.55rem; }
 }
@@ -676,9 +664,46 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
   column-gap: .25rem; font-size: .74rem;
 }
 .week-zone-dropdown .zone-note { font-size: .74rem; overflow-wrap: anywhere; }
-@container (max-width: 42rem) {
-  .calendar-grid.month-grid { min-width: 44rem; grid-template-columns: 10.75rem repeat(7,minmax(4.75rem,1fr)); }
-  .calendar-grid.month-grid :is(.calendar-stats-heading,.calendar-week-totals) {
-    position: sticky; inset-inline-start: 0; z-index: 2;
-  }
+/* Narrow calendars show the selected day's cards and full week below the dates. */
+.calendar-grid.compact-month { min-width: 0; grid-template-columns: repeat(7,minmax(0,1fr)); }
+.compact-month .weekday { justify-content: center; padding: .25rem 0; letter-spacing: .02em; }
+.compact-month .day { min-height: 50px; padding: 0; }
+.compact-month .day:nth-child(7n) { border-inline-end: 0; }
+.compact-month .day-head { flex: 1; }
+.compact-month .day-number, .compact-month .day.is-today .day-number {
+  width: 100%; min-height: 50px; padding: 4px 0 7px; border-radius: 0;
+  color: var(--ink); background: transparent; font-size: .95rem; gap: 3px;
+}
+.compact-month .day-number:focus-visible { outline-offset: -3px; }
+.compact-month .day-value { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; }
+.compact-month .is-today .day-value {
+  background: var(--brand-amber); color: var(--on-primary); border-radius: 50%;
+}
+.day-markers { display: flex; align-items: center; gap: 3px; height: 8px; font-size: .75rem; }
+.day-markers i { width: 6px; height: 6px; background: var(--tone); border-radius: 50%; }
+.compact-month .forecast-day { display: none; }
+.calendar-scroll:has(.compact-month) .forecast-selected { display: block; flex-basis: 100%; }
+.selected-sessions, .compact-month .calendar-week-totals {
+  grid-column: 1 / -1; min-width: 0; padding: .875rem 1rem; border-bottom: 1px solid var(--line);
+}
+.selected-sessions h3 { font-size: 1rem; margin: 0 0 .625rem; }
+.selected-sessions .workout { min-height: 44px; gap: .2rem; padding: .625rem .75rem; border-radius: 8px; }
+.selected-sessions .workout-title { font-size: .95rem; }
+.selected-sessions .workout-meta { font-size: .825rem; overflow-wrap: anywhere; }
+.compact-month .calendar-week-totals {
+  display: grid; grid-template-columns: 1fr auto; align-items: center;
+  padding-block: .375rem .5rem; border-inline-end: 0;
+}
+.compact-month .calendar-week-totals > :is(dl,small,details) { grid-column: 1 / -1; min-width: 0; }
+.compact-month .calendar-week-totals dl { grid-template-columns: repeat(4,minmax(0,1fr)); margin-block: .25rem .5rem; }
+.compact-month .calendar-week-totals :is(dt,small,.calendar-week-dates) { font-size: .8rem; }
+.compact-month .calendar-week-totals dd { font-size: .95rem; }
+.compact-month .tss-week-link, .compact-month .week-zone-dropdown summary { min-height: 44px; }
+.compact-month .week-zone-dropdown summary { padding-block: .75rem; font-size: .875rem; }
+@container (max-width: 21rem) {
+  .compact-month .calendar-week-totals dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .day-markers { gap: 2px; }
+}
+@media (max-width: 850px) {
+  .calendar-card:has(.week-view) { block-size: auto; grid-template-rows: auto auto auto auto; }
 }
