@@ -152,7 +152,7 @@
     return Array.from(words).slice(0, 72).join("").trim() || "Ride";
   }
 
-  function makeFile(workout, usedNames) {
+  function exportPrescription(workout) {
     if (!workout || !validDate(workout.date)) throw new Error("The session needs a valid scheduled date.");
     if (workout.plannedRide) throw new Error("This scheduled ride has no structured Zwift workout.");
     if (workout.done) throw new Error("This session is already complete.");
@@ -162,7 +162,11 @@
     if (!Number.isFinite(workout.minutes) || !Number.isSafeInteger(total) || total < 1) {
       throw new Error("The session needs a positive duration.");
     }
-    const {blocks, detail} = prescription(workout, total);
+    return prescription(workout, total);
+  }
+
+  function makeFile(workout, usedNames) {
+    const {blocks, detail} = exportPrescription(workout);
     const base = cleanTitle(workout.title);
     let title = base, ordinal = 1;
     while (usedNames.has(workout.date + title.toLowerCase())) title = base + " " + ++ordinal;
@@ -204,5 +208,5 @@
     return {version: 1, files: files.map(({id, date, filename, xml}) => ({id, date, filename, xml}))};
   }
 
-  return {buildWorkout, upcoming, packagePlan, powerProfile, templateFromWorkout, scheduledForZwift};
+  return {buildWorkout, exportPrescription, cleanTitle, upcoming, packagePlan, powerProfile, templateFromWorkout, scheduledForZwift};
 });

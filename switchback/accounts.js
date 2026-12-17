@@ -266,7 +266,7 @@
     const providers = {garmin:"Garmin Connect",intervals:"Intervals.icu"};
     const providerHelp = {
       garmin:'<a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/" target="_blank" rel="noopener noreferrer">Create a Garmin Personal API key</a> to import activities and wellness automatically.',
-      intervals:'Read your activity summaries, sensor recordings and GPS routes for analysis. Get your key in <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu Developer Settings</a>. Connect Zwift there to deliver planned workouts.'
+      intervals:'Read your activity summaries, sensor recordings and GPS routes for analysis. Get your key in <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu Developer Settings</a>. Connect Garmin Connect or Zwift there to receive planned workouts.'
     };
     function accountPage(section, html, signal) {
       section.innerHTML='<h2></h2>'+html+'<p class="notice" role="status" data-account-message hidden></p>';
@@ -284,7 +284,7 @@
         </fieldset>`).join("");
       const owner = username === "notag";
       const demo = demoAccounts.has(username);
-      const content = (owner ? '<p>Manage owner connections in the private repository under <strong>Settings → Secrets and variables → Actions</strong>. Garmin imports and optional Zwift delivery use separate secrets.</p>' :
+      const content = (owner ? '<p>Manage owner connections in the private repository under <strong>Settings → Secrets and variables → Actions</strong>. Garmin imports and Intervals.icu workout delivery use separate secrets.</p>' :
           role === "admin" ? '<p>Use Admin to review account activity and manage rider access.</p>' :
           demo ? '<p>This sample calendar uses synthetic rides and no provider keys. Changes stay in this browser tab until you sign out.</p>' :
           username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +

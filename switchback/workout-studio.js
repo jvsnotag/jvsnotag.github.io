@@ -212,8 +212,10 @@
         try {fn();} catch(e) {error(root,e);}
       });
     }
-    function download(template,scheduledRow) {
+    const downloadButtons=button("garmin","Download Garmin .fit")+button("download","Download .zwo");
+    function download(template,scheduledRow,garmin=false) {
       const row=scheduledRow || {...library.prescription(template),date:selectedDate()?date:api.today,id:"preview"};
+      if (garmin) return window.RideGarminFit.download(row);
       const file=zwift.buildWorkout(row);
       const url=URL.createObjectURL(new Blob([file.xml],{type:"application/xml"}));
       const a=document.createElement("a");a.href=url;a.download=file.filename;a.click();
@@ -280,15 +282,16 @@
         (target.type==="rest" ? "" : '<p class="studio-note">This session has written instructions. Customize it to choose structured power targets.</p>');
       const root=panel(target?"Scheduled workout":personal?"My workouts":"Workout library",target?.title || draft.name,
         '<p class="studio-description">'+escape(desc)+'</p>'+sourceLink+(!target?durationControl(draft):"")+'<div data-duration-preview>'+content+'</div><div class="dialog-actions">'+
-        (shown && (!target || !target.done && target.type!=="rest" && !target.plannedRide && target.followUp?.choice!=="replace")?button("download","Download .zwo"):"")+
+        (shown && (!target || !target.done && target.type!=="rest" && !target.plannedRide && target.followUp?.choice!=="replace")?downloadButtons:"")+
         (api.canEdit() ? (target && mutable ? button("remove","Remove from calendar") : "")+
           (mutable ? button("edit",personal||target?"Edit workout":"Customize"):"")+button("duplicate",fallback?"Create similar workout":"Duplicate")+
           (!target ? button("schedule","Add to calendar",true):"") : "")+'</div>');
       bindDuration(root,minutes=>{
         setDuration(minutes);
         root.querySelector("[data-duration-preview]").innerHTML=summary(draft,state.settings.ftp)+workSteps(draft);
-      },["edit","duplicate","schedule","download"]);
+      },["edit","duplicate","schedule","download","garmin"]);
       click(root,"edit",()=>editor());click(root,"duplicate",duplicate);click(root,"schedule",()=>{scheduleBack=details;schedule();});
+      click(root,"garmin",()=>download(draft,target,true));
       click(root,"download",()=>download(draft,target));click(root,"remove",()=>review(true));
     }
     function stepFields(s,i) {
@@ -321,7 +324,7 @@
         '<label class="field">Description<textarea name="description" rows="2" maxlength="1000">'+escape(draft.description)+'</textarea></label>'+
         durationControl(draft,true)+'<div data-studio-profile></div><h3>Workout steps</h3><div class="studio-steps">'+draft.steps.map(stepFields).join("")+'</div>'+
         '<div class="studio-add"><label class="field">New step<select data-new-kind>'+opts(labels,"steady")+'</select></label>'+button("addStep","Add step")+'</div>'+
-        '<div class="dialog-actions">'+(target?button("remove","Remove from calendar"):"")+button("download","Download .zwo")+
+        '<div class="dialog-actions">'+(target?button("remove","Remove from calendar"):"")+downloadButtons+
         button("save",target?"Save as new workout":"Save workout",!target)+button("schedule",target?"Review calendar edit":"Review schedule",!!target)+'</div>',true);
       const root=form;
       function update() {
@@ -373,6 +376,7 @@
       },[],true);
       click(root,"remove",()=>{replaceId=target.id;review(true);});
       click(root,"schedule",()=>{if(ready()){durationSource=draft;scheduleBack=editor;schedule();}});click(root,"download",()=>{if(ready())download(draft);});
+      click(root,"garmin",()=>{if(ready())download(draft,null,true);});
       click(root,"save",()=>{
         if (!ready() || !api.canEdit()) return;
         if(!stillCurrent())throw Error("This workout changed. Reopen it before saving edits.");
@@ -485,9 +489,10 @@
             catch {visual='<p>'+escape(api.duration(chosen.minutes))+' · '+Math.round(planner.stress(chosen))+' estimated TSS</p>';}
           }
           let delivery;
-          if (chosen.type==="rest") delivery="A rest day has no workout steps to send to Zwift.";
-          else if (!zwift.scheduledForZwift(chosen)) delivery="This session keeps its calendar ride format. Use Download .zwo to take its steps into Zwift yourself.";
-          else delivery="With Intervals.icu connected and Zwift uploads enabled, indoor workouts sync when they are seven days away or closer.";
+          if (chosen.type==="rest") delivery="A rest day has no workout steps to export.";
+          else if (zwift.scheduledForZwift(chosen) || (chosen.rideMode==="outdoor" && state.settings.outdoorDelivery)) {
+            delivery="Intervals.icu can send this workout to Garmin Connect or Zwift once scheduled. Enable planned workout uploads for the ride type you want.";
+          } else delivery="This session stays on your calendar. Download a file for your device or enable outdoor delivery in Settings.";
           body='<p class="studio-description">'+escape(dateLabel(date))+' · '+(result.previous?'Replaces '+escape(result.previous.title):'Additional calendar session')+'</p>'+
             '<h3>'+escape(chosen.title)+'</h3>'+visual+(result.reason?'<p class="studio-note">'+escape(result.reason)+'</p>':'')+
             '<p class="studio-hint">'+delivery+'</p>';
@@ -501,18 +506,23 @@
       const keepControl='<label class="studio-check"><input type="checkbox" data-preview-keep'+(keep?' checked':'')+'>Keep workout as written</label>'+
         '<p class="studio-hint">Pin this workout to keep the chosen duration and targets when your plan adapts.</p>';
       const root=panel("Calendar preview",action,(remove?"":durationControl(draft)+keepControl)+'<div data-duration-preview>'+previewMarkup(reviewed)+'</div>'+
-        '<div class="dialog-actions">'+button("back","Back")+(remove?"":button("download","Download .zwo"))+button("apply",action,true)+'</div>');
-      const downloadButton=root.querySelector('[data-studio="download"]');
-      if (downloadButton) downloadButton.hidden=reviewed.selected?.type==="rest";
+        '<div class="dialog-actions">'+button("back","Back")+(remove?"":downloadButtons)+button("apply",action,true)+'</div>');
+      const updateDownloads=()=>{
+        for (const action of ["download","garmin"]) {
+          const button=root.querySelector('[data-studio="'+action+'"]');
+          if (button) button.hidden=reviewed.selected?.type==="rest";
+        }
+      };
+      updateDownloads();
       function refreshPreview() {
         reviewed=projection();
         root.querySelector("[data-duration-preview]").innerHTML=previewMarkup(reviewed);
-        downloadButton.hidden=reviewed.selected?.type==="rest";
+        updateDownloads();
       }
       bindDuration(root,minutes=>{
         setDuration(minutes);
         refreshPreview();
-      },["apply","download"]);
+      },["apply","download","garmin"]);
       const pin=root.querySelector("[data-preview-keep]");
       pin?.addEventListener("change",()=>{
         const previous=keep;
@@ -520,6 +530,7 @@
         try {refreshPreview();}
         catch (failure) {keep=pin.checked=previous;error(root,failure);}
       });
+      click(root,"garmin",()=>download(draft,reviewed.selected,true));
       click(root,"download",()=>download(draft,reviewed.selected));
       click(root,"back",()=>remove ? details() : schedule());click(root,"apply",()=>{
         if(!api.canEdit())return;

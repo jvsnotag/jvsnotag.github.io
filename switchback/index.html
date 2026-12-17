@@ -11,7 +11,7 @@
   <title>Switchback</title>
   <meta name="description" content="Plan your rides, track training, and review your readiness with Switchback.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%20-7%2052%2048%22%3E%3Cpath%20fill%3D%22%23fa7921%22%20d%3D%22M5.1%2029%2022%203l19.5%2026Z%22/%3E%3Cpath%20fill%3D%22%23fe9920%22%20d%3D%22M19%2018%2022%203l19.5%2026H10.2Z%22/%3E%3Cpath%20fill%3D%22%23b9a44c%22%20d%3D%22M0%2029%2014%2014l13%2015Z%22/%3E%3Cpath%20fill%3D%22%23566e3d%22%20d%3D%22M21%2029%2036%2010l16%2019Z%22/%3E%3Cpath%20fill%3D%22%230c4767%22%20d%3D%22M36%2010%2052%2029H43Z%22/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css?v=bd5c39511152dd91">
+  <link rel="stylesheet" href="./style.css?v=30dc0caf7424ea72">
   <link rel="stylesheet" href="./logs.css?v=39f5d7d8e81835ac">
   <link rel="stylesheet" href="./devices.css?v=32762431720c6330">
   <link rel="stylesheet" href="./adaptive-calendar.css?v=3dc5b2b9c36c2786">
@@ -26,7 +26,7 @@
   <script defer src="./workout-library.js?v=5581d2af85c5bdb9"></script>
   <script defer src="./adaptive.js?v=d9c6e35ba1d6420d"></script>
   <script defer src="./plan-builder.js?v=c36f6e7666e198da"></script>
-  <script defer src="./workout-tools.js?v=c0782bd84330dc35"></script>
+  <script defer src="./workout-tools.js?v=cf5e518792ca2cb4"></script>
   <script defer src="./smart-training.js?v=0665c7e436f43d1c"></script>
   <script defer src="./data.js?v=3a8d6ae93c2d0225"></script>
   <link rel="stylesheet" href="./reports.css?v=92a74e679dc4a2bf">
@@ -41,19 +41,20 @@
   <script defer src="./ride-analysis.js?v=f91d7cf69807c4b4"></script>
   <script defer src="./training-totals.js?v=278a040c4f372fb8"></script>
   <script defer src="./logs.js?v=77ac174346a85928"></script>
-  <script defer src="./zwift.js?v=af5d41822116504a"></script>
+  <script defer src="./zwift.js?v=2851b579f4a0a7d3"></script>
+  <script defer src="./garmin-fit.js?v=c271d7e0a0b6d5d7"></script>
   <script defer src="./zwift-folder.js?v=813e3d4c3681832d"></script>
   <script defer src="./devices.js?v=0044aeb6869c3aaa"></script>
   <script defer src="./connect.js?v=4a972625c8ee5eee"></script>
   <script defer src="./demo.js?v=dcbd7569bf4ed353"></script>
   <script defer src="./account-config.js?v=196088ef30de8b81"></script>
-  <script defer src="./public-board.js?v=bd14f67240b398e0"></script>
-  <script defer src="./accounts.js?v=a1a0a9e47e5d5f9b"></script>
-  <script defer src="./workout-studio.js?v=b5a1b212fca6c485"></script>
+  <script defer src="./public-board.js?v=7b0bb2cd6a3348ab"></script>
+  <script defer src="./accounts.js?v=1665d164f7b35853"></script>
+  <script defer src="./workout-studio.js?v=e3785e300b80bc4d"></script>
   <script defer src="./workout-workspace.js?v=69986421e062c2b7"></script>
   <script defer src="./calendar-weather.js?v=53b56a6ac58dd121"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=8698777ac66ce387"></script>
+  <script defer src="./app.js?v=d3165e1c8a6cc639"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -148,7 +149,7 @@
           <button type="button" class="button" id="planned-ride-open" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Plan a ride</button>
         </div>
         <button type="button" id="refresh-garmin" data-manual="garmin" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh from Garmin</button>
-        <button type="button" id="calendar-push-zwift" data-manual="zwift" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Push workouts to Zwift</button>
+        <button type="button" id="calendar-push-zwift" data-manual="zwift" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Sync workouts</button>
       </div>
     </div>
     <p id="manual-status" class="manual-status" aria-live="polite" hidden></p>
@@ -245,8 +246,8 @@
         <div id="workout-results"></div>
       </section>
       <section class="sl-box workspace-card settings-row" id="workout-sync" hidden>
-        <div><h2>Zwift delivery</h2><p>Send your saved, upcoming workouts through Intervals.icu.</p></div>
-        <button type="button" id="push-zwift" data-manual="zwift" class="button"><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Push workouts to Zwift</button>
+        <div><h2>Workout delivery</h2><p>Send upcoming workouts through Intervals.icu. <a href="#settings" data-nav="settings" data-section="garmin-delivery">Set up Garmin Connect</a></p></div>
+        <button type="button" id="push-zwift" data-manual="zwift" class="button"><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Sync workouts</button>
       </section>
     </section>
 
@@ -281,6 +282,19 @@
           <div><h3>Adaptive rides</h3><p id="smart-summary"></p></div>
           <button id="smart-open" type="button" class="button">Adaptive ride settings</button>
         </div>
+      </section>
+      <section class="workspace-card" id="garmin-delivery" aria-labelledby="delivery-heading" tabindex="-1">
+        <h2 id="delivery-heading">Garmin workout delivery</h2>
+        <ol>
+          <li>Connect Intervals.icu to Switchback.</li>
+          <li>In <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Intervals.icu settings</a>, link Garmin Connect and enable <strong>Upload planned workouts</strong>. Allow training access. Include <strong>Virtual Ride</strong> for indoor sessions and <strong>Ride</strong> for outdoor sessions.</li>
+          <li>Schedule a workout. Switchback sends upcoming sessions automatically. To send them now, choose <strong>Sync workouts</strong> on the calendar. Sync your Edge once the workout appears in Garmin Connect.</li>
+        </ol>
+        <div id="outdoor-delivery-row" hidden>
+          <label class="studio-check"><input type="checkbox" name="outdoorDelivery" aria-describedby="outdoor-delivery-help">Include outdoor workouts in Intervals.icu</label>
+          <p id="outdoor-delivery-help">Turning this off removes upcoming outdoor exports on the next sync. To keep Zwift indoor only, select Virtual Ride in its upload settings.</p>
+        </div>
+        <p><strong>USB transfer</strong> · Choose <strong>Download Garmin .fit</strong> on a workout, copy the file to <strong>Garmin/NewFiles</strong> on your Edge and safely eject it.</p>
       </section>
       <section class="workspace-card" aria-labelledby="settings-appearance-heading">
         <h2 id="settings-appearance-heading">Appearance</h2>
@@ -374,15 +388,18 @@
           <li>Open <strong>Calendar → Refresh from Garmin</strong> to check now. Scheduled sync also checks for new rides and available health readings.</li>
         </ol>
         <p><a href="https://developer.garmin.com/gc-developer-program/personal/personal-api/">Get a Garmin Personal API key</a></p>
+        <h3>Get a workout on your Garmin Edge</h3>
+        <p>Open a generated workout or calendar session and choose <strong>Download Garmin .fit</strong>. Connect your Edge by USB, copy the file into <strong>Garmin/NewFiles</strong>, eject it and open Training → Workouts. Match the cycling FTP on your Edge to Switchback. FIT downloads use power ranges of ±3 percentage points of FTP and split ramps into short steps.</p>
+        <p>For automatic delivery, follow <a href="#settings" data-nav="settings" data-section="garmin-delivery">Garmin workout delivery</a>. The Garmin key for importing activities is separate. Intervals.icu forwards planned workouts to your Garmin Connect calendar after you grant access. Sync your Edge to receive them.</p>
         <h3>Intervals.icu delivers workouts to Zwift</h3>
         <ol>
           <li>Copy your API key from the Intervals.icu developer settings. Save it under <strong>Settings → Intervals.icu</strong> in Switchback.</li>
           <li>In Intervals.icu, connect your Zwift account and enable <strong>Upload planned workouts</strong> for <strong>Virtual Ride</strong>.</li>
-          <li>Choose <strong>Calendar → Add workout</strong> and schedule an indoor session. Switchback checks workouts scheduled from today through seven days ahead. To send eligible workouts now, select <strong>Push workouts to Zwift</strong> on the Calendar or Workouts page. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>.</li>
+          <li>Choose <strong>Calendar → Add workout</strong> and schedule an indoor session. Switchback checks workouts scheduled from today through seven days ahead. To send eligible workouts now, select <strong>Sync workouts</strong> on the Calendar or Workouts page. In Zwift, look under <strong>Workouts → Custom → Intervals.icu</strong>.</li>
         </ol>
         <p><a href="https://intervals.icu/settings">Open Intervals.icu settings</a></p>
         <h3>If a ride or workout hasn’t appeared</h3>
-        <p>For a completed ride, check Garmin Connect first, then refresh Switchback. For an upcoming structured workout, check the Intervals.icu calendar first. If it’s there, check the Zwift connection and upload setting in Intervals.icu.</p>
+        <p>For a completed ride, check Garmin Connect first, then refresh Switchback. For an upcoming structured workout, check the Intervals.icu calendar first. If it’s there, check the Garmin Connect or Zwift connection and upload setting in Intervals.icu.</p>
         <p>Both connections are optional. You can also download a structured workout as a <strong>.zwo</strong> file. Manage sign-in and recovery under <strong>Settings → Password &amp; recovery</strong>.</p>
       </section>
       <section id="help-planning" class="sl-box help-card" aria-labelledby="help-planning-title" tabindex="-1" hidden>

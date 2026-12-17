@@ -414,6 +414,10 @@
       return fields(w, ["date","weightKg","restingHR","hrv","sleepMinutes"]);
     });
     const settings = targets(state.settings || {}, ["weightGoalLb","proteinTargetG"]);
+    if (state.settings?.outdoorDelivery !== undefined) {
+      if (typeof state.settings.outdoorDelivery !== "boolean") bad("outdoor workout delivery");
+      settings.outdoorDelivery=state.settings.outdoorDelivery;
+    }
     if (state.settings?.timeZone !== undefined || state.settings?.timeZoneMode !== undefined) {
       if (!planner.clock.validZone(state.settings.timeZone) ||
           !["auto","fixed"].includes(state.settings.timeZoneMode)) bad("rider time zone");

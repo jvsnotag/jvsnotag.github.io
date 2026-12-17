@@ -21,7 +21,7 @@
   const sectionTabs = new Map([
     ["health-restingHR","health"], ["health-hrv","health"], ["health-sleepMinutes","health"],
     ["power-ftp","power"], ["power-vo2","power"], ["readiness-load","readiness"],
-    ["readiness-status","readiness"], ["activity-list","activities"], ["smart-open","settings"],
+    ["readiness-status","readiness"], ["activity-list","activities"], ["smart-open","settings"], ["garmin-delivery","settings"],
     ["help-start","help"], ["help-connections","help"], ["help-planning","help"], ["help-about","help"]
   ]);
   const analysisViews = new Set(["activities","compare","totals","best-efforts"]);
@@ -1221,14 +1221,16 @@
     const included=eventPlan && eventPlan.events.some(event=>event.date===w.date && (event.name===w.title || event.id===w.eventId));
     const editEvent=eventPlan ? '<button type="button" class="button" data-plan-mode="edit" data-plan-step="events" data-plan-id="'+
       escape(eventPlan.id)+'">'+(included ? "Edit plan events" : "Include in plan")+'</button>' : "";
+    const garminFile=window.RideGarminFit?.canDownload(w)
+      ? '<button type="button" class="button" data-garmin-download="'+escape(id)+'">Download Garmin .fit</button>' : '';
     const download=(devicesReady || (hosted && boardLoaded)) && window.RideDevices.canDownload(id)
-      ? '<button type="button" class="button" data-zwift-download="'+escape(id)+'">Download Zwift workout (.zwo)</button>' : '';
+      ? '<button type="button" class="button" data-zwift-download="'+escape(id)+'">Download .zwo</button>' : '';
     const movable=canEdit() && !editEvent && canMove(w);
     const move=movable ? moveForm(w) : !canEdit() || editEvent ? "" : notice(
       w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout.");
     modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+'<p class="session-notes">'+escape(w.notes||"")+'</p>'+
       adaptationDetails(w)+outdoorWorkoutSteps(w)+review+move+'<div class="dialog-actions">'+
-      editWorkout+download+alternate+unlock+editEvent+deleteRideAction(w)+(movable?moveButton:"")+'</div></div>');
+      editWorkout+garminFile+download+alternate+unlock+editEvent+deleteRideAction(w)+(movable?moveButton:"")+'</div></div>');
     $("#replace-recorded-workout")?.addEventListener("submit", event => {
       event.preventDefault();
       if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
@@ -1538,12 +1540,17 @@
     timeZone.setCustomValidity("");
     ftp.value=state.settings.ftp>0 ? state.settings.ftp : "";
     colorMode.value=window.RideAppearance.preference;
+    if (form.elements.outdoorDelivery) form.elements.outdoorDelivery.checked=state.settings.outdoorDelivery===true;
     settingsLoaded=true;
   }
   function syncSettingsForm(form,editing=canEdit()) {
     const {timeZoneMode,timeZone,ftp}=form.elements;
     const fixed=timeZoneMode.value==="fixed";
     timeZoneMode.disabled=ftp.disabled=!editing;
+    if (form.elements.outdoorDelivery) {
+      $("#outdoor-delivery-row").hidden=!memberSession() || accounts.isDemo();
+      form.elements.outdoorDelivery.disabled=!editing;
+    }
     timeZone.disabled=!editing || !fixed;
     $("#settings-zone-field").hidden=!fixed;
   }
@@ -1557,6 +1564,13 @@
       return;
     }
     if (!canEdit()) return;
+    if (field===form.elements.outdoorDelivery) {
+      const outdoorDelivery=field.checked;
+      if (applyPlan({workouts:state.workouts,settings:{outdoorDelivery}})) {
+        notify(outdoorDelivery ? "Outdoor workouts included on the next sync." : "Outdoor workouts excluded on the next sync.");
+      } else field.checked=state.settings.outdoorDelivery===true;
+      return;
+    }
     if (field===ftp) {
       if (!ftp.reportValidity()) return;
       const value=ftp.value==="" ? null : Number(ftp.value);
@@ -1702,7 +1716,7 @@
         await board.refresh();
       } else {
         const n=result.scheduled;
-        manualMessage=n+" upcoming "+(n===1?"workout":"workouts")+" confirmed in Intervals.icu. "+(result.upserts||result.removals?result.upserts+" added or updated, "+result.removals+" removed.":"The calendar was already up to date.")+" Check Zwift → Workouts → Custom → Intervals.icu for delivery.";
+        manualMessage=n+" upcoming "+(n===1?"workout":"workouts")+" confirmed in Intervals.icu. "+(result.upserts||result.removals?result.upserts+" added or updated, "+result.removals+" removed.":"The calendar was already up to date.")+" Check your linked Garmin Connect calendar or Zwift workouts for delivery.";
       }
     } catch(error) {
       if (generation===sessionGeneration) manualMessage=error.message;
@@ -1854,6 +1868,11 @@
     if(b.dataset.workout){planDetails(b.dataset.workout);return;}
     if(b.dataset.analyze){openActivity(b.dataset.analyze);return;}
     if(b.dataset.activity){activityDetails(b.dataset.activity);return;}
+    if (b.dataset.garminDownload) {
+      try {window.RideGarminFit.download(state.workouts.find(w=>w.id===b.dataset.garminDownload));}
+      catch (error) {notify(error.message);}
+      return;
+    }
     if(b.dataset.zwiftDownload && (devicesReady || (hosted && boardLoaded))){window.RideDevices.download(b.dataset.zwiftDownload);return;}
     if (b.dataset.deleteRide) {previewDeleteRide(b.dataset.deleteRide);return;}
     if (b.id==="calendar-workout-open" && canEdit()) {

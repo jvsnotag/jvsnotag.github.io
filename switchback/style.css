@@ -400,6 +400,18 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
 #rider-preferences .settings-row:last-child { padding-bottom: 0; border-bottom: 0; }
 .settings-row h3 { margin: 0 0 .25rem; font-size: 1rem; }
 .settings-row p { margin: 0; font-size: .875rem; }
+#garmin-delivery { scroll-margin-top: 5rem; font-size: .9rem; }
+#garmin-delivery ol { padding-left: 1.25rem; color: var(--muted); }
+#garmin-delivery li + li { margin-top: .45rem; }
+#garmin-delivery strong { color: var(--ink); }
+#outdoor-delivery-row { border-block: 1px solid var(--line); margin-block: 1rem; padding-block: .9rem; }
+#outdoor-delivery-row .studio-check { margin: 0; }
+#outdoor-delivery-help { margin: .35rem 0 0; }
+@media (max-width: 520px) {
+  .dialog-actions > .button:is([data-garmin-download], [data-zwift-download], [data-fit], [data-export], [data-studio="garmin"], [data-studio="download"]) {
+    padding-inline: .5rem;
+  }
+}
 .settings-fields {
   display: grid;
   gap: .9rem;

@@ -138,7 +138,7 @@
       <section class="workout-choice" aria-live="polite"><h3 data-title></h3><div data-metrics></div><p data-notes></p><p data-why></p></section>
       <p data-week class="workout-context"></p><p data-impact class="workout-context"></p><p data-message role="status"></p>
       </div>
-      <div class="dialog-actions"><button class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div></div></div>`;
+      <div class="dialog-actions"><button type="button" class="button" data-fit>Download Garmin .fit</button><button type="button" class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div></div></div>`;
     const el = key=>dialog.querySelector(`[data-${key}]`);
     el('date').min=today; el('date').value=initial?.date || date; el('date').disabled=!!workoutId;
     el('minutes').value=Math.max(15,Math.min(360,Math.round(offer==='shorter'?minutes-15:initial?.minutes || minutes)));
@@ -165,11 +165,12 @@
         el('apply').textContent=previous?'Replace workout':'Schedule workout';
         el('apply').hidden=!canEdit(); el('apply').disabled=!!blocked;
         el('export').disabled=workout.type==='rest';
+        el('fit').disabled=!window.RideGarminFit.canDownload(workout);
       } catch (error) {
         shown=null;
         for(const part of ['title','metrics','notes','why','week','impact']) el(part).textContent='';
         el('message').textContent=error.message;
-        el('apply').disabled=el('export').disabled=true;
+        el('apply').disabled=el('export').disabled=el('fit').disabled=true;
       }
     }
     el('close').onclick=()=>dialog.close();
@@ -186,6 +187,11 @@
         if (apply(latest.workouts,latest.workout.date)!==false) dialog.close();
         else el('message').textContent='The workout could not be saved. Check editor access and retry.';
       } catch (error) {el('message').textContent=error.message;}
+    };
+    el('fit').onclick=()=>{
+      if (!shown) return;
+      try {window.RideGarminFit.download(shown.workout);}
+      catch (error) {el('message').textContent=error.message;}
     };
     el('export').onclick=()=>{
       if (!shown) return;
