@@ -77,8 +77,14 @@
     const x=t=>percent(t,lo,hi);
     const kinds=[["segment","Segments",segments],["interval","Intervals",intervals]].filter(([, ,items])=>items.length);
     const series={watts:sensors.watts,power30:["30s power","W"],...sensors};
-    const format=(k,v)=>num(displayValue(k,v),k==="velocity_smooth"?1:0);
+    const format=(k,v)=>num(displayValue(k,v),['watts','power30','cadence','altitude','heartrate'].includes(k)?0:1);
     const lanes=Object.keys(series).filter(k=>parts[k]?.length);
+    // Keep the first view compact on rides with dual pedal and auxiliary sensors.
+    const visibleLanes=m.visibleLanes??=new Set(lanes.slice(0,7));
+    const controls=lanes.length>1?'<details class="rt-sensors"><summary>Chart sensors · <span data-rt-count></span></summary>'+
+      '<div role="group" aria-label="Chart sensors">'+lanes.map(k=>'<label><input type="checkbox" data-rt-sensor="'+k+'">'+
+        series[k][0]+'</label>').join('')+'</div><button type="button" class="button" data-rt-all>Show all</button> '+
+      '<button type="button" class="button" data-rt-default>Reset sensors</button></details>':'';
     const show=v=>v.starred?"★ "+v.name:v.name;
     const summary=(start,end)=>{
       return ['watts','heartrate','cadence','velocity_smooth'].map(k=>{
@@ -115,7 +121,7 @@
         fill+='L'+xx+' '+yy;prev=xx;open=true;
       }
       close();
-      return '<div class="rt-trace rt-'+k+'">'+(d?'<svg viewBox="0 0 1000 80" preserveAspectRatio="none" aria-hidden="true">'+
+      return '<div class="rt-trace rt-'+k+'" data-rt-lane="'+k+'">'+(d?'<svg viewBox="0 0 1000 80" preserveAspectRatio="none" aria-hidden="true">'+
         '<path d="'+fill+'" fill="currentColor" opacity=".09"/><path d="'+d+'" fill="none" stroke="currentColor" stroke-width="1.25" vector-effect="non-scaling-stroke"/></svg>'+
         '<i data-dot="'+k+'" hidden></i>':'<small>No samples</small>')+'</div>';
     }
@@ -143,7 +149,7 @@
       '<div class="ra-scroll"><table><thead><tr><th>Segment</th><th>Start</th><th>Duration</th><th>Averages</th><th>Link</th></tr></thead><tbody>'+
       segments.map(r=>'<tr><td><button type="button" data-rt-select="'+r.key+'">'+esc(show(r))+'</button></td><td>'+clock(r.start)+'</td><td>'+clock(r.end-r.start)+'</td><td>'+esc(summary(r.start,r.end))+'</td><td>'+link(r)+'</td></tr>').join('')+
       '</tbody></table></div><button type="button" class="button" data-rt-csv>Download segments CSV</button></details>':'';
-    root.innerHTML=toolbar+context+
+    root.innerHTML=toolbar+controls+context+
       '<div class="rt-live"><strong data-rt-time></strong><span data-rt-distance></span><div data-rt-now></div></div>'+
       '<div class="rt-body"><div class="rt-labels">'+labels+'</div><div class="rt-plot" aria-hidden="true">'+
       kinds.map(([, ,items])=>band(items)).join('')+lanes.map(plot).join('')+
@@ -156,7 +162,8 @@
     const find=s=>root.querySelector(s);
     const chart=find('.rt-plot'),cursor=find('[data-ra=cursor]'),rule=find('.rt-rule'),drag=find('.rt-drag'),focus=find('.rt-focus');
     const time=find('[data-rt-time]'),distance=find('[data-rt-distance]'),now=find('[data-rt-now]');
-    const nodes=lanes.map(k=>({k,value:find('[data-value='+k+']'),dot:find('[data-dot='+k+']')}));
+    const nodes=lanes.map(k=>({k,value:find('[data-value='+k+']'),dot:find('[data-dot='+k+']'),
+      lane:find('[data-rt-lane='+k+']'),box:find('[data-rt-sensor='+k+']')}));
     const bands=new Map(Array.from(chart.querySelectorAll('[data-band]'),el=>[el.dataset.band,el]));
     let activeKey=null, current=[], anchor=null;
     function mark(box,start,end) {
@@ -173,6 +180,7 @@
       distance.textContent=finite(meters)?num(meters/1609.344,2)+' mi':'';
       const readings=[];
       for(const {k,value,dot} of nodes) {
+        if(!visibleLanes.has(k)) continue;
         const v=trackPoint(parts[k],point);
         const label=finite(v)?format(k,v):'—';
         value.textContent=label;
@@ -202,6 +210,23 @@
       }
       cursor.setAttribute('aria-valuetext',[clock(t),...hits.map(show),...readings].join(', '));
     }
+    function refreshChannels() {
+      if(controls) {
+        for(const {k,value,lane,box} of nodes) {
+          box.checked=visibleLanes.has(k);
+          box.disabled=box.checked && visibleLanes.size===1;
+          lane.hidden=value.parentNode.hidden=!box.checked;
+        }
+        find('[data-rt-count]').textContent=visibleLanes.size+' of '+lanes.length;
+        find('[data-rt-all]').disabled=visibleLanes.size===lanes.length;
+      }
+      inspect(m.cursor??lo);
+    }
+    for(const {k,box} of nodes) if(box) box.onchange=()=>{
+      if(box.checked) visibleLanes.add(k);
+      else if(visibleLanes.size>1) visibleLanes.delete(k);
+      refreshChannels();
+    };
     function zoomTo(r) {
       m.zoom=r||null;
       m.cursor=r?(r.start+r.end)/2:m.cursor;
@@ -215,6 +240,11 @@
     root.onclick=e=>{
       const btn=e.target.closest('button');
       if(!btn) return;
+      if(btn.hasAttribute('data-rt-all')||btn.hasAttribute('data-rt-default')) {
+        visibleLanes.clear();
+        for (const k of btn.hasAttribute('data-rt-all')?lanes:lanes.slice(0,7)) visibleLanes.add(k);
+        refreshChannels();
+      }
       if(btn.hasAttribute('data-rt-reset')) zoomTo(null);
       if(btn.dataset.rtSelect) zoomTo(groups.find(r=>r.key===btn.dataset.rtSelect));
       if(btn.hasAttribute('data-rt-csv')) csv(['Segment','Start (s)','Duration (s)','Avg W','Avg HR','Avg rpm','Strava segment ID'],
@@ -252,7 +282,7 @@
       if (!delta) return;
       e.preventDefault();inspect(m.cursor+delta*(e.shiftKey?10:1));
     };
-    inspect(m.cursor??lo);
+    refreshChannels();
   }
   return {trailingPower,meanIn,ranges,atTime,mount};
 });

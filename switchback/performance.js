@@ -153,5 +153,5 @@
     const type = candidates[0][1] < 110 || candidates[0][1] - candidates[1][1] < 3 ? "All-Rounder" : candidates[0][0];
     return {type,strengths};
   }
-  return {fitnessHistory,projectFitness,formBands,formBand,durations,profiles,periodRows,label,positive,isCycling,powerCurve,profileFor,offset,stamp,dayMs};
+  return {fitnessHistory,projectFitness,formBands,formBand,durations,profiles,periodRows,label,positive,isCycling,powerCurve,profileFor,weightAt,offset,stamp,dayMs};
 });

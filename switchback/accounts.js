@@ -364,6 +364,10 @@
       if (!username || demoAccounts.has(username)) return {activities:[],status:"unconnected"};
       return cachedTelemetry({oldest,newest,timeZone:root.RidePlanner.clock.zone()},signal);
     }
+    async function garminRide(id) {
+      if (!username || demoAccounts.has(username) || !/^garmin-\d+$/.test(id)) return {status:"unmatched"};
+      return request("garmin-ride?"+new URLSearchParams({id}));
+    }
     async function activityDetail(activity,signal) {
       const empty = {streams:{},intervals:[]};
       if (!username || demoAccounts.has(username)) return {...empty,status:"unconnected"};
@@ -406,7 +410,7 @@
       },
       unshare(id) { return request("community/workouts",{method:"POST",body:{unshare:id}}); }
     };
-    return {community, renderAdmin, canAdmin, isDedicatedAdmin:()=>role === "admin", restore, logout, openLogin, openMember, activitySummaries, activityDetail, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username, isDemo:()=>demoAccounts.has(username),
+    return {community, renderAdmin, canAdmin, isDedicatedAdmin:()=>role === "admin", restore, logout, openLogin, openMember, activitySummaries, activityDetail, garminRide, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username, isDemo:()=>demoAccounts.has(username),
       async readEditableBoard() {
         const result = await request("editable-board");
         if (!demoAccounts.has(username)) return result;

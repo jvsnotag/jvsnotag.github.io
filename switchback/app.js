@@ -25,10 +25,14 @@
     ["help-start","help"], ["help-connections","help"], ["help-planning","help"], ["help-about","help"]
   ]);
   const analysisViews = new Set(["activities","compare","totals","best-efforts"]);
-  const cyclingViews = new Set(["cycling","cycling-profile","plan-progress"]);
+  const cyclingReports = {
+    cycling:"SwitchbackCycling", "cycling-profile":"CyclingProfile", "plan-progress":"SwitchbackProgress",
+    season:"RideSeason", equipment:"RideEquipment", "ride-data":"CyclingData"
+  };
+  const cyclingViews = new Set(Object.keys(cyclingReports));
   const dataViews = new Set(["home","power","health",...analysisViews]);
   const pagePaths = {admin:"admin",calendar:"calendar",workouts:"workouts",plans:"training-plans",account:"account",settings:"settings",
-    cycling:"cycling","cycling-profile":"cycling-profile","plan-progress":"plan-progress",
+    ...Object.fromEntries([...cyclingViews].map(key=>[key,key])),
     home:"overview",activities:"activities",compare:"compare",totals:"totals","best-efforts":"best-efforts",power:"power",readiness:"readiness",health:"health",help:"help"};
   const pageTitles = {admin:"Admin",calendar:"Training calendar",readiness:"Readiness",workouts:"Workouts",plans:"Training Plans",account:"Account",settings:"Settings",help:"Help"};
   const pages = new Map(Object.entries(pagePaths).map(([page,path])=>[path,page]));
@@ -233,14 +237,48 @@
     const base=mergeHistoricalActivities(state.activities,historicalActivities);
     if (!riderReports.rides?.length) {visibleActivities=base;return;}
     const ids=new Set(base.map(a=>a.id));
-    visibleActivities=D.merge({activities:base},{activities:riderReports.rides}).activities.map(row=>{
+    // Older Garmin lists and activity details used different energy units.
+    // Wait for the next verified reading before showing a value in kcal.
+    const archived=riderReports.rides.map(row=>{
+      if (row.caloriesConsumed==null || row.garminEnergyUnit==="kcal") return row;
+      const {caloriesConsumed,...verified}=row;
+      return verified;
+    });
+    visibleActivities=D.merge({activities:base},{activities:archived}).activities.map(row=>{
       // Display records keep the board ID used for matching and opening a workout.
       const id=row.aliases?.find(alias=>ids.has(alias));
       return !ids.has(row.id) && id ? {...row,id,aliases:[row.id,...row.aliases.filter(a=>a!==id)]} : row;
     });
   }
 
-  const importedRecordings=new Map();
+  const importedRecordings=new Map(), garminDetails=new Map();
+  function garminFor(row) {
+    if (!memberSession() || accounts.isDemo() || locked || !riderReports.rides?.length) return;
+    const keys=recordingKeys(row);
+    const saved=riderReports.rides.find(r=>keys.includes(r.id) && /^garmin-\d+$/.test(r.id));
+    if (saved) return {id:saved.id,loaded:garminDetails.has(saved.id)};
+  }
+  async function requestGarminRide(row) {
+    const ref=garminFor(row), generation=sessionGeneration;
+    if (!ref) return "unmatched";
+    if (ref.loaded) return "ok";
+    const result=await accounts.garminRide(ref.id);
+    if (generation!==sessionGeneration || locked) return "unavailable";
+    if (result.status!=="ok") return result.status;
+    if(result.activity?.id!==ref.id) return "unmatched";
+    garminDetails.set(ref.id,result.activity);
+    return "ok";
+  }
+  function addGarminDetails(row) {
+    const id=recordingKeys(row).find(key=>garminDetails.has(key));
+    if (!id) return row;
+    const {id:ignored,...values}=garminDetails.get(id);
+    const merged={...row,...values,garminDetailsLoaded:true};
+    for (const key of ["powerPeaks","fastestSplitSeconds"]) {
+      if (values[key]) merged[key]={...row[key],...values[key]};
+    }
+    return merged;
+  }
   const recordingKeys=row=>[row.id,...(row.aliases || [])].map(String);
   function importedFor(row) {
     for (const key of recordingKeys(row)) if (importedRecordings.has(key)) return importedRecordings.get(key);
@@ -249,11 +287,20 @@
     const generation=sessionGeneration;
     const detail=await window.RideRecordingImport.read(file,activity);
     if (generation!==sessionGeneration || !signedIn()) throw new Error("Sign in again to open the recording.");
-    const ftp=activity.ftp || state.settings.ftp;
+    const ftp=detail.ftp || activity.ftp || state.settings.ftp;
+    const {status,source,streams,intervals,segments,...fileSummary}=detail;
     for (const field of ["hrZoneLimits","powerZoneLimits","thresholdHR","restingHR","athleteMaxHR"]) {
-      if (activity[field]!=null) detail[field]=activity[field];
+      if (field.endsWith("ZoneLimits") && detail[field.replace("Limits","Seconds")]) continue;
+      if (detail[field]==null && activity[field]!=null) detail[field]=activity[field];
     }
-    const summary=window.RideAnalysis.summarizeRecording(detail,{ftp});
+    const summary={...window.RideAnalysis.summarizeRecording(detail,{ftp}),...fileSummary,recordingSource:source};
+    if (summary.timerSeconds>0) summary.minutes=summary.timerSeconds/60;
+    if (summary.movingSeconds>0) summary.movingMinutes=summary.movingSeconds/60;
+    if (summary.np>0 && summary.ftp>0) summary.intensityFactor??=summary.np/summary.ftp;
+    if (summary.tss!=null) summary.tssSource=source;
+    for (const key of ["powerPeaks","hrPeaks"]) {
+      if (summary[key]) summary[key]={...activity[key],...summary[key]};
+    }
     Object.assign(detail,summary);
     importedRecordings.delete(String(activity.id));
     let samples=detail.streams.time.length;
@@ -266,17 +313,25 @@
     importedRecordings.set(String(activity.id),{summary,detail,activity});
     return detail;
   }
+  function localRecording(row,entry) {
+    const merged={...row,...entry.summary,detail:entry.detail};
+    for (const zone of ["hr","power"]) {
+      if (entry.summary[zone+"ZoneSeconds"] && !entry.detail[zone+"ZoneLimits"]) delete merged[zone+"ZoneLimits"];
+    }
+    return merged;
+  }
   function recordsForView() {
     let rows = officialSite ? visibleActivities : state.activities;
+    if (garminDetails.size) rows=rows.map(addGarminDetails);
     if (importedRecordings.size) {
       const used=new Set();
       rows=rows.map(row=>{
         const entry=importedFor(row);
         if (!entry) return row;
         used.add(entry);
-        return {...row,...entry.summary,detail:entry.detail};
+        return localRecording(row,entry);
       });
-      for (const entry of importedRecordings.values()) if (!used.has(entry)) rows.push({...entry.activity,...entry.summary,detail:entry.detail});
+      for (const entry of importedRecordings.values()) if (!used.has(entry)) rows.push(localRecording(entry.activity,entry));
     }
     rows=rows.map(row=>window.RideAdaptive.inTimeZone(row,riderZone()));
     return window.RideLogs?.applyMetadata && state.settings.activityMetadata?.length
@@ -1029,7 +1084,7 @@
       sizeCalendar();
     }
     else if (cycling) {
-      const report = view==="cycling" ? window.SwitchbackCycling : view==="plan-progress" ? window.SwitchbackProgress : window.CyclingProfile;
+      const report = window[cyclingReports[view]];
       const mount=document.createElement("div");
       $("#secondary-view").replaceChildren(mount);
       report.render(mount,{...state,activities:recordsForView()},api);
@@ -1659,7 +1714,7 @@
     }
   }
   const noTelemetry = () => ({status:"unconnected",activities:[],streams:{},intervals:[]});
-  const api={openActivity,plannedMatches,saveActivityMetadata,importRecording,reportActivities:recordsForView,reportBundle:()=>riderReports,
+  const api={openActivity,plannedMatches,saveActivityMetadata,importRecording,garminFor,requestGarminRide,reportActivities:recordsForView,reportBundle:()=>riderReports,
     activityDetail:(activity,signal)=>{
       const imported=importedFor(activity);
       if (imported && signedIn()) return Promise.resolve(imported.detail);
@@ -2106,7 +2161,7 @@
     settingsForm.elements.timeZone.value="";
     settingsForm.elements.ftp.value="";
     $("#rider-zone-options").replaceChildren();
-    importedRecordings.clear();
+    importedRecordings.clear();garminDetails.clear();
     zoneRequests.clear();
     calendarZoneWeeks.clear();
     delete $("#plan-summary").dataset.timelinePlan;

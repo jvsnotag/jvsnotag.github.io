@@ -32,24 +32,30 @@
   <link rel="stylesheet" href="./reports.css?v=81d63fe115efaeb5">
   <link rel="stylesheet" href="./chart-inspector.css?v=f50283f4a8ee3a23">
   <script defer src="./chart-inspector.js?v=509a584327d7b675"></script>
-  <script defer src="./performance.js?v=2f5fca03998455c4"></script>
+  <script defer src="./performance.js?v=a460c3b4fb46dd23"></script>
   <script defer src="./reports.js?v=193fedcf456ce957"></script>
-  <link rel="stylesheet" href="./ride-analysis.css?v=3f82895faaf9061c">
+  <link rel="stylesheet" href="./ride-analysis.css?v=8e9b4f617c86bee5">
   <link rel="stylesheet" href="./training-totals.css?v=a6c2f0768ef13899">
   <link rel="stylesheet" href="./admin-console.css?v=b4dc0a1d42001971">
   <link rel="stylesheet" href="./material.css?v=0bf14f5bf90bceb4">
-  <script defer src="./recording-import.js?v=975a60b063fd5b51"></script>
+  <script defer src="./recording-import.js?v=911cff72fdbf3941"></script>
   <script defer src="./telemetry.js?v=7bd6bd2bde0ddfe0"></script>
-  <script defer src="./ride-timeline.js?v=50cb2bc5567e30e2"></script>
-  <script defer src="./ride-analysis.js?v=1dcdb5b7f6597149"></script>
+  <script defer src="./ride-timeline.js?v=844049c63a11736e"></script>
+  <script defer src="./ride-analysis.js?v=dca6160c16e5490e"></script>
   <script defer src="./training-totals.js?v=9ddcbf683be4c98a"></script>
-  <script defer src="./logs.js?v=0f79d6c65851c617"></script>
+  <script defer src="./logs.js?v=f102318c61d26fc7"></script>
   <link rel="stylesheet" href="./cycling.css?v=b35dd8b4a87152bd">
   <link rel="stylesheet" href="./cycling-profile.css?v=d9628abfb59b5fda">
   <link rel="stylesheet" href="./progression.css?v=07438dd1e411896e">
   <script defer src="./cycling.js?v=484a3f3fc7becbfd"></script>
   <script defer src="./cycling-profile.js?v=98d161791272426f"></script>
   <script defer src="./progression.js?v=87b9887ad8327689"></script>
+  <link rel="stylesheet" href="./season.css?v=2f98a919a7037c53">
+  <link rel="stylesheet" href="./equipment.css?v=9388300f10348112">
+  <link rel="stylesheet" href="./ride-data.css?v=137a79e334af4fe2">
+  <script defer src="./season.js?v=16958047bdf231ee"></script>
+  <script defer src="./equipment.js?v=76cc69f609d9984d"></script>
+  <script defer src="./ride-data.js?v=a30595c7d044bdb4"></script>
   <script defer src="./zwift.js?v=2851b579f4a0a7d3"></script>
   <script defer src="./garmin-fit.js?v=c271d7e0a0b6d5d7"></script>
   <script defer src="./zwift-folder.js?v=813e3d4c3681832d"></script>
@@ -58,12 +64,12 @@
   <script defer src="./demo.js?v=dcbd7569bf4ed353"></script>
   <script defer src="./account-config.js?v=196088ef30de8b81"></script>
   <script defer src="./public-board.js?v=7b0bb2cd6a3348ab"></script>
-  <script defer src="./accounts.js?v=8e65cb11996c5d95"></script>
+  <script defer src="./accounts.js?v=e1c4be7fe907f85d"></script>
   <script defer src="./workout-studio.js?v=e3785e300b80bc4d"></script>
   <script defer src="./workout-workspace.js?v=69986421e062c2b7"></script>
   <script defer src="./calendar-weather.js?v=53b56a6ac58dd121"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=392a6bd8bfef1628"></script>
+  <script defer src="./app.js?v=f78bb14d49861ebf"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -364,6 +370,9 @@
       <a href="#cycling" data-nav="cycling">Trends</a>
       <a href="#cycling-profile" data-nav="cycling-profile">Training profile</a>
       <a href="#plan-progress" data-nav="plan-progress">Plan progress</a>
+      <a href="#season" data-nav="season">Season</a>
+      <a href="#equipment" data-nav="equipment">Equipment</a>
+      <a href="#ride-data" data-nav="ride-data">Ride data</a>
     </nav>
     <section id="secondary-view" hidden></section>
     <div id="help-view" class="sl-page" hidden>
@@ -388,10 +397,10 @@
           <dt>Readiness</dt><dd>Open <strong>Why this status?</strong> for the load, cycling VO₂ max, recovery signals, and rules behind the estimate. Use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
           <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Under <strong>My workouts</strong>, choose <strong>Share</strong> to publish a workout to signed-in riders. Browse <strong>Community</strong> to preview a shared workout or save your own copy.</dd>
           <dt>Training Plans</dt><dd>Review your plan’s weekly targets, compare them with completed training, or select a week to see its rides on the calendar.</dd>
-          <dt>Cycling</dt><dd>Use <a href="#cycling" data-nav="cycling">Trends</a> to compare weeks of riding. Training profile compares power efforts and shows how your recorded thresholds and intensity mix have changed. Plan progress compares your scheduled and recorded rides. The reports use available recordings. Connect Intervals.icu for extra detail.</dd>
+          <dt>Cycling</dt><dd>Use <a href="#cycling" data-nav="cycling">Trends</a> to compare weeks of riding. Training profile compares power efforts and shows how your recorded thresholds and intensity mix have changed. Plan progress compares your scheduled and recorded rides. Open <a href="#season" data-nav="season">Season</a> for a year of planned and recorded riding. Use <a href="#equipment" data-nav="equipment">Equipment</a> for bike and device totals. In <a href="#ride-data" data-nav="ride-data">Ride data</a>, choose two readings to compare by ride or download the available metrics. Connect Intervals.icu for extra detail.</dd>
           <dt>Charts</dt><dd>Hover over a chart or tap a point to see its values. On the keyboard, focus the chart or its slider and use the arrow keys to move through the data.</dd>
           <dt>Training Data</dt><dd>Opens your training overview. In Activities, choose two or more rides to compare. Use Totals &amp; zones for a training block, or open Best efforts to see how your power or pace changed. Power Rankings and Health are also available here.</dd>
-          <dt>Activity Log</dt><dd>Open a recorded activity to explore its power, heart rate, route, and intervals. Move across the timeline or tap to inspect a point. Drag across a section to zoom in, or choose a lap or segment. Named segments appear when Intervals.icu supplies a match. You can also edit its title, sport, gear, tags, and notes in Switchback. Detailed charts use your linked Intervals.icu recordings. You can also open a TCX or GPX file for this tab. Closing the tab clears the file.</dd>
+          <dt>Activity Log</dt><dd>Open a recorded activity to explore its power, heart rate, route, and intervals. Move across the timeline or tap to inspect a point. Drag across a section to zoom in, or choose a lap or segment. Named segments appear when Intervals.icu supplies a match. You can also edit its title, sport, gear, tags, and notes in Switchback. Detailed charts use your linked Intervals.icu recordings. For rides in your connected Garmin history, choose <strong>Load Garmin details</strong> to check for more readings. Use <strong>Import recording</strong> to open a single-activity FIT, TCX or GPX file. These extra details and files stay in the current tab. In Data, you can export sensor samples and choose whether to include GPS.</dd>
           <dt>Power Rankings</dt><dd>Compare your best efforts across durations and see the rider type suggested by your power curve.</dd>
           <dt>Settings</dt><dd>Manage your account and connections, set your time zone, working FTP and adaptive ride preferences, or choose Dark, Light, or Auto appearance.</dd>
           <dt>Health</dt><dd>Review weight, resting heart rate, overnight HRV, and sleep trends.</dd>

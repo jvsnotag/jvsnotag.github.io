@@ -97,7 +97,12 @@
       if (available(row.ifactor)) return row.ifactor;
       return available(row.np) && row.ftp > 0 ? row.np / row.ftp : null;
     }
-    if (key === 'speedMph' && row.km>0 && row.minutes>0) return row.km*60/row.minutes/1.609344;
+    if (key === 'minutes' || key === 'speedMph') {
+      const minutes=row.movingSeconds>0?row.movingSeconds/60:row.movingMinutes>0?row.movingMinutes:row.minutes;
+      if (key==='minutes') return minutes;
+      if (available(row.speed)) return row.speed*3.6/1.609344;
+      if (row.km>0 && minutes>0) return row.km*60/minutes/1.609344;
+    }
     if (key === 'source') return sourceLabel(row);
     if (key === 'avgPower') return row.avgPower ?? row.avgWatts;
     return row[key];
@@ -369,6 +374,7 @@
       .catch(()=>embedded || {status:'unavailable'});
   }
   function detailPage(root,state,api,row) {
+    const garmin=api.garminFor?.(row);
     const title=esc(row.title || 'Activity');
     const highlights=activity=>[['Moving time','minutes'],['Distance','km'],['Average speed','speedMph'],['Average power','avgPower'],['Normalized power','np'],['Average HR','avgHR'],['Intensity','intensity'],['Training load','tss'],['Elevation gain','ascent']]
       .filter(([,key])=>cellText(activity,key,api)!=='—')
@@ -377,7 +383,8 @@
       <section class="sl-box"><div class="sl-box-head"><div><h2 tabindex="-1">${title}</h2><p>${esc([dateLabel(row.date),sportLabel(activityType(row)),row.subtype].filter(Boolean).join(' · '))}</p></div>
       <div class="sl-list-actions">${api.reviewableRide?.(row)?'<button type="button" class="button" data-activity="'+esc(row.id)+'">Review effort</button>':''}
       ${api.canEdit() && api.saveActivityMetadata?'<button type="button" class="button" data-edit>Edit activity</button>':''}
-      ${api.importRecording?'<label class="button sl-file">Import recording<input aria-label="Import TCX or GPX recording" type="file" accept=".tcx,.gpx"></label>':''}</div></div>
+      ${garmin?(garmin.loaded?'<span class="sl-foot">Garmin details loaded</span>':'<button type="button" class="button" data-garmin-ride>Load Garmin details</button>'):''}
+      ${api.importRecording?'<label class="button sl-file">Import recording<input aria-label="Import FIT, TCX or GPX recording" type="file" accept=".fit,.tcx,.gpx"></label>':''}</div></div>
       <dl class="sl-detail-list sl-metadata rt-highlights">${highlights(row)}</dl>
       <details class="rt-extra"><summary>Activity details</summary>
       <dl class="sl-detail-list sl-metadata">${[['Energy','kcal'],['FTP','ftp'],['Weight','weightKg'],['W′','wPrime'],['Source','source']].filter(([,k])=>cellText(row,k,api)!=='—').map(([label,k])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(cellText(row,k,api))+'</dd></div>').join('')}
@@ -385,6 +392,23 @@
       ${row.description?'<p class="sl-description">'+esc(row.description)+'</p>':''}</details></section>
       <div class="sl-trace-status" role="status"></div><div data-ride-analysis></div></div>`;
     root.querySelector('[data-edit]')?.addEventListener('click',()=>editActivity(row,state,api,()=>api.render()));
+    const garminButton=root.querySelector('[data-garmin-ride]');
+    if (garminButton) garminButton.onclick=async()=>{
+      garminButton.disabled=true;
+      garminButton.textContent='Loading Garmin…';
+      let result;
+      try {result=await api.requestGarminRide(row);} catch {result='unavailable';}
+      if (!garminButton.isConnected) return;
+      if (result==='ok') {
+        api.render();
+        api.notify('Garmin details loaded for this tab.');
+        return;
+      }
+      garminButton.disabled=false;
+      garminButton.textContent='Load Garmin details';
+      const messages={rate_limited:'Garmin is limiting requests. Try again later.',unconnected:'Connect Garmin in Settings first.',unmatched:'This recording could not be matched to your Garmin archive.'};
+      api.notify(messages[result]||'Garmin details are unavailable. Your saved ride is unchanged.',true);
+    };
     const fileInput=root.querySelector('.sl-file input');
     if (fileInput) fileInput.onchange=async ()=>{
       const file=fileInput.files[0]; if (!file) return;
@@ -412,7 +436,6 @@
     const weights=(api.reportWellness?.() || state.wellness || []).filter(w=>w.date<=row.date && dateValue(row.date)-dateValue(w.date)<=30*oneDay && w.weightKg>0).sort((a,b)=>b.date.localeCompare(a.date));
     const context={activities:collected(state),ftp:row.ftp || state.settings?.ftp,weightKg:row.weightKg || weights[0]?.weightKg,
       openActivity:id=>api.openActivity?.(id),wellness:api.reportWellness?.() || state.wellness || []};
-    const draw=(detail)=>window.RideAnalysis?.render(target,row,{...context,detail});
     status.textContent='Loading recording details…';
     const epoch=generation;
     Promise.all([detailRequest(row,api),fetchSummaries(api,inclusiveStart(row.date,42),row.date)]).then(([detail])=>{
@@ -428,7 +451,7 @@
         link.target='_blank';link.rel='noopener noreferrer';link.textContent='View on Strava ↗';
         root.querySelector('.sl-list-actions').append(link);
       }
-      draw(detail);
+      window.RideAnalysis?.render(target,updated,{...context,detail});
     });
   }
   function comparePage(root,state,api) {

@@ -17,7 +17,18 @@
   }
   // Keep the original units for calculations and convert once for display.
   const sensors = {watts:['Power','W'], heartrate:['Heart rate','bpm'], cadence:['Cadence','rpm'],
-    altitude:['Elevation','ft',v=>v/.3048], velocity_smooth:['Speed','mph',v=>v/1.609344], temp:['Temperature','°F',v=>v*1.8+32]};
+    altitude:['Elevation','ft',v=>v/.3048], velocity_smooth:['Speed','mph',v=>v/1.609344], temp:['Temperature','°F',v=>v*1.8+32],
+    grade_smooth:['Grade','%'], torque:['Torque','Nm'], wbal:['W′ balance','kJ',v=>v/1000],
+    respiration:['Breathing','br/min'], smo2:['SmO₂ 1','%'], smo2_2:['SmO₂ 2','%'],
+    left_balance:['Left balance','%'], left_pedal_smoothness:['Smoothness L','%'], right_pedal_smoothness:['Smoothness R','%'],
+    left_torque_effectiveness:['Torque eff. L','%'], right_torque_effectiveness:['Torque eff. R','%']};
+  const signedChannels=new Set(['altitude','temp','grade_smooth','wbal']);
+  const pedalChannels=new Set(['left_balance','left_pedal_smoothness','right_pedal_smoothness',
+    'left_torque_effectiveness','right_torque_effectiveness']);
+  function validReading(k,v) {
+    return finite(v) && (v>=0 || signedChannels.has(k)) &&
+      (v>0 || k!=='heartrate' && k!=='respiration') && (sensors[k]?.[1]!=='%' || k==='grade_smooth' || v<=100);
+  }
   function displayValue(key,value) {
     const convert=sensors[key]?.[2];
     return convert&&finite(value)?convert(value):value;
@@ -25,22 +36,26 @@
   const durations = [1,2,5,10,15,20,30,60,120,180,300,600,1200,1800,3600,5400,7200,10800,18000];
   // A measurement describes the interval up to the next sample. Drop missing
   // values and pauses rather than filling holes or extending the final sample.
-  function segments(streams, channel) {
-    const time = streams?.time, values = streams?.[channel];
-    if (!Array.isArray(time) || !Array.isArray(values) || time.length < 2) return [];
+  function gapLimit(time) {
     const gaps = [];
     for (let i=1; i<time.length; i++) {
       const dt = time[i]-time[i-1];
       if (finite(time[i]) && finite(time[i-1]) && dt>0 && dt<=60) gaps.push(dt);
     }
     gaps.sort((a,b)=>a-b);
-    const limit = Math.min(60,Math.max(3,3*(gaps[Math.floor(gaps.length/2)] || 1)));
+    return Math.min(60,Math.max(3,3*(gaps[Math.floor(gaps.length/2)] || 1)));
+  }
+  function segments(streams, channel, limit) {
+    const time = streams?.time, values = streams?.[channel];
+    if (!Array.isArray(time) || !Array.isArray(values) || time.length < 2) return [];
+    limit??=gapLimit(time);
     const result = [];
     for (let i=0; i<time.length-1; i++) {
       const a=time[i], b=time[i+1], value=values[i];
       if (!finite(a) || !finite(b) || a<0 || b<=a || b-a>limit || a<(result.at(-1)?.b ?? 0)) continue;
-      if (!finite(value) || (!['altitude','temp'].includes(channel) && value < 0) || (channel === 'heartrate' && value === 0)) continue;
+      if (!validReading(channel,value)) continue;
       if (streams.moving?.[i] === false || streams.moving?.[i] === 0) continue;
+      if (pedalChannels.has(channel) && streams.cadence?.[i]===0) continue;
       result.push({a,b,v:channel==='velocity_smooth'?value*3.6:value});
     }
     return result;
@@ -234,9 +249,48 @@
       const value=typeof v==='string' && /^[\s]*[=+@-]/.test(v)?"'"+v:String(v??'');
       return '"'+value.replace(/"/g,'""')+'"';
     };
-    const data=[headers,...rows].map(row=>row.map(quote).join(',')).join('\r\n');
-    const url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));
+    // A long ride may have hundreds of thousands of samples. Buffer only
+    // one block of serialized rows at a time, including on mobile.
+    const blocks=[];
+    let block=headers.map(quote).join(',');
+    for (const row of rows) {
+      block+='\r\n'+row.map(quote).join(',');
+      if (block.length>65536) {blocks.push(block);block='';}
+    }
+    blocks.push(block);
+    const url=URL.createObjectURL(new Blob(blocks,{type:'text/csv;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  // Keep every timestamp, including the last point and stopped samples.
+  // Track coordinates are exported only when the rider explicitly enables them.
+  function sampleExport(streams,includeGps=false) {
+    const {time=[],moving,distance,latlng}=streams;
+    const keys=Object.keys(sensors).filter(k=>Array.isArray(streams[k])&&streams[k].some(v=>validReading(k,v)));
+    const gps=includeGps && Array.isArray(latlng) && latlng.some(point);
+    const headers=['Elapsed (s)',...(moving?['Moving']:[]),...(distance?['Distance (m)']:[]),
+      ...keys.map(k=>sensors[k][0]+' ('+sensors[k][1]+')'),...(gps?['Latitude','Longitude']:[])];
+    function* rows() {
+      for (let i=0;i<time.length;i++) {
+        if (!finite(time[i]) || time[i]<0) continue;
+        const row=[time[i]];
+        if (moving) row.push([true,false,1,0].includes(moving[i])?Number(moving[i]):null);
+        if (distance) row.push(validReading('distance',distance[i])?distance[i]:null);
+        for (const k of keys) {
+          const v=streams[k][i];
+          row.push(validReading(k,v)?+displayValue(k,k==='velocity_smooth'?v*3.6:v).toFixed(5):null);
+        }
+        if (gps) row.push(...(point(latlng[i])?latlng[i].slice(0,2):[null,null]));
+        yield row;
+      }
+    }
+    return {headers,rows:rows()};
+  }
+  function samplePanel(m) {
+    if(!m.streams.time?.length || !(Object.values(m.parts).some(parts=>parts.length) || m.streams.distance || m.streams.latlng)) return '';
+    return '<section class="ra-card ra-samples"><div><h4>Recorded samples</h4>'+
+      '<p>Full ride · '+num(m.streams.time.length)+' timestamps. Gaps stay blank.</p></div><div class="ra-controls">'+
+      (m.streams.latlng?.some(point)?'<label><input type="checkbox" data-ra-gps> Include GPS coordinates</label>':'')+
+      button('export-samples','Download samples CSV')+'</div></section>';
   }
   const message = text => '<p class="ra-empty">'+esc(text)+'</p>';
   function missing(detail,what) {
@@ -316,7 +370,8 @@
     for (const [k,v] of Object.entries(detail)) if (v!=null) activity[k]=v;
     globalThis.RideTelemetry?.mergeZones?.(activity,row,detail);
     const streams=detail.streams || row.streams || {};
-    const parts=Object.fromEntries(Object.keys(sensors).map(k=>[k,segments(streams,k)]));
+    const limit=gapLimit(streams.time || []);
+    const parts=Object.fromEntries(Object.keys(sensors).map(k=>[k,segments(streams,k,limit)]));
     const ftp=[activity.ftp,ctx.ftp].find(positive), weight=[activity.weightKg,ctx.weightKg].find(positive);
     const m={row,detail,activity,streams,parts,ftp,weight,others:ctx.activities||[],ctx,peakCache:{}};
     m.end=Object.values(parts).reduce((n,p)=>Math.max(n,p.at(-1)?.b||0),0);
@@ -428,21 +483,30 @@
     const elapsed=value=>finite(value) && value>=0?clock(value):null;
     const altitude=value=>qty(displayValue('altitude',value),'ft');
     const temperature=value=>qty(displayValue('temp',value),'°F',1);
+    const kj=value=>qty(displayValue('wbal',value),'kJ',1);
+    const mph=value=>finite(value)?qty(value*3.6/1.609344,'mph',1):null;
+    const vertical=value=>finite(value)?qty(value*60/.3048,'ft/min',1):null;
+    const label=value=>typeof value==='string'?value.trim():null;
     const ratio=(value,base)=>finite(value) && positive(base)?value/base:null;
     const cycling=/ride|cycl|bik|bmx|mtb/i.test(a.sport||a.activityType||'');
     const watts=sensorStats(parts.watts), hr=sensorStats(parts.heartrate), cadence=sensorStats(parts.cadence);
     const speed=sensorStats(parts.velocity_smooth), temp=sensorStats(parts.temp), height=sensorStats(parts.altitude);
+    const breath=sensorStats(parts.respiration), torque=sensorStats(parts.torque), grade=sensorStats(parts.grade_smooth);
+    const balance=a.avgLeftBalance??sensorStats(parts.left_balance).mean;
     const avgPower=a.avgPower??a.avgWatts??watts.mean,avgHR=a.avgHR??hr.mean;
     const maxSpeed=finite(a.maxSpeed)?a.maxSpeed*3.6:speed.max;
     const te=(value)=>finite(value)&&value>=0&&value<=5?num(value,1)+' / 5':null;
     const effect=typeof a.trainingEffectLabel==='string'?a.trainingEffectLabel.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase()):null;
     add('Training effect',[
       ['Primary benefit',effect],['Aerobic',te(a.trainingEffect)],['Anaerobic',te(a.anaerobicEffect)],
-      ['Garmin exercise load',qty(a.garminLoad)],['VO₂ max',qty(a.vo2,'ml/kg/min',1)],
-      ['Moderate',qty(a.moderateMinutes,'min')],['Vigorous',qty(a.vigorousMinutes,'min')]
+      ['Aerobic benefit',label(a.aerobicBenefit)],['Anaerobic benefit',label(a.anaerobicBenefit)],
+      ['Garmin personal record',typeof a.personalRecord==='boolean'?(a.personalRecord?'Yes':'No'):null],
+      ['Garmin exercise load',qty(a.garminLoad)],['Peak load (FIT)',qty(a.trainingLoadPeak,'',1)],['VO₂ max',qty(a.vo2,'ml/kg/min',1)],
+      ['Moderate',qty(a.moderateMinutes,'min')],['Vigorous',qty(a.vigorousMinutes,'min')],
+      ['Body Battery change',qty(a.bodyBatteryChange,'points')]
     ]);
     add('Power and efficiency',[
-      ['Max power',qty(a.maxPower??watts.max,'W')],['Average W/kg',qty(ratio(avgPower,weight),'W/kg',2)],
+      ['Min power',qty(a.minPower??watts.min,'W')],['Max power',qty(a.maxPower??watts.max,'W')],['Average W/kg',qty(ratio(avgPower,weight),'W/kg',2)],
       ['Normalized W/kg',qty(ratio(a.np,weight),'W/kg',2)],
       ['Variability index',qty(a.variability??ratio(a.np,avgPower),'',2)],
       ['Efficiency factor',qty(a.efficiency??ratio(a.np,avgHR),'W/bpm',2)],
@@ -452,44 +516,108 @@
       ['Time above FTP',positive(ftp)&&watts.seconds?elapsed(parts.watts.reduce((n,p)=>n+(p.v>ftp?p.b-p.a:0),0)):null],
       [finite(a.workKj)?'Mechanical work':'Sampled work',qty(a.workKj??watts.total/1000,'kJ',1)],
       ['Work above FTP',qty(a.workAboveFtpKj,'kJ',1)],
-      ['Peak W′ depletion',finite(a.maxWbalDepletion)?qty(a.maxWbalDepletion/1000,'kJ',1):null],
-      ['Power meter',typeof a.powerMeter==='string'?a.powerMeter:null],
+      ['Peak W′ depletion',kj(a.maxWbalDepletion)],['Lowest W′ balance',kj(sensorStats(parts.wbal).min)]
+    ]);
+    add('Equipment',[
+      ['Device',label(a.deviceName)],['Manufacturer',label(a.manufacturer)],['Power meter',label(a.powerMeter)],
+      ...(Array.isArray(a.accessories)?a.accessories.map((v,i)=>['Accessory '+(i+1),label(v)]):[]),
+      ['Front shifts',qty(a.frontShifts)],['Rear shifts',qty(a.rearShifts)],
+      ['Avg e-bike assist',pct(a.avgEbikeAssistLevelPercent)],
+      ['E-bike battery used',pct(a.eBikeBatteryUsage)],['E-bike battery remaining',pct(a.eBikeBatteryRemaining)],
+      ['Power meter battery',label(a.powerMeterBattery)],['Crank length',qty(a.crankLength,'mm',1)],
       ['Power source',a.deviceWatts===true?'Device':a.deviceWatts===false&&(positive(avgPower)||watts.seconds)?'Estimated':null]
     ]);
     if(cycling) add('Pedaling',[
       ['Avg cadence',qty(a.cadence??cadence.mean,'rpm')],['Max cadence',qty(a.maxCadence??cadence.max,'rpm')],
       ['Zone 2 cadence',qty(a.cadenceZ2,'rpm')],['Coasting',elapsed(a.coastingSeconds)],
-      ['Left / right balance',finite(a.avgLeftBalance)&&a.avgLeftBalance>=0&&a.avgLeftBalance<=100?pct(a.avgLeftBalance)+' / '+pct(100-a.avgLeftBalance):null],
-      ['Torque effectiveness · L',pct(a.leftTorqueEffectiveness)],['Torque effectiveness · R',pct(a.rightTorqueEffectiveness)],
-      ['Pedal smoothness · L',pct(a.leftPedalSmoothness)],['Pedal smoothness · R',pct(a.rightPedalSmoothness)]
+      ['Left / right balance',finite(balance)&&balance>=0&&balance<=100?pct(balance)+' / '+pct(100-balance):null],
+      ['Avg torque',qty(torque.mean,'Nm',1)],['Max torque',qty(torque.max,'Nm',1)],
+      ['Avg force',qty(a.avgForce,'N',1)],['Max force',qty(a.maxForce,'N',1)],['Normalized force',qty(a.normalizedForce,'N',1)],
+      ['Platform center offset · L',qty(a.leftPlatformCenterOffset,'mm',1)],
+      ['Platform center offset · R',qty(a.rightPlatformCenterOffset,'mm',1)],
+      ['Torque effectiveness · L',pct(a.leftTorqueEffectiveness??sensorStats(parts.left_torque_effectiveness).mean)],
+      ['Torque effectiveness · R',pct(a.rightTorqueEffectiveness??sensorStats(parts.right_torque_effectiveness).mean)],
+      ['Pedal smoothness · L',pct(a.leftPedalSmoothness??sensorStats(parts.left_pedal_smoothness).mean)],
+      ['Pedal smoothness · R',pct(a.rightPedalSmoothness??sensorStats(parts.right_pedal_smoothness).mean)]
     ]);
+    if(cycling) add('Riding position',[
+      ['Seated time',elapsed(a.seatedSeconds)],['Standing time',elapsed(a.standingSeconds)],['Times standing',qty(a.standingCount)],
+      ['Avg seated cadence',qty(a.avgSeatedCadence,'rpm')],['Avg standing cadence',qty(a.avgStandingCadence,'rpm')],
+      ['Max seated cadence',qty(a.maxSeatedCadence,'rpm')],['Max standing cadence',qty(a.maxStandingCadence,'rpm')],
+      ['Avg seated power',qty(a.avgSeatedPower,'W')],['Avg standing power',qty(a.avgStandingPower,'W')],
+      ['Max seated power',qty(a.maxSeatedPower,'W')],['Max standing power',qty(a.maxStandingPower,'W')]
+    ]);
+    if(cycling) for(const side of ['left','right']) {
+      const phase=side+'PowerPhase';
+      add('Power phase · '+side,['','Peak'].flatMap(prefix=>
+        [['Start','start'],['End','end'],['ArcLength','arc'],['ArcCenter','center']].map(([key,name])=>
+          [(prefix||'Phase')+' '+name,qty(a[phase+prefix+key],'°',1)])));
+    }
     add('Heart rate and breathing',[
-      ['Max HR',qty(a.maxHR??hr.max,'bpm')],['Resting HR',qty(a.restingHR,'bpm')],['Threshold HR',qty(a.thresholdHR,'bpm')],
+      ['Min HR',qty(a.minHR??hr.min,'bpm')],['Max HR',qty(a.maxHR??hr.max,'bpm')],['Resting HR',qty(a.restingHR,'bpm')],['Threshold HR',qty(a.thresholdHR,'bpm')],
+      ['Rider max HR',qty(a.athleteMaxHR,'bpm')],['Recovery heart rate',qty(a.recoveryHeartRate,'bpm')],
       ['HR recovery'+(positive(a.hrrSeconds)?' · '+num(a.hrrSeconds)+'s':''),qty(a.hrr,'bpm')],
-      ['Avg respiration',qty(a.avgRespirationRate,'br/min',1)]
+      ['Min respiration',qty(a.minRespirationRate??breath.min,'br/min',1)],
+      ['Avg respiration',qty(a.avgRespirationRate??breath.mean,'br/min',1)],
+      ['Max respiration',qty(a.maxRespirationRate??breath.max,'br/min',1)],
+      ['Avg muscle oxygen · 1',pct(a.avgSmo2??sensorStats(parts.smo2).mean)],['Avg muscle oxygen · 2',pct(sensorStats(parts.smo2_2).mean)],
+      ['Low core temperature',temperature(a.minCoreTemp)],['Avg core temperature',temperature(a.avgCoreTemp)],['High core temperature',temperature(a.maxCoreTemp)]
     ]);
     add('Load and effort',[
       ['Perceived effort',qty(a.rpe,'',1)],['Session RPE load',qty(a.sessionRPE)],['Power load',qty(a.loadFromPower,'',1)],
+      ['Starting potential stamina',pct(a.beginPotentialStamina)],['Ending potential stamina',pct(a.endPotentialStamina)],
+      ['Lowest available stamina',pct(a.minAvailableStamina)],
       ['HR load estimate',qty(a.loadFromHR,'',1)],['Training impulse (TRIMP)',qty(a.trimp,'',1)],
+      ['HR load method',label(a.hrLoadType)],['Polarization index',qty(a.polarizationIndex,'',2)],
       ['Strain score',qty(a.strainScore,'',1)],['Fitness',qty(a.ctl,'',1)],['Fatigue',qty(a.atl,'',1)]
+    ]);
+    if(cycling) add('Workout targets',[
+      ['Garmin execution score',finite(a.directWorkoutComplianceScore)?num(a.directWorkoutComplianceScore)+' / 100':null],
+      ['Target duration',elapsed(a.targetDuration)],['Target distance',finite(a.targetDistance)?qty(a.targetDistance/1609.344,'mi',2):null],
+      ['Target speed',mph(a.targetAverageSpeed)]
     ]);
     if(cycling) add('Power model',[
       ['Estimated FTP',qty(a.eftp,'W')],['Critical power',qty(a.criticalPower,'W')],['Modeled max power',qty(a.modeledMaxPower,'W')],
-      ['W′',positive(a.wPrime)?qty(a.wPrime/1000,'kJ',1):null]
+      ['W′',positive(a.wPrime)?kj(a.wPrime):null],['Rolling W′',kj(a.rollingWPrime)],
+      ['Max FTP',qty(a.maxFtp,'W')],['Estimated FTP change',qty(a.eftpDelta,'W',1)],
+      ['This ride · estimated FTP',qty(a.rideEftp,'W')],['This ride · critical power',qty(a.rideCriticalPower,'W')],
+      ['This ride · modeled max',qty(a.rideMaxPower,'W')],['This ride · W′',kj(a.rideWPrime)],
+      ['FTP effort power',qty(a.eftpEffortPower,'W')],['FTP effort duration',elapsed(a.eftpEffortSeconds)]
     ]);
-    add('Time and terrain',[
+    add('Timing',[
       ['Elapsed time',elapsed(a.elapsedSeconds)],['Moving time',elapsed(a.movingSeconds??a.movingMinutes*60)],
-      ['Laps',qty(a.lapCount)],['Max speed',qty(displayValue('velocity_smooth',maxSpeed),'mph',1)],['Descent',altitude(a.descent)],
+      ['Timer time',elapsed(a.timerSeconds)],['Recording time',elapsed(a.recordingSeconds)],
+      ['Warmup',elapsed(a.warmupSeconds)],['Cooldown',elapsed(a.cooldownSeconds)],
+      ['Laps',qty(a.lapCount)],['Shortest lap',elapsed(a.shortestLapSeconds)]
+    ]);
+    add('Speed and terrain',[
+      ['Max speed',qty(displayValue('velocity_smooth',maxSpeed),'mph',1)],['Descent',altitude(a.descent)],
+      ['Avg vertical speed',vertical(a.avgVerticalSpeed)],['Max vertical speed',vertical(a.maxVerticalSpeed)],
+      ['Avg grade',pct(a.avgGrade)],['Min grade',pct(a.maxNegGrade??grade.min)],['Max grade',pct(a.maxPosGrade??grade.max)],
+      ['Unpaved',pct(a.surfaceTypeUnpavedPercentage)],
       ['Lowest elevation',altitude(a.minAltitude??height.min)],['Avg elevation',altitude(a.avgAltitude??height.mean)],
       ['Highest elevation',altitude(a.maxAltitude??height.max)],
+      ['Elevation corrected',typeof a.elevationCorrected==='boolean'?(a.elevationCorrected?'Yes':'No'):null],
       ['Low temperature',temperature(a.minTemp??temp.min)],['Avg temperature',temperature(a.avgTemp??temp.mean)],
       ['High temperature',temperature(a.maxTemp??temp.max)]
     ]);
-    if(cycling && (positive(a.grit)||positive(a.flow)||positive(a.jumpCount))) add('Mountain biking',[
-      ['Grit',positive(a.grit)?qty(a.grit,'',1):null],['Flow',positive(a.flow)?qty(a.flow,'',1):null],['Jumps',qty(a.jumpCount)]
+    if(cycling && a.fastestSplitSeconds) add('Fastest splits',Object.entries(a.fastestSplitSeconds)
+      .filter(([meters,seconds])=>positive(Number(meters)) && positive(seconds))
+      .sort(([a],[b])=>a-b)
+      .map(([meters,seconds])=>[Math.abs(Number(meters)-1609.344)<1?'1 mi':num(Number(meters)/1000,2)+' km',elapsed(seconds)]));
+    add('Weather',[
+      ['Air temperature',temperature(a.weatherTemp)],['Feels like',temperature(a.feelsLike)],
+      ['Low',temperature(a.minWeatherTemp)],['High',temperature(a.maxWeatherTemp)],
+      ['Wind speed',mph(a.windSpeed)],['Wind gust',mph(a.windGust)],['Wind direction',qty(a.windDirection,'°')],
+      ['Headwind',pct(a.headwindPercent)],['Tailwind',pct(a.tailwindPercent)],['Cloud cover',pct(a.cloudCover)]
+    ]);
+    if(cycling && [a.grit,a.flow,a.jumpCount,a.avgGrit,a.avgFlow].some(positive)) add('Mountain biking',[
+      ['Grit',positive(a.grit)?qty(a.grit,'',1):null],['Flow',positive(a.flow)?qty(a.flow,'',1):null],['Jumps',qty(a.jumpCount)],
+      ['Avg grit',qty(a.avgGrit,'',1)],['Avg flow',qty(a.avgFlow,'',1)]
     ]);
     add('Energy and hydration',[
-      ['Calories',qty(a.kcal,'kcal')],['Active calories',qty(a.activeKcal,'kcal')],['Calories consumed',qty(a.caloriesConsumed,'kcal')],
+      ['Calories',qty(a.kcal,'kcal')],['Active calories',qty(a.activeKcal,'kcal')],['Resting calories',qty(a.bmrKcal,'kcal')],
+      ['Estimated calories',qty(a.caloriesEstimated,'kcal')],['Calories consumed',qty(a.caloriesConsumed,'kcal')],
       ['Estimated carbs used',qty(a.carbsUsed,'g')],['Carbs consumed',qty(a.carbsIngested,'g')],
       ['Estimated sweat loss',qty(a.waterEstimated,'ml')],['Fluid consumed',qty(a.waterConsumed,'ml')]
     ]);
@@ -497,10 +625,14 @@
   }
   function timeline(m) {
     const groups=m.metrics;
-    const metrics=groups.length?'<details class="ra-card ra-recording" open><summary>Recording metrics</summary><div class="ra-groups">'+
+    const count=groups.reduce((n,g)=>n+g.values.length,0);
+    const search=count>12?'<input type="search" data-ra-search aria-label="Filter recording metrics" placeholder="Find a metric">'+
+      '<span role="status" data-ra-count>'+count+' metrics</span>':'';
+    const metrics=groups.length?'<details class="ra-card ra-recording" open><summary>Recording metrics</summary>'+
+      '<div class="ra-controls">'+search+button('export-metrics','Download metrics CSV')+'</div><div class="ra-groups">'+
       groups.map(({title,values})=>'<section><h4>'+esc(title)+'</h4><dl>'+values.map(([label,value])=>
         '<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl></section>').join('')+
-      '</div>'+button('export-metrics','Download metrics CSV')+'</details>':'';
+      '</div></details>':'';
     if (!m.hasPlot) return missing(m.detail,'recorded sensor samples for a timeline')+metrics;
     return '<section class="rt-shell" aria-label="Synchronized sensor charts"></section>'+metrics;
   }
@@ -569,9 +701,19 @@
     ['zone','Zone'],['np','NP (W)'],['maxPower','Max W'],['workKj','Work (kJ)'],['workAboveFtpKj','Work above FTP (kJ)'],
     ['load','Load'],['maxCadence','Max rpm'],['avgLeftBalance','Left balance (%)'],['distanceMeters','Distance (mi)',v=>v/1609.344],
     ['speed','Avg mph',v=>v*3.6/1.609344],['maxSpeed','Max mph',v=>v*3.6/1.609344],['ascent','Climbing (ft)',v=>v/.3048],
+    ['descent','Descent (ft)',v=>v/.3048],
     ['avgTemp','Temperature (°F)',v=>v*1.8+32],['avgRespiration','Breaths/min'],['avgSmo2','SmO₂ (%)'],
-    ['avgEPOC','EPOC'],['avgDfaA1','DFA α1']
+    ['avgEPOC','EPOC'],['avgDfaA1','DFA α1'],['movingSeconds','Moving time'],['minPower','Min W'],
+    ['avgPowerKg','Avg W/kg'],['maxPowerKg','Max W/kg'],['minSpeed','Min mph',v=>v*3.6/1.609344],
+    ['minHR','Min bpm'],['minCadence','Min rpm'],['minTorque','Min Nm'],['maxTorque','Max Nm'],
+    ['minAltitude','Min elevation (ft)',v=>v/.3048],['maxAltitude','Max elevation (ft)',v=>v/.3048],
+    ['decoupling','Decoupling (%)'],['wbalStart','Start W′ balance (kJ)',v=>v/1000],['wbalEnd','End W′ balance (kJ)',v=>v/1000],
+    ['zoneMinWatts','Zone min W'],['zoneMaxWatts','Zone max W'],['avgSmo2Second','SmO₂ 2 (%)'],['strainScore','Strain score'],
+    ['weatherTemp','Air temperature (°F)',v=>v*1.8+32],['feelsLike','Feels like (°F)',v=>v*1.8+32],
+    ['windSpeed','Wind (mph)',v=>v*3.6/1.609344],['windGust','Gust (mph)',v=>v*3.6/1.609344],
+    ['windDirection','Wind direction (°)'],['headwindPercent','Headwind (%)'],['tailwindPercent','Tailwind (%)']
   ];
+  const intervalTimes=new Set(['start','seconds','movingSeconds']);
   function intervalValue(row,[key,,convert]) {
     const v=row[key];
     return convert && finite(v)?convert(v):v;
@@ -588,7 +730,7 @@
       const range=m.intervalByIndex.get(r.index);
       const cells=fields.map(field=>{
         const k=field[0], v=intervalValue(r,field);
-        const value=k==='seconds'||k==='start'?clock(v):finite(v)?num(v,k==='distanceMeters'||k==='avgDfaA1'?2:1):v??'—';
+        const value=intervalTimes.has(k)?clock(v):finite(v)?num(v,['distanceMeters','avgDfaA1','avgPowerKg','maxPowerKg'].includes(k)?2:1):v??'—';
         const text=k==='start' && range && m.hasPlot ? '<button type="button" class="rt-link" data-ra="inspect" data-index="'+r.index+'" aria-label="Inspect interval '+(r.index+1)+' at '+esc(value)+'">'+esc(value)+'</button>':esc(value);
         return '<td>'+text+'</td>';
       });
@@ -621,11 +763,26 @@
         pane.innerHTML='<div class="ra-split">'+zonePanel(m,sensor)+distributionPanel(m,sensor)+'</div>'+peakPanel(m,sensor)+(sensor==='watts'?efficiencyPanel(m,from,to,lag):'');
       }
       if (tab==='Route') pane.innerHTML=routePanel(m);
-      if (tab==='Data') pane.innerHTML=intervalPanel(m,group,selected);
+      if (tab==='Data') pane.innerHTML=samplePanel(m)+intervalPanel(m,group,selected);
       globalThis.SwitchbackCharts?.bind(pane);
       if (tab==='Timeline') {
         const shell=pane.querySelector('.rt-shell');
         if (shell) timelineView.mount(shell,m,{trace,trackPoint,clock,esc,num,sensors,displayValue,csv});
+        const search=pane.querySelector('[data-ra-search]');
+        if(search) search.oninput=()=>{
+          const query=search.value.trim().toLowerCase();
+          let count=0;
+          for(const group of pane.querySelectorAll('.ra-groups section')) {
+            const all=group.querySelector('h4').textContent.toLowerCase().includes(query);
+            const previous=count;
+            for(const row of group.querySelectorAll('dl>div')) {
+              row.hidden=!all && !row.querySelector('dt').textContent.toLowerCase().includes(query);
+              if(!row.hidden) count++;
+            }
+            group.hidden=count===previous;
+          }
+          pane.querySelector('[data-ra-count]').textContent=count+' '+(count===1?'metric':'metrics');
+        };
         if (m.detail.intervals?.length) {
           const panel=document.createElement('details');
           panel.className="ra-intervals";
@@ -671,8 +828,12 @@
         from=low;to=Math.min(high,m.end);lag=delay;draw();pane.querySelector('[data-ra=trim]')?.focus();
       }
       if (action==='export-metrics') csv(['Group','Metric','Value'],m.metrics.flatMap(g=>g.values.map(([label,v])=>[g.title,label,v])),'activity-metrics.csv');
+      if (action==='export-samples') {
+        const data=sampleExport(m.streams,pane.querySelector('[data-ra-gps]')?.checked===true);
+        csv(data.headers,data.rows,'activity-samples.csv');
+      }
       if (action==='export-intervals') {
-        const headers=ivFields.map(([k,h])=>k==='start'||k==='seconds'?h+' (s)':h);
+        const headers=ivFields.map(([k,h])=>intervalTimes.has(k)?h+' (s)':h);
         csv(headers,intervalRows(m,group,selected).map(r=>ivFields.map(field=>intervalValue(r,field))),'activity-intervals.csv');
       }
       if (action==='export-efforts') {
@@ -712,5 +873,5 @@
     }).join('');
     globalThis.SwitchbackCharts?.bind(container);
   }
-  return {render,renderCompare,recordingMetrics,summarizeRecording,segments,rollingPeaks,histogram,efficiency,routeFingerprint,sameRoute};
+  return {render,renderCompare,recordingMetrics,summarizeRecording,sampleExport,segments,rollingPeaks,histogram,efficiency,routeFingerprint,sameRoute};
 });

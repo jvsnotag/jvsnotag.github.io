@@ -1,0 +1,55 @@
+.sc-card,.sc-compare {container-type:inline-size;scroll-margin-top:5rem}
+.sc-grid {margin:1rem 0;display:grid;gap:3px}
+.sc-month,.sc-numbers {display:grid;grid-template-columns:2.4rem repeat(31,minmax(0,1fr));align-items:center;gap:3px}
+.sc-grid strong,.sc-numbers,.sc-weekdays {font-size:.74rem;color:var(--muted)}
+.sc-grid span {text-align:center}
+.sc-weekdays,.sc-month button span {display:none}
+.sc-month button,.sc-key i {position:relative;border:0;border-radius:3px;padding:0;background:var(--soft)}
+.sc-month button {height:clamp(1.18rem,2.55cqw,1.8rem);touch-action:manipulation}
+.sc-page [data-tone="future"] {background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.sc-page [data-tone="missing"] {background:repeating-linear-gradient(135deg,var(--soft) 0 4px,var(--outline) 4px 5px)}
+.sc-page [data-tone="1"] {background:color-mix(in srgb,var(--pine) 23%,var(--surface))}
+.sc-page [data-tone="2"] {background:color-mix(in srgb,var(--pine) 42%,var(--surface))}
+.sc-page [data-tone="3"] {background:color-mix(in srgb,var(--pine) 64%,var(--surface))}
+.sc-page [data-tone="4"] {background:color-mix(in srgb,var(--pine) 82%,var(--surface));color:var(--paper)}
+.sc-page [data-tone="5"] {background:var(--pine);color:var(--paper)}
+.sc-page .has-plan::after {content:"";position:absolute;bottom:2px;left:50%;transform:translateX(-50%);width:6px;height:6px;background:var(--brand-amber);border-radius:50%;box-shadow:0 0 0 1px var(--paper)}
+.sc-month button:hover {outline:1px solid var(--ink);outline-offset:0}
+.sc-month button[aria-pressed="true"] {outline:2px solid var(--brand-amber);outline-offset:0}
+.sc-month button:focus-visible {outline:2px solid var(--ink);outline-offset:1px}
+.sc-key,.sc-key>span,.sc-reading,.sc-rides>div {display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1rem}
+.sc-key>span {gap:.32rem;font-size:.78rem;color:var(--muted)}
+.sc-key i {height:.85rem;width:.85rem}
+.sc-reading {justify-content:space-between;padding:.65rem .9rem;background:var(--soft);border-radius:var(--radius-control);margin:1rem 0;min-height:4.3rem;font-size:.92rem}
+.sc-week {border-top:1px solid var(--line);padding-top:1rem}
+.sc-week .cy-link {display:flex;align-items:center;min-height:2.4rem}
+.sc-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem;margin-top:.85rem}
+.sc-days button {padding:.3rem .1rem .85rem;font-weight:650;font-size:.92rem;position:relative;border:none;background:var(--soft);border-radius:var(--radius-control)}
+.sc-days span {display:block;font-size:.72rem;color:var(--muted)}
+.sc-days button:is(:hover,[aria-pressed="true"]) {background:var(--primary-container);color:var(--on-primary-container)}
+.sc-days i {position:absolute;width:6px;height:6px;bottom:4px;left:calc(50% - 3px);border-radius:50%;background:var(--brand-amber)}
+.sc-days i.recorded {background:var(--pine)}
+.sc-rides {font-size:.92rem;margin-top:.85rem}
+.sc-rides>div {justify-content:space-between;gap:.05rem 1rem;padding:.35rem 0;overflow-wrap:anywhere}
+.sc-compare button,.sc-labels {display:grid;gap:.7rem;grid-template-columns:3rem 1fr 7rem 7rem;text-align:right;align-items:center;padding:.75rem .5rem;font-size:.9rem;width:100%;background:none;border:none;border-top:1px solid var(--line)}
+.sc-labels {color:var(--muted);margin-top:.8rem;font-size:.8rem;border:none}
+.sc-compare :is(button,.sc-labels)>:first-child {text-align:left;color:var(--pine)}
+.sc-compare button:hover {background:var(--soft)}
+.sc-compare i {display:block;background:var(--pine);border-radius:2px;height:.47rem}
+.sc-compare i+i {background:var(--cy-last);margin-top:3px}
+.sc-compare button>span:last-child {color:var(--muted)}
+@container (max-width:800px){
+  .sc-grid {gap:.45rem}
+  .sc-numbers,.sc-month,.sc-month strong {display:none}
+  .sc-month.sc-open,.sc-weekdays {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem}
+  .sc-month button:first-of-type {grid-column:var(--start)}
+  .sc-month button {height:2.85rem;border-radius:var(--radius-control)}
+  .sc-month button span {display:block;font-size:.83rem;font-weight:650}
+  .sc-month button.has-plan::after {bottom:4px}
+  .sc-card [data-sc-month] {width:100%}
+}
+@container (max-width:480px){
+  .sc-labels,.sc-compare button {font-size:.77rem;gap:.35rem;grid-template-columns:2.45rem 1fr 5.3rem 5.3rem;padding:.65rem 0}
+  .sc-reading {display:grid;min-height:5.6rem;gap:.2rem}
+  .sc-week .cy-top {gap:.25rem}
+}

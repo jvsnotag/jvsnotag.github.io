@@ -90,6 +90,16 @@
 .rt-altitude {color:var(--elevation);}
 .rt-velocity_smooth {color:var(--speed);}
 .rt-temp {color:var(--warning);}
+.rt-grade_smooth,.rt-smo2_2,.rt-left_torque_effectiveness {color:var(--elevation);}
+.rt-right_torque_effectiveness,.rt-smo2,.rt-torque {color:var(--cadence);}
+.rt-left_pedal_smoothness,.rt-respiration,.rt-wbal {color:var(--smooth);}
+.rt-right_pedal_smoothness,.rt-left_balance {color:var(--speed);}
+.rt-sensors {margin-top:.4rem;font-size:.86rem;}
+.rt-sensors summary {width:fit-content;line-height:2.4rem;color:var(--pine);}
+.rt-sensors [role=group] {display:grid;gap:.1rem .75rem;grid-template-columns:repeat(auto-fit,minmax(min(11rem,100%),1fr));margin-bottom:.55rem;}
+.rt-sensors label,.ra-samples .ra-controls label {display:flex;align-items:center;gap:.5rem;min-height:2.5rem;cursor:pointer;color:var(--ink);font-weight:500;}
+.rt-sensors input,.ra-samples input {accent-color:var(--pine);width:1rem;height:1rem;flex-shrink:0;margin:0;}
+.rt-sensors .button {margin:0 .35rem .4rem 0;}
 .rt-label,.rt-trace {height:var(--lane);border-bottom:1px solid var(--line);}
 .rt-label {display:flex;align-content:center;align-items:baseline;gap:.06rem .22rem;flex-wrap:wrap;}
 .rt-label span {flex-basis:100%;color:var(--muted);font-size:.8rem;font-weight:550;}
@@ -157,6 +167,12 @@
 }
 
 .ra-groups {columns:18rem 3;column-gap:2rem;margin:1rem 0 .5rem;}
+.ra-samples {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1rem;}
+.ra-samples :is(h4,p) {margin:0;}
+.ra-samples .ra-controls {gap:.5rem 1rem;}
+.ra-recording .ra-controls {margin-top:.85rem;gap:.5rem 1rem;}
+.ra-recording [data-ra-search] {min-width:0;max-width:100%;}
+.ra-recording [data-ra-count] {font-size:.82rem;color:var(--muted);margin-right:auto;}
 .ra-groups section {break-inside:avoid;padding:0 0 1.25rem;overflow-wrap:anywhere;}
 .ra-groups h4 {color:var(--pine);font-size:.94rem;margin:0 0 .45rem;}
 .ra-groups dl {margin:0;font-size:.85rem;line-height:1.35;}
