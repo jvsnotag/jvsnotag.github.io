@@ -93,7 +93,9 @@
 
   function sportKey(value) {
     const sport = slug(value);
-    if (/bike|biking|bicycl|cycling|cyclocross|bmx|mtb|velodrome/.test(sport)) return 'cycling';
+    if (/motorcycl|motorbik/.test(sport)) return sport;
+    if (/bike|biking|bicycl|cycling|cyclocross|bmx|mtb|velodrome/.test(sport) ||
+        /^(?:indoor|outdoor|virtual|road|gravel|mountain)?ride$/.test(sport)) return 'cycling';
     if (/running|run$/.test(sport)) return 'running';
     if (/walking|walk$/.test(sport)) return 'walking';
     if (/swim/.test(sport)) return 'swimming';
@@ -135,7 +137,7 @@
     moving: /^movingtime$/,
     time: /^time$/, sport: /^(?:activitytype|sport|type)$/, id: /^(?:activityid|garminid|id)$/,
     title: /^(?:activityname|activitytitle|name|title)$/,
-    minutes: /^(?:minutes|durationminutes|durationmin)$/, duration: /^(?:duration|totaltime|elapsedtime|movingtime)$/,
+    minutes: /^(?:minutes|durationminutes|durationmin)$/, duration: /^(?:duration|totaltime)$/, elapsed: /^elapsedtime$/,
     km: /^(?:km|distance|distancekm|distancemi|distancemiles?|distancekilometers?)$/,
     kcal: /^(?:kcal|calories|calorieskcal|activitycalories)$/,
     activeKcal: /^(?:activityactivecalories|activecalories|activekcal)(?:kcal)?$/,
@@ -158,7 +160,8 @@
   }
 
   function activityId(activity, occurrence) {
-    const identity = [activity.date, activity.startLocal || activity.startTime || '', sportKey(activity.sport), activity.title, activity.minutes];
+    // A wall clock can occur twice on the same date when daylight saving ends.
+    const identity = [activity.date, activity.startTime || activity.startLocal || '', sportKey(activity.sport), activity.title, activity.minutes];
     return 'file:' + identity.map(value => encodeURIComponent(String(value))).join(':') + ':' + occurrence;
   }
 
@@ -168,7 +171,7 @@
     if (index < 0) throw new Error('Missing CSV header. Include a Date column or the Garmin Weight export header.');
     const headers = rows[index], col = metadata(headers);
     const health = [col.weight, col.rhr, col.hrv, col.sleep].some(position => position >= 0);
-    const ride = col.minutes >= 0 || col.duration >= 0 || (col.sport >= 0 && col.time >= 0);
+    const ride = [col.minutes,col.duration,col.elapsed,col.moving].some(i=>i>=0) || (col.sport >= 0 && col.time >= 0);
     if (!ride && !health) throw new Error('This CSV has no recognized activity duration or wellness fields.');
     let groupedDate = '', skipped = 0;
     const counts = new Map();
@@ -185,19 +188,21 @@
       let accepted = false;
       if (ride) {
         // In a Garmin activities file, Time is the activity duration, Moving/Elapsed Time are alternate metrics.
-        const minutes = elapsedMinutes(field('minutes') || (col.sport >= 0 && field('time')) || field('duration'));
-        if (minutes > 0) {
+        const minutes = elapsedMinutes(field('minutes') || (col.sport >= 0 && field('time')) ||
+          field('duration') || field('elapsed') || field('moving'));
+        if (minutes > 0 && Number.isFinite(round(minutes))) {
           const title = plain(field('title') || field('sport') || 'Imported activity');
           const activity = { date, title, minutes: round(minutes), sport: sportKey(field('sport')), source: 'CSV' };
           const movingMinutes = elapsedMinutes(field('moving'));
-          if (movingMinutes > 0 && movingMinutes <= minutes) activity.movingMinutes = round(movingMinutes);
+          if (movingMinutes >= 0 && movingMinutes <= minutes) activity.movingMinutes = round(movingMinutes);
+          if (activity.sport === 'cycling' && field('sport')) activity.activityType = plain(field('sport'));
           const clock = localClock(field('date'));
           if (clock) activity.startLocal = date + 'T' + clock;
           const instant=absoluteTime(field('date'));
           if (Number.isFinite(instant)) activity.startTime=new Date(instant).toISOString();
           const distance = plain(field('km'));
           const declaredUnit = /km|kilometer|mi(?:les?)?/i.exec(headers[col.km] || '')?.[0];
-          const unit = /\b(km|mi|miles?)\b/i.exec(distance)?.[1] || declaredUnit || options.distanceUnit;
+          const unit = /(?:^|[^a-z])(km|kilometers?|mi|miles?)\b/i.exec(distance)?.[1] || declaredUnit || options.distanceUnit;
           addNumber(activity, 'km', distance, /^mi/i.test(unit) ? 1.609344 : 1, true);
           if (activity.sport === 'cycling') {
             const peaks = {};
@@ -210,7 +215,7 @@
             if (Object.keys(peaks).length) activity.powerPeaks = peaks;
           }
           addNumber(activity, 'np', field('np'));
-          addNumber(activity, 'avgPower', field('avgPower'));
+          addNumber(activity, 'avgPower', field('avgPower'), 1, true);
           addNumber(activity, 'tss', field('tss')); // Missing power-based scores sometimes export as zero.
           if (activity.tss !== undefined) activity.tssSource = 'Recorded in CSV';
           addNumber(activity, 'kcal', field('kcal'));
@@ -227,7 +232,7 @@
       if (health) {
         const day = { date };
         const weight = plain(field('weight'));
-        const unit = /\b(kg|kilograms?|lbs?|pounds?)\b/i.exec(weight)?.[1] || /(kg|kilograms?|lbs?|pounds?)/i.exec(headers[col.weight])?.[1] || options.weightUnit;
+        const unit = /(?:^|[^a-z])(kg|kilograms?|lbs?|pounds?)\b/i.exec(weight)?.[1] || /(kg|kilograms?|lbs?|pounds?)/i.exec(headers[col.weight])?.[1] || options.weightUnit;
         addNumber(day, 'weightKg', weight, /lb|pound/i.test(unit) ? lbToKg : 1);
         addNumber(day, 'restingHR', field('rhr'));
         addNumber(day, 'hrv', field('hrv'));
@@ -358,7 +363,12 @@
     for (const incomingActivity of incoming.activities || []) {
       if (!calendarDate(incomingActivity.date) || !Number.isFinite(incomingActivity.minutes) || incomingActivity.minutes <= 0 || !incomingActivity.id) continue;
       const activity = definedFields(incomingActivity);
-      for (const field of ['tss', 'np', 'avgPower']) if (activity[field] === 0) delete activity[field];
+      // Garmin summaries use zero as a placeholder for missing scores. Preserve
+      // explicitly sourced scores and measured zero watts in other imports.
+      const garmin = activity.source === 'Garmin Connect' || (!activity.source && /^garmin-\d+$/.test(activity.id));
+      if (activity.tss === 0 && (activity.tssSource ? activity.tssSource === 'Garmin Connect' : garmin)) delete activity.tss;
+      if (garmin && activity.avgPower === 0) delete activity.avgPower;
+      if (activity.np === 0) delete activity.np;
       let index = byId.get(String(activity.id));
       if (index === undefined) {
         const bucket = new Set();

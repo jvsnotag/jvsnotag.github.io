@@ -43,6 +43,7 @@
 .cy-reading>div:last-child,.cy-records>div>div:last-child {text-align:right;flex-shrink:0}
 .cy-reading strong {font-size:1.22rem;letter-spacing:-.03em}
 .cy-page small {display:block;font-size:.81rem}
+.cy-page dd small {font-weight:400;letter-spacing:normal;margin-top:.2rem}
 .cy-rides {font-size:.9rem;margin-top:.4rem}
 .cy-rides summary {cursor:pointer;font-weight:600;padding:.65rem 0 0;color:var(--pine)}
 .cy-rides [data-cy-week-list]>div,.cy-records>div {padding:.72rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}

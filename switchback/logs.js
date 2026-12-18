@@ -35,8 +35,8 @@
   }
 
   function sumKnown(rows, field) {
-    const known = rows.filter(row => available(row[field]));
-    return { count: known.length, total: known.reduce((total, row) => total + row[field], 0) };
+    const known = rows.map(row => cellValue(row,field)).filter(available);
+    return { count: known.length, total: known.reduce((total, value) => total + value, 0) };
   }
 
   function sportLabel(sport) {
@@ -66,7 +66,7 @@
   const listFilters = {...listDefaults};
   const comparison = new Set();
   const providerRows = new Map();
-  const summaryRequests = new Map();
+  let pendingSummary = null;
   let currentActivity = '', suppliedActivity = null, generation = 0;
   const defaultColumns = ['date','minutes','km','avgHR','np','intensity','tss'];
   const visibleColumns = new Set(defaultColumns);
@@ -98,10 +98,10 @@
       return available(row.np) && row.ftp > 0 ? row.np / row.ftp : null;
     }
     if (key === 'minutes' || key === 'speedMph') {
-      const minutes=row.movingSeconds>0?row.movingSeconds/60:row.movingMinutes>0?row.movingMinutes:row.minutes;
+      const minutes=window.TrainingTotals.movingMinutes(row);
       if (key==='minutes') return minutes;
       if (available(row.speed)) return row.speed*3.6/1.609344;
-      if (row.km>0 && minutes>0) return row.km*60/minutes/1.609344;
+      if (available(row.km) && minutes>0) return row.km*60/minutes/1.609344;
     }
     if (key === 'source') return sourceLabel(row);
     if (key === 'avgPower') return row.avgPower ?? row.avgWatts;
@@ -145,14 +145,26 @@
   }
   function fetchSummaries(api,start,end) {
     if (!api.activitySummaries || !start || !end || end < start || dateValue(end) - dateValue(start) >= 366 * oneDay) return Promise.resolve();
-    const key = start + '/' + end + '/' + window.RidePlanner.clock.zone(), previous = summaryRequests.get(key);
-    if (previous && Date.now() - previous.time < 300000) return previous.promise;
-    const epoch = generation;
+    // The account client caches successful responses. Share only the current
+    // in-flight request here so failed loads are retryable on the next visit.
+    const key = start + '/' + end + '/' + window.RidePlanner.clock.zone();
+    if (pendingSummary?.key===key) return pendingSummary.promise;
     const promise = Promise.resolve().then(() => api.activitySummaries(start,end)).then(result => {
-      if (generation === epoch) (result?.activities || []).forEach(row => providerRows.set(String(row.id),row));
+      if (pendingSummary?.promise!==promise) return;
+      if (result?.status==='unconnected') providerRows.clear();
+      if (result?.status==='ok' && Array.isArray(result.activities)) {
+        for (const [id,row] of providerRows) {
+          const {date}=window.RideAdaptive.inTimeZone(row);
+          if (date>=start && date<=end) providerRows.delete(id);
+        }
+      }
+      if (result?.status==='ok' || result?.status==='partial')
+        for (const row of result.activities || []) providerRows.set(String(row.id),row);
       return result?.status;
-    }).catch(() => 'unavailable');
-    summaryRequests.set(key,{promise,time:Date.now()});
+    }).catch(() => 'unavailable').finally(()=>{
+      if (pendingSummary?.promise===promise) pendingSummary=null;
+    });
+    pendingSummary={key,promise};
     return promise;
   }
 
@@ -213,7 +225,7 @@
         `<option value="${value}"${value === listFilters.period ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
       <details class="sl-columns"><summary>Edit columns</summary><fieldset><legend class="sl-sr">Visible columns</legend>${columns.map(([key,label])=>`<label><input type="checkbox" value="${key}"${visibleColumns.has(key)?' checked':''}> ${esc(label)}</label>`).join('')}</fieldset></details></div>
       <div class="sl-date-fields"${listFilters.period !== 'custom'?' hidden':''}><label>From<input type="date" data-date="start" value="${esc(listFilters.start)}"></label><label>Through<input type="date" data-date="end" value="${esc(listFilters.end)}"></label></div>
-      <p class="sl-coverage" role="status"></p><div class="sl-selection" hidden></div><div class="sl-scroll"><table class="sl-table sl-history"><thead></thead><tbody></tbody></table></div><div class="sl-empty" hidden></div><div class="sl-pagination" hidden></div></section></div>`;
+      <p class="sl-coverage" role="status"></p><div class="sl-selection" hidden></div><div class="sl-scroll" tabindex="0" role="region" aria-label="Activity history"><table class="sl-table sl-history"><thead></thead><tbody></tbody></table></div><div class="sl-empty" hidden></div><div class="sl-pagination" hidden></div></section></div>`;
     const panel = root.firstElementChild;
     const search = panel.querySelector('input[type=search]');
     const sport = panel.querySelector('#sl-sport');
@@ -285,7 +297,8 @@
       if (!api.activitySummaries) return;
       fetchSummaries(api,start || inclusiveStart(end,365),end).then(status=>{
         if (revision!==ticket || !panel.isConnected) return;
-        if (status==='unavailable' || status==='error') providerStatus.textContent='Intervals.icu is unavailable. Showing synced activities.';
+        if (status==='unavailable' || status==='error') providerStatus.textContent='Intervals.icu is unavailable. Showing saved and previously loaded activities.';
+        else if (status==='partial') providerStatus.textContent='Some Intervals.icu activities could not be loaded. Totals use available recordings.';
         else if (!start && providerRows.size) providerStatus.textContent='Includes synced history and the last year from Intervals.icu. Use custom dates for older Intervals.icu rides.';
         draw();
       });
@@ -440,7 +453,8 @@
     const epoch=generation;
     Promise.all([detailRequest(row,api),fetchSummaries(api,inclusiveStart(row.date,42),row.date)]).then(([detail])=>{
       if (epoch!==generation || !target.isConnected) return;
-      status.textContent=detail?.status==='unavailable'?'Recording details are temporarily unavailable.':'';
+      status.textContent=detail?.status==='unavailable'?'Recording details are temporarily unavailable.':
+        detail?.status==='partial'?'Some recording details could not be loaded. Showing available readings.':'';
       context.activities=collected(state);
       const updated=context.activities.find(a=>matchesId(a,row.id)) || row;
       const metrics=root.querySelector('.rt-highlights');
@@ -480,7 +494,7 @@
         return;
       }
       const keys=['date','minutes','km','avgPower','np','avgHR','intensity','tss','ascent','kcal'];
-      summary.innerHTML='<div class="sl-scroll"><table class="sl-table sl-compare-table"><thead><tr><th scope="col">Metric</th>'+chosen.map((row,i)=>'<th scope="col"><button type="button" class="sl-text-button" data-compare-open="'+i+'">'+esc(row.title)+'</button></th>').join('')+'</tr></thead><tbody>'+
+      summary.innerHTML='<div class="sl-scroll" tabindex="0" role="region" aria-label="Ride comparison"><table class="sl-table sl-compare-table"><thead><tr><th scope="col">Metric</th>'+chosen.map((row,i)=>'<th scope="col"><button type="button" class="sl-text-button" data-compare-open="'+i+'">'+esc(row.title)+'</button></th>').join('')+'</tr></thead><tbody>'+
         keys.filter(key=>chosen.some(row=>cellText(row,key,api)!=='—')).map(key=>'<tr><th scope="row">'+esc(columns.find(([k])=>k===key)[1])+'</th>'+chosen.map(row=>'<td>'+esc(cellText(row,key,api))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
       const graphKeys=keys.filter(key=>key!=='date' && chosen.some(row=>available(cellValue(row,key))));
       if (graphKeys.length) {
@@ -586,7 +600,7 @@
 
   function historyRows(rows, api) {
     if (!rows.length) return '<div class="sl-chart-empty"><b>No weight, resting heart rate, HRV or sleep duration recorded</b><p>Sync a supported wearable or import a health CSV.</p></div>';
-    return `<div class="sl-scroll"><table class="sl-table"><thead><tr><th scope="col">Date</th><th scope="col">Weight</th><th scope="col">Resting HR</th><th scope="col">HRV</th><th scope="col">Sleep</th></tr></thead>
+    return `<div class="sl-scroll" tabindex="0" role="region" aria-label="Measurement history"><table class="sl-table"><thead><tr><th scope="col">Date</th><th scope="col">Weight</th><th scope="col">Resting HR</th><th scope="col">HRV</th><th scope="col">Sleep</th></tr></thead>
       <tbody>${rows.map(row => `<tr><td>${esc(dateLabel(row.date))}</td><td>${available(row.weightKg) && row.weightKg > 0 ? number.format(row.weightKg * lbsPerKg) + ' lb' : '—'}</td>
         <td>${available(row.restingHR) && row.restingHR > 0 ? integer.format(row.restingHR) + ' bpm' : '—'}</td><td>${available(row.hrv) && row.hrv > 0 ? number.format(row.hrv) + ' ms' : '—'}</td>
         <td>${available(row.sleepMinutes) ? esc(api.duration(row.sleepMinutes)) : '—'}</td></tr>`).join('')}</tbody></table></div>`;
@@ -643,8 +657,14 @@
     };
   }
 
+  function clearProviderData() {
+    generation++;
+    currentActivity=''; suppliedActivity=null;
+    comparison.clear(); providerRows.clear(); pendingSummary=null;
+  }
   window.RideLogs = {
     applyMetadata,
+    clearProviderData,
     showList(range) {
       currentActivity=''; suppliedActivity=null;
       if (range) Object.assign(listFilters,{period:'custom',start:range.start,end:range.end,page:0});
@@ -655,10 +675,8 @@
       else if (suppliedActivity && !matchesId(suppliedActivity,id)) suppliedActivity=null;
     },
     reset() {
-      generation++;
-      currentActivity=''; suppliedActivity=null;
+      clearProviderData();
       Object.assign(listFilters,listDefaults);
-      comparison.clear(); providerRows.clear(); summaryRequests.clear();
       visibleColumns.clear();defaultColumns.forEach(key=>visibleColumns.add(key));
     },
     render(view,root,state,api) {

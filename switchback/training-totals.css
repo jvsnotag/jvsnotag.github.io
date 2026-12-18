@@ -14,7 +14,8 @@
 .tt-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:1rem;margin:1.35rem 0 0}
 .tt-metrics dt,.tt-metrics small,.tt-card td small {font-size:.85rem;color:var(--muted)}
 .tt-metrics dd {font-size:1.3rem;font-weight:680;margin:.23rem 0 0}
-.tt-card td small {display:block;margin-top:.15rem}
+.tt-metrics dd small,.tt-card td small {display:block;margin-top:.15rem;font-weight:400}
+.tt-scroll:focus-visible {outline:2px solid var(--ink);outline-offset:2px}
 .tt-scroll {overflow:auto;max-width:100%;margin-top:.7rem}
 .tt-card table {width:100%;border-collapse:collapse;font-size:.875rem;color:var(--ink)}
 .tt-card th,.tt-card td {padding:.65rem .7rem;border-bottom:1px solid var(--line);text-align:left}
@@ -38,7 +39,15 @@
 [data-tt-cursor] {stroke:var(--outline);stroke-width:1;pointer-events:none}
 .tt-scrub {display:flex;align-items:center;gap:.6rem;font-size:.875rem;margin:1rem 0 .5rem}.tt-scrub input {width:min(50%,20rem)}
 .tt-card .tt-inspect {font-weight:650;color:var(--ink)}.tt-empty {padding:1rem 0}
-@media(max-width:600px){.tt-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.tt-check{grid-column:1/-1}.tt-grid text {font-size:17px}.tt-plot svg {min-height:8rem}.tt-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px) {
+  .tt-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.5rem; }
+  .tt-advanced .tt-controls { grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); }
+  .tt-control :is(input,select) { width:100%; min-width:0; min-height:44px; }
+  .tt-check { grid-column:1/-1; min-height:44px; }
+  .tt-grid text { font-size:17px; }
+  .tt-plot svg { min-height:8rem; }
+  .tt-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
 .tt-adherence summary {cursor:pointer;font-weight:650}.tt-adherence progress {display:block;margin:.8rem 0;width:min(24rem,100%);accent-color:var(--pine)}
 .tt-z8,.tt-z9 {background:var(--outline)}
 

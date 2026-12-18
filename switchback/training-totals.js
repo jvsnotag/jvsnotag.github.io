@@ -10,6 +10,10 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
   const valid = v => Number.isFinite(v) && v >= 0;
   const positive = P.positive;
+  // Seconds retain more precision than rounded minutes. A recorded stop
+  // must not silently fall back to a longer timer or elapsed duration.
+  const movingMinutes = r => valid(r.movingSeconds) ? r.movingSeconds/60 :
+    valid(r.movingMinutes) ? r.movingMinutes : valid(r.minutes) ? r.minutes : null;
   const pad = n => String(n).padStart(2, '0');
   const dateOK = s => /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(P.stamp(s)) && P.offset(s,0)===s;
   const dateFmt = new Intl.DateTimeFormat(undefined, {year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
@@ -204,7 +208,7 @@
     const summary = displayMetrics.filter(([key])=>key!=='kgLifted'||cur[key].n||p.compare&&old[key].n).map(([key,label,format])=>{
       const coverage=p.compare ? periodDelta(key,format) : cur[key].n < rows.length ? `${cur[key].n} of ${rows.length} activities` : '';
       const note=[coverage,key==='tss' && estimated && 'Includes estimated TSS'].filter(Boolean).join(' · ');
-      return `<div><dt>${label}</dt><dd>${metricValue(cur,key,format)}</dd><small>${note}</small></div>`;
+      return `<div><dt>${label}</dt><dd>${metricValue(cur,key,format)}${note?`<small>${note}</small>`:""}</dd></div>`;
     }).join('');
     const groupKey = row=>{
       if (p.group==='setting') return environment(row);
@@ -238,7 +242,7 @@
         adherence=`<details class="tt-card tt-adherence"><summary>Plan completion · ${completed} of ${due.length} sessions</summary><p>Marked complete or matched to a recording through ${esc(dateLabel(end))}.</p><progress aria-label="Completed planned sessions" value="${completed}" max="${due.length}"></progress><p>${clockTime(duration*60)} scheduled · ${metricValue(cur,'minutes',metrics[2][2])} recorded across all activities</p></details>`;
       }
     }
-    root.innerHTML=body+adherence+(groups?`<section class="tt-card"><h2>Breakdown by ${esc(p.group)}</h2><div class="tt-scroll"><table><thead><tr><th>Group</th><th>Activities</th><th>Active days</th><th>Time</th><th>Distance</th><th>Load</th><th>Climbing</th></tr></thead><tbody>${groups}</tbody></table></div></section>`:'')+
+    root.innerHTML=body+adherence+(groups?`<section class="tt-card"><h2>Breakdown by ${esc(p.group)}</h2><div class="tt-scroll" tabindex="0" role="region" aria-label="Training breakdown"><table><thead><tr><th>Group</th><th>Activities</th><th>Active days</th><th>Time</th><th>Distance</th><th>Load</th><th>Climbing</th></tr></thead><tbody>${groups}</tbody></table></div></section>`:'')+
       `<section class="tt-card"><h2>Time in zones</h2><p class="tt-note">Each activity contributes once to combined zones. Switchback uses its recorded sensor preference, or power, heart rate, then pace. Percentages use recorded zone time.</p><div class="tt-zone-grid">${zonesBody}</div>${intensity}</section>`;
     root.querySelector('[data-tt-csv]').onclick=()=>{
       const fields=[['Period','Start','End','Metric','Value','Activities with data']];
@@ -310,7 +314,7 @@
       const sorted=selected.slice().sort((a,b)=>b.date.localeCompare(a.date));
       const snapshot=[['ftp','Ride FTP','W',1],['eftp','Estimated FTP','W',1],['wPrime','W′','kJ',.001],['vo2','Cycling VO₂ max','ml/kg/min',1]].map(([key,label,unit,factor])=>{
         const r=sorted.find(row=>positive(row[key]));
-        return r ? `<div><dt>${label}</dt><dd>${number(r[key]*factor,factor!==1||key==='vo2'?1:0)} ${unit}</dd><small>${esc(dateLabel(r.date))}</small></div>` : '';
+        return r ? `<div><dt>${label}</dt><dd>${number(r[key]*factor,factor!==1||key==='vo2'?1:0)} ${unit}<small>${esc(dateLabel(r.date))}</small></dd></div>` : '';
       }).join('');
       if(snapshot) body+=`<dl class="tt-metrics tt-estimates" aria-label="Latest recorded metrics in this period">${snapshot}</dl>`;
     }
@@ -337,7 +341,7 @@
         return `<g class="tt-curve tt-line${j}"><path d="${path}"/>${points.map(k=>`<circle cx="${X(k)}" cy="${Y(set[k].value)}" r="3.8"><title>${esc(keyLabel(k)+' · '+valueLabel(set[k].value,p)+' · '+recordSource(set[k]))}</title></circle>`).join('')}</g>`;
       }).join('');
       body+=`<figure class="tt-plot"><figcaption>${esc(p.unit)}</figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${curveTitle}"><g class="tt-grid">${grid}${axis}</g>${curves}<line data-tt-cursor x1="0" x2="0" y1="${T}" y2="${B}"/></svg><div class="tt-curve-key">${series.map((s,i)=>`<span class="tt-key${i}">${s.label}</span>`).join('')}</div></figure><label class="tt-scrub"><span>Inspect ${isPower?'duration':'distance'}</span><input type="range" min="0" max="${anchors.length-1}" value="0" step="1" data-tt-inspect></label><p class="tt-inspect" data-tt-readout aria-live="polite"></p>`;
-      body+=`<p class="tt-note">${note}</p></section><section class="tt-card"><h2>Recorded efforts</h2><div class="tt-scroll"><table><thead><tr><th>${isPower?'Duration':'Distance'}</th><th>${isPower?'Power':'Pace'}</th>${isPower?'':'<th>Time</th>'}<th>Source activity</th>${p.compare?'<th>Previous</th><th>Change</th><th>Previous activity</th>':''}</tr></thead><tbody>${anchors.map(k=>`<tr><th scope="row">${keyLabel(k)}</th><td>${valueLabel(current[k]?.value,p)}</td>${isPower?'':`<td>${current[k]?clockTime(current[k].time):'—'}</td>`}<td>${recordLink(current[k])}</td>${p.compare?`<td>${valueLabel(prior[k]?.value,p)}</td><td>${comparisonDelta(k)}</td><td>${recordLink(prior[k])}</td>`:''}</tr>`).join('')}</tbody></table></div></section>`;
+      body+=`<p class="tt-note">${note}</p></section><section class="tt-card"><h2>Recorded efforts</h2><div class="tt-scroll" tabindex="0" role="region" aria-label="Recorded efforts"><table><thead><tr><th>${isPower?'Duration':'Distance'}</th><th>${isPower?'Power':'Pace'}</th>${isPower?'':'<th>Time</th>'}<th>Source activity</th>${p.compare?'<th>Previous</th><th>Change</th><th>Previous activity</th>':''}</tr></thead><tbody>${anchors.map(k=>`<tr><th scope="row">${keyLabel(k)}</th><td>${valueLabel(current[k]?.value,p)}</td>${isPower?'':`<td>${current[k]?clockTime(current[k].time):'—'}</td>`}<td>${recordLink(current[k])}</td>${p.compare?`<td>${valueLabel(prior[k]?.value,p)}</td><td>${comparisonDelta(k)}</td><td>${recordLink(prior[k])}</td>`:''}</tr>`).join('')}</tbody></table></div></section>`;
       root.innerHTML=body;
       const svg=root.querySelector('svg'), slider=root.querySelector('[data-tt-inspect]'), cursor=root.querySelector('[data-tt-cursor]'), readout=root.querySelector('[data-tt-readout]');
       function inspect(i) {
@@ -420,5 +424,5 @@
     draw();
   }
   return {renderTotals:(root,state,api)=>mount(root,state,api,false),renderEfforts:(root,state,api)=>mount(root,state,api,true),
-    periodBounds,zoneBreakdown,powerZoneGroups,intensityMix,totals,bestPaces,sportGroup,environment};
+    periodBounds,zoneBreakdown,powerZoneGroups,intensityMix,totals,bestPaces,sportGroup,environment,movingMinutes};
 });

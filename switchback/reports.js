@@ -571,7 +571,7 @@
 
   function statusEvidence(status,api,expanded) {
     const {weeks,today,ratio,baseline,newest,prior,delta,signals,measurable,flags,activeDays,label}=status;
-    const metric=(name,value,note)=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd><small>'+esc(note)+'</small></div>';
+    const metric=(name,value,note)=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(value)+'<small>'+esc(note)+'</small></dd></div>';
     const span=(start,end)=>shortDay(start)+" – "+shortDay(end);
     const reading=row=>row ? fmt(row.vo2,1)+" on "+dateText(row.date) : "No reading";
     const describeSignal=(signal,rule)=>{
@@ -581,7 +581,7 @@
         show(value)+" vs "+show(baseline)+" · "+signed((value/baseline-1)*100,1)+"%" :
         value!==null ? show(value)+" · baseline pending" : baseline!==null ? "Missing today · baseline "+show(baseline) : "Missing today";
       const assessment=value!==null && baseline!==null ? (flag?"Flagged":"Within threshold") : "Unavailable";
-      return '<div><dt>'+recoveryLabels[key]+'</dt><dd>'+esc(figure)+'</dd><small>'+esc(assessment+" · "+rule+" · "+days+" baseline readings")+'</small></div>';
+      return '<div><dt>'+recoveryLabels[key]+'</dt><dd>'+esc(figure)+'<small>'+esc(assessment+" · "+rule+" · "+days+" baseline readings")+'</small></dd></div>';
     };
     const outcomes={
       Productive:"The cycling estimate rose while weekly stress stayed within the comparison band. The available data supports an improving aerobic trend.",

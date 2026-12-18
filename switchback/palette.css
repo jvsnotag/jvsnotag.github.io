@@ -68,9 +68,12 @@ body { accent-color: var(--brand-orange); }
   outline-offset: 3px;
 }
 .skip-link { background: var(--surface); }
+.calendar-card > .calendar-scroll:focus-visible { outline-offset: -3px; }
 .masthead :is(summary,button,a):focus-visible { outline-color: var(--ring); }
 .masthead { border-inline-end: 1px solid var(--line); }
 @media (max-width: 850px) {
+  /* Leave room for the sticky mobile header when a link or Tab moves focus. */
+  html { scroll-padding-top: calc(44px + 1.4rem); }
   .masthead { border-inline-end: 0; border-bottom: 1px solid var(--line); }
 }
 .page-header h1, .dialog-body, .device-description, .device-details p { color: var(--ink); }
@@ -85,6 +88,7 @@ body { accent-color: var(--brand-orange); }
   color: var(--primary-button-text); background: var(--primary-hover); border-color: var(--primary-hover);
 }
 .button.danger, .danger, .builder-error { color: var(--error); }
+.button.danger:not(:disabled):hover { color: var(--error); border-color: currentColor; }
 .public-board-bar, .sl-metric, .sl-box { border-radius: var(--radius); }
 .metric .metric-icon, .metric:nth-child(2) .metric-icon, .sl-mini-icon, .sl-type-icon, .device-symbol {
   background: var(--primary-container); color: var(--on-primary-container);
@@ -130,13 +134,28 @@ th, .weekday, .sl-table th { background: var(--soft); color: var(--muted); }
 .race-countdown { border-color: var(--nav-container); }
 dialog { border-radius: 24px; border-color: var(--line); }
 dialog::backdrop { background: rgb(12 18 15 / 55%); backdrop-filter: blur(4px); }
-input, textarea, select { border-color: var(--outline); background-color: var(--surface); color: var(--ink); }
-select {
+input, textarea, select { background-color: var(--surface); color: var(--ink); }
+/* Keep form fields distinguishable from their surrounding surfaces. */
+:is(.workspace,dialog) :is(select,textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[aria-invalid="true"])) {
+  border-color: var(--outline);
+}
+/* Keep report filters and the date picker recognizable as dropdowns, even
+   where individual components set their own background and padding. */
+:is(.workspace,dialog) select:not([multiple]) {
   appearance: none;
+  padding-right: 2rem;
+  background-repeat: no-repeat;
   background-image: linear-gradient(45deg, transparent 49%, var(--muted) 50% 65%, transparent 66%),
                     linear-gradient(135deg, transparent 34%, var(--muted) 35% 50%, transparent 51%);
   background-position: right 15px center, right 9px center;
   background-size: 6px 7px, 6px 7px;
+}
+@media (forced-colors: active) {
+  :is(.workspace,dialog) select:not([multiple]) {
+    appearance: auto;
+    background-image: none;
+    padding-right: .5rem;
+  }
 }
 input::placeholder, .sl-page input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .notice, .builder-days label:has(:checked),

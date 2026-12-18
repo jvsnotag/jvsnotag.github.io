@@ -16,16 +16,29 @@
   function localMillis(value) {
     return typeof value === "string" && value.length >= 16 ? Date.parse(value.slice(0,19)+"Z") : NaN;
   }
+  function instant(row) {
+    for (const value of [row.startTime,row.startLocal]) {
+      if (typeof value!=="string" || !/(?:Z|[+-]\d\d:?\d\d)$/i.test(value)) continue;
+      const ms=Date.parse(value);
+      if (Number.isFinite(ms)) return ms;
+    }
+    return NaN;
+  }
   function matchScore(row, other) {
     const ids = [row.id,...(row.aliases || [])].filter(Boolean);
     if (ids.includes(other.id) || ids.includes(other.garminId) ||
         row.providerId && row.providerId === other.providerId) return 3;
+    if (row.providerId && other.providerId) return 0;
     if (other.garminId && ids.some(id=>/^garmin-\d+$/.test(id))) return 0;
     if (!row.date || row.date !== other.date || family(row) && family(other) && family(row) !== family(other)) return 0;
-    const utcDelta = Date.parse(row.startTime) - Date.parse(other.startTime);
-    const localDelta = localMillis(row.startLocal) - localMillis(other.startLocal);
-    if (Math.abs(utcDelta) < 2000 || Math.abs(localDelta) < 2000) return 2;
-    if (Number.isFinite(utcDelta) || Number.isFinite(localDelta)) return 0;
+    // During a fall-back transition the same local time can occur twice.
+    // Absolute clocks, when both exist, resolve the ambiguity.
+    const utcDelta = instant(row) - instant(other);
+    if (Number.isFinite(utcDelta)) return Math.abs(utcDelta)<2000 ? 2 : 0;
+    for (const field of ["startLocal","startTime"]) {
+      const localDelta = localMillis(row[field]) - localMillis(other[field]);
+      if (Number.isFinite(localDelta)) return Math.abs(localDelta)<2000 ? 2 : 0;
+    }
     const closeDuration = Number.isFinite(row.minutes) && Number.isFinite(other.minutes) && Math.abs(row.minutes - other.minutes) <= 1;
     const sameName = comparable(row.title) && comparable(row.title) === comparable(other.title);
     // A day or distance alone cannot distinguish two separate rides.
@@ -50,11 +63,12 @@
   function mergeActivities(rows = [], supplements = [], {matchedOnly=false,preferPowerZones=false} = {}) {
     if (!supplements.length) return rows.slice();
     const result = rows.map(row => ({...row})), used = new Set(), matched = new Set();
-    const byDate = new Map(), byId = new Map();
+    const byDate = new Map(), byId = new Map(), byProvider = new Map();
     rows.forEach((row, i) => {
       if (!byDate.has(row.date)) byDate.set(row.date, []);
       byDate.get(row.date).push(i);
       for (const id of [row.id,...(row.aliases || [])]) if (id) byId.set(id,i);
+      if (row.providerId) byProvider.set(row.providerId,i);
     });
     for (const score of [3,2,1]) {
       const candidates = new Map();
@@ -62,6 +76,7 @@
         if (matched.has(other)) continue;
         const indices = new Set(byDate.get(other.date) || []);
         for (const key of [other.garminId, other.id]) if (byId.has(key)) indices.add(byId.get(key));
+        if (byProvider.has(other.providerId)) indices.add(byProvider.get(other.providerId));
         const possible = [...indices].filter(i => !used.has(i) && matchScore(rows[i],other) === score);
         if (possible.length !== 1) continue;
         const i = possible[0];

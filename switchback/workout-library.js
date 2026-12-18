@@ -23,6 +23,12 @@
   const round=(n,precision)=>Number(n.toFixed(precision));
   const stepSeconds=step=>step.kind==="repeat" ? step.count*(step.onSeconds+step.offSeconds) : step.seconds;
   const duration=steps=>steps.reduce((n,step)=>n+stepSeconds(step),0);
+  // Calendar and Library searches should both match "VO2" to "VO₂".
+  const searchable=value=>String(value).normalize("NFKD").toLowerCase().replace(/\p{Mark}/gu,"")
+    .replace(/[^\p{Letter}\p{Number}]+/gu," ").trim();
+  function matchesSearch(template, query, labels=focuses) {
+    return !query || searchable([template.name,template.description,labels[template.focus]].join(" ")).includes(searchable(query));
+  }
 
   function validateSteps(raw) {
     if (!Array.isArray(raw) || !raw.length || raw.length>maxSteps) throw Error("Use between 1 and 80 workout steps.");
@@ -520,5 +526,5 @@
   }
 
   return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,reviewedInterval,shortenIntervals,focuses,zones,catalog,sourceFor:id=>sources.get(id),validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,resizeDuration,durationLimits,
-    library,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite};
+    library,matchesSearch,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite};
 });

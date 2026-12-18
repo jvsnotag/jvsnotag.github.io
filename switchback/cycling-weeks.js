@@ -8,7 +8,7 @@
   const valid=v=>Number.isFinite(v)&&v>=0;
   const realDay=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(P.stamp(d))&&P.offset(d,0)===d;
   const monday=d=>P.offset(d,-((new Date(P.stamp(d)).getUTCDay()+6)%7));
-  const moving=r=>P.positive(r.movingSeconds)?r.movingSeconds/60:P.positive(r.movingMinutes)?r.movingMinutes:r.minutes;
+  const moving=T.movingMinutes;
   const eligible=w=>P.positive(w.minutes)&&(Object.hasOwn(library.reviewFocuses,w.type)||w.type==='race');
   const target=w=>valid(w.tss)||P.positive(w.ifactor)?planner.stress(w):null;
   const pct=(n,d)=>valid(n)&&d>0?100*n/d:null;
@@ -73,7 +73,7 @@
         // Passing only date and load avoids a second time zone conversion.
         loads.push({date:ride.date,tss:adaptive.activityLoad(ride,ftp)});
       }
-      if(ride.date>=start)block(ride.date).rides.push({...ride,movingMinutes:moving(ride)});
+      if(ride.date>=start)block(ride.date).rides.push(ride);
     }
     for(const w of workouts)if(eligible(w)&&w.date>=start&&w.date<=end&&realDay(w.date))block(w.date).plans.push(w);
     const history=new Map(P.fitnessHistory(loads,P.offset(start,-7),through,ftp,adaptive).map(d=>[d.date,d]));
@@ -126,7 +126,7 @@
       }
       if(partial)notes.push(w.stats[k].count+' of '+w.rides.length+' rides');
       if(k==='tss'&&w.estimates)notes.push(w.estimates+' estimated');
-      return '<div><dt>'+metrics[k]+'</dt><dd>'+format(k,w.actual[k])+'</dd><small>'+notes.join(' · ')+'</small></div>';
+      return '<div><dt>'+metrics[k]+'</dt><dd>'+format(k,w.actual[k])+'<small>'+notes.join(' · ')+'</small></dd></div>';
     };
     return '<h3>'+range(w)+'</h3><dl class="cw-volume">'+['minutes','tss','rides','distance','ascent','kcal'].map(stat).join('')+'</dl>'+
       (w.missing?'<p>* '+w.missing+' planned rides lack a load target. Only known values are included.</p>':'')+

@@ -1,8 +1,8 @@
 /* Discover, save and schedule workouts in the rider's own workspace. */
 (function (root,factory) {
-  if (typeof module==="object" && module.exports) module.exports=factory();
-  else root.RideWorkoutWorkspace=factory();
-})(typeof window==="undefined" ? globalThis : window,function () {
+  if (typeof module==="object" && module.exports) module.exports=factory(require("./workout-library.js"));
+  else root.RideWorkoutWorkspace=factory(root.RideWorkoutLibrary);
+})(typeof window==="undefined" ? globalThis : window,function (library) {
   "use strict";
   const sections={library:"Workout library",adaptive:"Ride suggestions",favorites:"Favorites",custom:"My workouts",community:"Community workouts",scheduled:"Scheduled workouts"};
   const durationBand=minutes=>minutes<=45?"short":minutes<=60?"hour":minutes<=90?"long":"extended";
@@ -10,7 +10,6 @@
     const displayed=Number(factor.toFixed(2));
     return displayed<.75 ? "low" : displayed<.85 ? "medium" : "high";
   }
-  const searchable=s=>String(s).normalize("NFKD").toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu," ").trim();
   const size=9;
   let tab="library",page=0,ctx=null,libraryCache=null;
   let community=null;
@@ -90,7 +89,7 @@
     return (!filters.focus || template.focus===filters.focus) &&
       (!filters.length || durationBand(metrics.minutes)===filters.length) &&
       (!filters.intensity || intensityBand(metrics.ifactor)===filters.intensity) &&
-      (!filters.query || searchable([template.name,template.description,labels[template.focus]].join(" ")).includes(searchable(filters.query)));
+      library.matchesSearch(template,filters.query,labels);
   }
   function profile(recipe) {
     return '<div class="workout-chart-thumb">'+window.RideWorkoutStudio.chart(recipe,ctx.state.settings.ftp)+'</div>';
@@ -115,7 +114,7 @@
   }
   function filters() {
     const node=ctx.node;
-    return {query:node.querySelector("#workout-search").value.trim().toLocaleLowerCase(),
+    return {query:node.querySelector("#workout-search").value.trim(),
       focus:node.querySelector("#workout-focus").value,length:node.querySelector("#workout-length").value,
       intensity:node.querySelector("#workout-intensity").value};
   }
@@ -202,9 +201,11 @@
     setCount(rides.length ? rides.length+" upcoming "+(rides.length===1?"session":"sessions") : "");
     if (!rides.length) return '<div class="workout-empty"><p>No upcoming workouts. Choose a workout from the library to schedule it.</p>'+
       '<button type="button" class="button" data-workout-tab="library">Browse library</button></div>';
+    const canEdit=api.canEdit(), studio=window.RideWorkoutStudio;
+    const byDate=canEdit ? studio.recordings(state,recorded) : null;
     return '<ul class="scheduled-workout-list">'+rides.slice(page*size,(page+1)*size).map(w=>{
       const date=api.escape(api.formatDate(w.date)), id=api.escape(w.id);
-      const edit=api.canEdit() && window.RideWorkoutStudio.canEditScheduled(state,w,api.today);
+      const edit=canEdit && studio.canEditScheduled(state,w,api.today,byDate);
       const detail=w.type==="rest" && w.adaptive ? "Adapted from "+w.adaptive.base.title+" · "+api.duration(w.adaptive.base.minutes)+" originally" :
         [api.rideTypeLabel(w),api.duration(w.minutes),Math.round(window.RidePlanner.stress(w))+" TSS",w.adaptive?.reason?"Adapted":""].filter(Boolean).join(" · ");
       return '<li data-type="'+api.escape(w.type)+'"><div class="scheduled-when"><time datetime="'+api.escape(w.date)+'">'+date+'</time>'+
@@ -299,7 +300,7 @@
     }
   }
   function render(node,state,api) {
-    const model=window.RideWorkoutLibrary;
+    const model=library;
     if (!node.dataset.workspaceReady) {
       node.dataset.workspaceReady="true";
       const select=node.querySelector("#workout-focus");

@@ -138,7 +138,7 @@
       const found=latest.find(p=>valid(p.health[field])||field==='hrvStatus'&&benefitName(p.health[field]));
       if(!found) return;
       const [main,detail]=reading(found.health);
-      rows.push('<div><dt>'+label+'</dt><dd>'+esc(main)+'</dd><small>'+esc([date(found.date),detail].filter(Boolean).join(' · '))+'</small></div>');
+      rows.push('<div><dt>'+label+'</dt><dd>'+esc(main)+'<small>'+esc([date(found.date),detail].filter(Boolean).join(' · '))+'</small></dd></div>');
     }
     add('HRV status','hrvStatus',w=>[benefitName(w.hrvStatus),valid(w.hrvBalancedLow)&&valid(w.hrvBalancedHigh)?num(w.hrvBalancedLow)+'–'+num(w.hrvBalancedHigh)+' ms baseline':'']);
     add('Weekly HRV','hrvWeeklyAvg',w=>[num(w.hrvWeeklyAvg,1)+' ms',valid(w.hrv5MinHigh)?num(w.hrv5MinHigh)+' ms 5-min high':'']);

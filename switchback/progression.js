@@ -1,9 +1,9 @@
 /* Plan coverage is separate from the volume of all recorded rides. Only
    calendar matches, rider decisions and completion flags link a workout. */
 (function(root,factory) {
-  if (typeof module==="object" && module.exports) module.exports=factory(require("./planner"),require("./adaptive"),require("./workout-library"));
-  else root.SwitchbackProgress=factory(root.RidePlanner,root.RideAdaptive,root.RideWorkoutLibrary);
-})(globalThis,function(planner,adaptive,library) {
+  if (typeof module==="object" && module.exports) module.exports=factory(require("./planner"),require("./adaptive"),require("./workout-library"),require("./training-totals"));
+  else root.SwitchbackProgress=factory(root.RidePlanner,root.RideAdaptive,root.RideWorkoutLibrary,root.TrainingTotals);
+})(globalThis,function(planner,adaptive,library,totalsApi) {
   "use strict";
   const {addDays}=planner;
   const finite=Number.isFinite;
@@ -19,7 +19,7 @@
   };
   const number=n=>Math.round(n).toLocaleString("en-US");
   const tss=n=>finite(n)?number(n)+" TSS":"—";
-  const rideMinutes=r=>positive(r.movingMinutes)?r.movingMinutes:r.minutes;
+  const rideMinutes=totalsApi.movingMinutes;
   const rideLoad=r=>finite(r.tss) && r.tss>=0 ? r.tss : null;
   const planLoad=w=>finite(w.tss) && w.tss>=0 || positive(w.ifactor)?planner.stress(w):null;
   const focusName=w=>library.focuses[w.structure?.focus] || planner.rideTypes[w.plannedRide?.kind]?.label || library.focuses[w.type] || "Race";
@@ -32,7 +32,7 @@
   }
   function totals(plans,rides) {
     const planned=aggregate(plans,planLoad), recorded=aggregate(rides,rideLoad);
-    const duration=aggregate(rides,r=>positive(rideMinutes(r))?rideMinutes(r):null);
+    const duration=aggregate(rides,rideMinutes);
     return {
       time:[aggregate(plans,w=>w.minutes).value,duration.value],
       load:[planned.value,recorded.value],count:[plans.length,rides.length],
@@ -87,7 +87,7 @@
   const measures={time:["Moving time",minutes],load:["Training load",tss],count:["Rides",String]};
   function comparison(current,previous) {
     const pct=b=>b.percent==null?"—":b.percent+"%";
-    const stat=(label,value,line,prior)=>'<div><dt>'+label+'</dt><dd>'+value+'</dd><small>'+line+'</small><small>Prior · '+prior+'</small></div>';
+    const stat=(label,value,line,prior)=>'<div><dt>'+label+'</dt><dd>'+value+'<small>'+line+'</small><small>Prior · '+prior+'</small></dd></div>';
     const metric=key=>{
       const [name,fmt]=measures[key];
       const display=(b,i)=>{

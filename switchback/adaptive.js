@@ -19,6 +19,35 @@
   const cap = (n, min, max) => Math.max(min, Math.min(max, n));
   const positive = n => typeof n === "number" && Number.isFinite(n) && n > 0;
   const dayNumber = date => Date.parse(date + "T00:00:00Z") / DAY;
+  const rideFtp = (activity, working) => positive(activity.ftp) ? activity.ftp : working;
+  const hasPowerLoad = (activity, working) => positive(rideFtp(activity, working)) &&
+    (positive(activity.np) || positive(activity.avgPower));
+
+  // Report-only fields stay out of the persisted training snapshot. Join by
+  // provider ID or a reconciled alias, never by date, duration or ride title.
+  // Retain the source only while its enriched copy lives. A later report can
+  // remove its threshold without erasing a value native to the recording.
+  const ftpSources = new WeakMap();
+  function withRecordedFtp(activities, rideReports) {
+    if (!rideReports || !activities.length) return activities;
+    const thresholds = new Map();
+    for (const report of Array.isArray(rideReports) ? rideReports : Object.values(rideReports)) {
+      if (report?.id && positive(report.ftp)) thresholds.set(report.id,report.ftp);
+    }
+    let result = activities;
+    activities.forEach((row,i)=>{
+      const ftp = thresholds.get(row.id) ?? thresholds.get(row.aliases?.find(id=>thresholds.has(id)));
+      const source = ftpSources.get(row) || row;
+      if ((ftp ?? source.ftp) === row.ftp) return;
+      if (result === activities) result = activities.slice();
+      if (!ftp || ftp === source.ftp) result[i] = source;
+      else {
+        result[i] = {...source,ftp};
+        ftpSources.set(result[i], source);
+      }
+    });
+    return result;
+  }
 
   function powerLoadEstimate(activity, ftp) {
     if (positive(activity.tss) || !positive(activity.minutes) || !positive(ftp) || !isRecordedRide(activity)) return null;
@@ -35,14 +64,15 @@
   // Display-only copy. Calculate after merging providers so a recorded score wins,
   // and keep the underlying activity free of estimates tied to today's working FTP.
   function withPowerLoad(activity, ftp) {
-    const tss = powerLoadEstimate(activity, ftp);
+    const threshold = rideFtp(activity, ftp);
+    const tss = powerLoadEstimate(activity, threshold);
     if (tss === null) return activity;
     const metric = positive(activity.np) ? "normalized power" : "average power";
-    return {...activity, tss, tssSource:`Estimated from ${metric} at ${ftp} W FTP`};
+    return {...activity, tss, tssSource:`Estimated from ${metric} at ${threshold} W FTP (${positive(activity.ftp) ? "recorded" : "working"})`};
   }
 
   function activityLoad(activity, ftp) {
-    const estimate = powerLoadEstimate(activity, ftp);
+    const estimate = powerLoadEstimate(activity, rideFtp(activity, ftp));
     if (estimate !== null) return estimate;
     if (Number.isFinite(activity.tss) && activity.tss >= 0) return activity.tss;
     if (!positive(activity.minutes)) return 0;
@@ -91,7 +121,7 @@
         if (BIKE.has(base.type) || base.type === "race") target += planLoad(base);
       }
       for (const a of bucket.actuals) {
-        if (isRecordedRide(a) && (positive(a.tss) || (positive(ftp) && (positive(a.np) || positive(a.avgPower))))) {
+        if (isRecordedRide(a) && (positive(a.tss) || hasPowerLoad(a, ftp))) {
           recorded += activityLoad(a, ftp);
         }
       }
@@ -138,7 +168,7 @@
       const minutes = row.minutes;
       // Inferred IF is meaningful only with explicit load or cycling power.
       const cycling = isRecordedRide(row);
-      const measured = Number.isFinite(row.tss) || (cycling && positive(ftp) && (positive(row.np) || positive(row.avgPower)));
+      const measured = Number.isFinite(row.tss) || (cycling && hasPowerLoad(row, ftp));
       if (measured && cycling) measuredCycling += stress;
       if (measured && minutes >= 35 && stress / (minutes / 60 * 100) >= 0.82 ** 2) {
         hard = true;
@@ -155,7 +185,7 @@
     const assignments = new Map();
     for (const ride of rides) {
       const owners = new Set(scheduled.filter(w => ride.id && w.followUp?.choice === "replace" &&
-        w.followUp.activityIds.includes(ride.id)));
+        recordingHasId(ride,id=>w.followUp.activityIds.includes(id))));
       // A timed ride can begin just across midnight from its scheduled date.
       const timed = timedOwners.get(ride.id);
       if (timed) owners.add(timed);
@@ -371,12 +401,16 @@
     return next;
   }
 
+  function recordingHasId(row, matches) {
+    return matches(row.id) || row.aliases?.some(matches);
+  }
+
   function matchesFollowUp(row, actuals) {
     const follow = row.followUp;
     if (follow?.choice !== "keep" || !Array.isArray(follow.activityIds)) return false;
     const eligible = ridePrescription(row) ? actuals.filter(isRecordedRide) : actuals;
     const ids = new Set(follow.activityIds);
-    return eligible.length > 0 && eligible.every(a => ids.has(a.id));
+    return eligible.length > 0 && eligible.every(a => recordingHasId(a,id=>ids.has(id)));
   }
 
   function localMinute(date, time) {
@@ -442,8 +476,11 @@
       if (!plansByDay.has(day)) plansByDay.set(day, []);
       plansByDay.get(day).push({w, start, environment:rideEnvironment(w.title)});
     }
-    const candidates = new Map(), plansForActivity = new Map(), seen = new Set();
-    if (plansByDay.size) for (const a of activities) {
+    if (!plansByDay.size) return new Map();
+    // A rider's explicit replacement takes priority over later clock-based matches.
+    const seen = claimedRecordings(activities, new Map(), workouts, zone);
+    const candidates = new Map(), plansForActivity = new Map();
+    for (const a of activities) {
       if (!a.id || seen.has(a.id) || !positive(a.minutes) || !isRecordedRide(a)) continue;
       const start = activityMinute(a, zone);
       if (!Number.isFinite(start)) continue;
@@ -488,8 +525,7 @@
       }
     }
     if (reviewedDates.size) for (const a of rows) {
-      const reviewed = reviewedDates.get(a.id);
-      if (reviewed?.has(recordedRideStart(a, zone)?.date || a.date)) ids.add(a.id);
+      if (recordingHasId(a,id=>reviewedDates.get(id)?.has(recordedDay(a, zone)))) ids.add(a.id);
     }
     return ids;
   }
@@ -540,7 +576,8 @@
 
   function replan(workouts, options = {}) {
     options = {...defaults, ...options};
-    const {today, ftp, activities = [], wellness = [], pinnedIds = [], rideReviews = []} = options;
+    const {today, ftp, wellness = [], pinnedIds = [], rideReviews = []} = options;
+    const activities = withRecordedFtp(options.activities || [], options.rideReports);
     const start = dayNumber(today);
     if (!Number.isInteger(start) || new Date(start * DAY).toISOString().slice(0, 10) !== today) {
       throw new Error("Adaptive planning needs a valid local calendar date.");
@@ -571,10 +608,10 @@
       if (a.id) seen.add(a.id);
       const bucket = on(date);
       bucket.actuals.push(a);
-      if (fatigueReviews.has(String(a.id)) && isRecordedRide(a)) fatigueDates.add(day);
+      if (fatigueReviews.size && recordingHasId(a,id=>fatigueReviews.has(String(id))) && isRecordedRide(a)) fatigueDates.add(day);
       if (!claimedIds.has(a.id)) bucket.unlinked.push(a);
       if (isRecordedRide(a) && positive(a.minutes)) {
-        const measured = Number.isFinite(a.tss) || (positive(ftp) && (positive(a.np) || positive(a.avgPower)));
+        const measured = Number.isFinite(a.tss) || hasPowerLoad(a, ftp);
         recentRides.push({date, day, minutes:a.minutes, effort:measured ? Math.sqrt(activityLoad(a, ftp) / (a.minutes / 60 * 100)) : 0});
       }
     }
@@ -835,5 +872,5 @@
     }
     return {workouts:changes.length || reasonChanges.length ? output : workouts, changes, reasonChanges, days};
   }
-  return {replan, workoutVersions, restoreWorkoutVersion, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, recordedDay, inTimeZone, isRecordedRide, activityLoad, withPowerLoad, wellnessSignals, defaults};
+  return {replan, workoutVersions, restoreWorkoutVersion, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, recordedDay, inTimeZone, isRecordedRide, activityLoad, withPowerLoad, withRecordedFtp, wellnessSignals, defaults};
 });

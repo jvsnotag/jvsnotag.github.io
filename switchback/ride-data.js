@@ -17,7 +17,7 @@
   function family(group,unit,keys,convert=v=>v){
     for(const [key,name] of Object.entries(keys)) add(group,key,name,unit,r=>valid(r[key])?convert(r[key]):null);
   }
-  const duration=r=>r.movingSeconds>0?r.movingSeconds/60:r.movingMinutes>0?r.movingMinutes:r.minutes;
+  const duration=T.movingMinutes;
   const mph=v=>v*3.6/1.609344,feet=v=>v/.3048,fahrenheit=v=>v*1.8+32;
   const ratio=(a,b)=>valid(a)&&b>0?a/b:null;
   add('Ride','minutes','Moving time','min',duration);

@@ -94,16 +94,27 @@
       try { await revoke; }
       finally { root.location.reload(); }
     }
+    let dismissPanel;
     function panel(title, inside, kicker = "Rider account") {
+      // Login, reset and recovery reuse an open dialog. Replacing its contents
+      // does not fire "close", so cancel the old form before mounting the next.
+      dismissPanel?.();
       modal(modalHead(kicker,title) + '<div class="dialog-body" id="account-panel">' + inside +
         '<p class="notice" role="status" data-account-message hidden></p></div>');
       const section = root.document.getElementById("account-panel");
       const dialog = section.closest("dialog");
       const controller = new AbortController();
-      dialog.addEventListener("close", () => {
+      function dismiss() {
+        dismissPanel = undefined;
         controller.abort();
-        section.querySelectorAll("input[type=password]").forEach(input => { input.value = ""; });
-      },{once:true});
+        section.querySelectorAll("input[type=password], [data-recovery-output] input, [data-reset-code] textarea")
+          .forEach(input => { input.value = ""; });
+      }
+      dismissPanel = dismiss;
+      dialog.addEventListener("close", () => {
+        // A queued close from a previous opening must not cancel a new form.
+        if (!dialog.open || !section.isConnected) dismiss();
+      },{signal:controller.signal});
       const message = text => {
         const el = section.querySelector("[data-account-message]");
         el.hidden = !text; el.textContent = text;
@@ -132,7 +143,7 @@
           const result = await request("login",{method:"POST",authenticated:false,signal,
             body:{username:form.elements.username.value.trim(),password:form.elements.password.value}});
           form.elements.password.value = "";
-          if (signal.aborted) return;
+          if (signal.aborted || section.isConnected === false || section.closest("dialog")?.open === false) return;
           if (!result?.token || !validAccount(result))
             throw new Error("The account service returned an invalid session.");
           try { root.sessionStorage.setItem(storageKey,result.token); root.sessionStorage.removeItem(demoKey); }
@@ -145,7 +156,8 @@
       };
     }
 
-    const passwordField = '<label class="field">New password<input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>';
+    const passwordField = '<label class="field">New password<input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" aria-describedby="password-hint" required></label>'+
+      '<small id="password-hint">Use 12–256 characters. Choose a password different from your username.</small>';
     const currentField = '<label class="field">Current password<input name="currentPassword" type="password" autocomplete="current-password" required></label>';
     function submitPassword(form, action, message, signal) {
       form.onsubmit = async event => {
@@ -165,7 +177,7 @@
     function openPasswordReset() {
       const {section,message,signal} = panel("Reset password", `
         <p>Enter your saved recovery code or the one-time code your Switchback administrator gave you.</p>
-        <form><label class="field">Username<input name="username" autocomplete="username" required></label>
+        <form><label class="field">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
           <label class="field">Recovery code<input name="code" type="password" autocomplete="off" required></label>
           ${passwordField}
           <div class="dialog-actions"><button class="button primary" type="submit">Reset password</button>
@@ -225,7 +237,6 @@
       const output=section.querySelector("[data-reset-code]"), code=output.querySelector("textarea");
       const clearCode=()=>{ code.value=""; output.hidden=true; };
       picker.onchange=()=>{clearCode();message("");};
-      section.closest("dialog").addEventListener("close",clearCode,{once:true});
       try {
         const {riders}=await request("owner/rider-reset",{signal});
         if (signal.aborted) return;
@@ -287,7 +298,8 @@
       const content = (owner ? '<p>Manage owner connections in the private repository under <strong>Settings → Secrets and variables → Actions</strong>. Garmin imports and Intervals.icu workout delivery use separate secrets.</p>' :
           role === "admin" ? '<p>Use Admin to review account activity and manage rider access.</p>' :
           demo ? '<p>This sample calendar uses synthetic rides and no provider keys. Changes stay in this browser tab until you sign out.</p>' :
-          username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button></div></form>' : "") +
+          username ? '<form>'+cards+'<div class="dialog-actions"><button class="button primary" type="submit" disabled>Save connections</button>'+
+            '<button class="button" type="button" data-retry-connections hidden>Check connections again</button></div></form>' : "") +
         '<div class="dialog-actions">'+(username && !demo ? '<button class="button" data-password-settings>Password &amp; recovery</button>' : '')+
         '<button class="button" data-account-logout>Sign out</button></div>';
       const {section,message,signal} = target ? accountPage(target,content,pageSignal) :
@@ -300,12 +312,18 @@
       if (owner || demo || role === "admin") return;
       if (!username) return message("Your session could not be loaded. Retry the dashboard, or sign out.");
       const form = section.querySelector("form");
-      const submit = form.querySelector("button");
+      const submit = form.querySelector('[type="submit"]');
+      const retry = form.querySelector("[data-retry-connections]");
+      const fields = [...form.querySelectorAll("[data-provider]")];
+      function busy(pending) {
+        form.setAttribute("aria-busy",String(pending));
+        submit.disabled = pending;
+        fields.forEach(card=>{ card.disabled=pending; });
+      }
       function showConnections(values) {
+        if (Object.keys(providers).some(id=>typeof values?.[id]!=="boolean")) throw new Error("Connection status is unavailable.");
         for (const [id,label] of Object.entries(providers)) {
-          if (typeof values?.[id] !== "boolean") throw new Error("Connection status is unavailable.");
           const card = form.querySelector('[data-provider="'+id+'"]');
-          card.disabled = false;
           card.querySelector("[data-status]").textContent = values[id] ? "Key saved" : "No key saved";
           const remove = card.querySelector("[data-remove]");
           remove.hidden = !values[id];
@@ -316,10 +334,32 @@
           input.placeholder = values[id] ? "Enter a replacement key" : label + " API key";
           check.onchange = () => { input.disabled = check.checked; if (check.checked) input.value = ""; };
         }
-        submit.disabled = false;
+        busy(false);
       }
-      request("connections",{signal}).then(values=>{if (!signal.aborted) showConnections(values);})
-        .catch(err=>{if (!signal.aborted) message(err.message);});
+      async function checkConnections() {
+        if (retry.disabled) return;
+        retry.disabled=true;
+        busy(true);
+        fields.forEach(card=>{card.querySelector("[data-status]").textContent="Checking connection…";});
+        message("");
+        try {
+          const values=await request("connections",{signal});
+          if (signal.aborted) return;
+          showConnections(values);
+          if (!retry.hidden) {
+            retry.hidden=true;
+            form.elements.garmin.focus();
+          }
+        } catch (error) {
+          if (signal.aborted) return;
+          form.setAttribute("aria-busy","false");
+          fields.forEach(card=>{card.querySelector("[data-status]").textContent="Status unavailable";});
+          retry.disabled=retry.hidden=false;
+          message(supportMessage(error));
+        }
+      }
+      retry.onclick=checkConnections;
+      checkConnections();
       form.onsubmit = async event => {
         event.preventDefault();
         if (submit.disabled) return;
@@ -331,17 +371,30 @@
           input.value = "";
         }
         if (!Object.keys(changes).length) return message("Enter a key or select a connection to disconnect.");
-        submit.disabled = true;
+        busy(true);
+        message("Saving connections…");
+        retry.hidden=true;
         try {
           const result = await request("connections",{method:"PUT",body:changes,signal});
           if (signal.aborted) return;
-          clearTelemetry();
           showConnections(result);
           message("Connections saved. Your next sync will use these settings.");
-          refreshBoard();
         } catch (err) {
-          if (!signal.aborted) message(err.message);
-        } finally { submit.disabled = false; }
+          if (!signal.aborted) {
+            busy(false);
+            retry.disabled=retry.hidden=false;
+            for (const id of Object.keys(changes)) {
+              form.elements[id].closest("fieldset").querySelector("[data-status]").textContent="Save unconfirmed";
+            }
+            message(supportMessage(err)+(Object.values(changes).some(Boolean) ? " Re-enter any new keys to retry." : ""));
+          }
+          return;
+        } finally {
+          // A lost response can still mean a key was replaced or disconnected.
+          clearTelemetry();
+          if (Object.hasOwn(changes,"intervals")) root.RideLogs?.clearProviderData?.();
+        }
+        refreshBoard();
       };
     }
     async function cachedTelemetry(query, signal) {
@@ -374,10 +427,11 @@
       let id = activity.providerId, date = activity.providerDate || activity.date;
       if (!id) {
         const result = await activitySummaries(activity.date,activity.date,signal);
-        if (result.status !== "ok") return {...empty,status:result.status};
+        if (!["ok","partial"].includes(result.status)) return {...empty,status:result.status};
         const matched=root.RideTelemetry.mergeActivities([activity],result.activities)[0];
         id=matched.providerId;
         date=matched.providerDate || date;
+        if (!id && result.status==="partial") return {...empty,status:"partial"};
       }
       return id ? cachedTelemetry({id,date},signal) : {...empty,status:"unmatched"};
     }

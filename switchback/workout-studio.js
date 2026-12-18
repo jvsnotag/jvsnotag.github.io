@@ -90,9 +90,9 @@
       '<details class="studio-zones"><summary>Time in power zones</summary><dl>'+totals.map((s,i)=>
         '<div><dt><i class="studio-z'+i+'"></i>Z'+(i+1)+' · '+zoneNames[i]+'</dt><dd>'+clock(s)+'</dd></div>').join("")+'</dl></details>';
   }
-  function recordings(state) {
+  function recordings(state,matches) {
     const zone=planner.clock.zone(state.settings);
-    const matches=adaptive.matchPlannedRides(state.workouts,state.activities,zone);
+    matches??=adaptive.matchPlannedRides(state.workouts,state.activities,zone);
     const days=new Map();
     for (const a of adaptive.unlinkedActivities(state.activities,matches,state.workouts,zone)) {
       if (!adaptive.isRecordedRide(a)) continue;
@@ -393,6 +393,7 @@
     let pickerSearch="", pickerCategory="";
     function chooseCalendarWorkout() {
       const groups=calendarWorkoutGroups(initialLibrary.templates);
+      const templatesById=new Map(all.map(template=>[template.id,template]));
       const markup=groups.map(([key,label,templates])=>
         '<section data-picker-group="'+escape(key)+'"><h3>'+escape(label)+'</h3><div class="calendar-picker-grid">'+templates.map(template=>{
           const facts=library.metrics(template);
@@ -411,12 +412,12 @@
       function filter() {
         pickerSearch=search.value;
         pickerCategory=categories.value;
-        const query=pickerSearch.trim().toLowerCase();
+        const query=pickerSearch.trim();
         let found=false;
         for (const group of root.querySelectorAll("[data-picker-group]")) {
           let hasMatch=false;
           for (const option of group.querySelectorAll("[data-picker-template]")) {
-            option.hidden=!option.querySelector("strong").textContent.toLowerCase().includes(query);
+            option.hidden=!library.matchesSearch(templatesById.get(option.dataset.pickerTemplate),query);
             hasMatch||=!option.hidden;
           }
           group.hidden=!hasMatch || Boolean(pickerCategory && group.dataset.pickerGroup!==pickerCategory);
@@ -428,7 +429,7 @@
       categories.addEventListener("change",filter);
       filter();
       for (const option of root.querySelectorAll("[data-picker-template]")) option.addEventListener("click",()=>{
-        const chosen=all.find(template=>template.id===option.dataset.pickerTemplate);
+        const chosen=templatesById.get(option.dataset.pickerTemplate);
         if (!chosen) return;
         personal=initialLibrary.templates.find(template=>template.id===chosen.id);
         sourceDigest=JSON.stringify(personal || null);
@@ -547,5 +548,5 @@
     else if (["edit","create","duplicate"].includes(options.mode) && api.canEdit()) editor();
     else details();
   }
-  return {open,chart,zoneIndex,zoneDurations,workoutZoneTimes,canEditScheduled,schedulePreview,parseClock};
+  return {open,chart,zoneIndex,zoneDurations,workoutZoneTimes,recordings,canEditScheduled,schedulePreview,parseClock};
 });

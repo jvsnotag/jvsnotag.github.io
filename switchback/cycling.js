@@ -15,7 +15,7 @@
     const n=Math.round(value);
     return n>=60?Math.floor(n/60)+'h '+String(n%60).padStart(2,'0')+'m':n+' min';
   };
-  const moving=r=>positive(r.movingMinutes)?r.movingMinutes:r.minutes;
+  const moving=T.movingMinutes;
   const power=r=>r.avgPower??r.avgWatts;
   const mi=km=>km/1.609344, ft=m=>m/.3048;
   const source=r=>r.source || (/^garmin-/.test(r.id)?'Garmin Connect':'Imported recording');
@@ -23,20 +23,20 @@
   const ranges=[4,12,26,52];
   const metrics=[
     // key, name, unit, summary, number of decimal places, reading, accept zero
-    ['minutes','Moving time','min','sum',0,moving],
+    ['minutes','Moving time','min','sum',0,moving,true],
     ['distance','Distance','mi','sum',1,r=>valid(r.km)?mi(r.km):null,true],
     ['ascent','Climbing','ft','sum',0,r=>valid(r.ascent)?ft(r.ascent):null,true],
     ['tss','Training load','TSS','sum',0,null,true],
     ['rides','Rides','','count',0],
-    ['speed','Average speed','mph','weighted',1,r=>positive(r.km)&&positive(moving(r))?mi(r.km)*60/moving(r):null],
-    ['avgPower','Average power','W','weighted',0,power],
-    ['np','Ride normalized power','W','weighted',0],
-    ['cadence','Average cadence','rpm','weighted',0],
+    ['speed','Average speed','mph','weighted',1,r=>valid(r.speed)?mi(3.6*r.speed):valid(r.km)&&positive(moving(r))?mi(r.km)*60/moving(r):null,true],
+    ['avgPower','Average power','W','weighted',0,power,true],
+    ['np','Ride normalized power','W','weighted',0,null,true],
+    ['cadence','Average cadence','rpm','weighted',0,null,true],
     ['avgHR','Average heart rate','bpm','weighted',0],
     ['maxHR','Peak heart rate','bpm','max',0],
-    ['intensityFactor','Intensity','% FTP','weighted',1,r=>positive(r.intensityFactor)?100*r.intensityFactor:positive(r.ftp)&&positive(r.np)?100*r.np/r.ftp:null],
-    ['efficiency','Efficiency factor','W/bpm','weighted',2,r=>positive(r.efficiency)?r.efficiency:positive(r.avgHR)&&positive(r.np)?r.np/r.avgHR:null],
-    ['variability','Variability index','','weighted',2,r=>positive(r.variability)?r.variability:positive(r.np)&&positive(power(r))?r.np/power(r):null],
+    ['intensityFactor','Intensity','% FTP','weighted',1,r=>valid(r.intensityFactor)?100*r.intensityFactor:positive(r.ftp)&&valid(r.np)?100*r.np/r.ftp:null,true],
+    ['efficiency','Efficiency factor','W/bpm','weighted',2,r=>valid(r.efficiency)?r.efficiency:positive(r.avgHR)&&valid(r.np)?r.np/r.avgHR:null,true],
+    ['variability','Variability index','','weighted',2,r=>valid(r.variability)?r.variability:valid(r.np)&&positive(power(r))?r.np/power(r):null,true],
     ['trainingEffect','Aerobic training effect','','average',1,null,true],
     ['anaerobicEffect','Anaerobic training effect','','average',1,null,true],
     ['rpe','Perceived effort','','average',1],
@@ -47,9 +47,9 @@
     ['carbsIngested','Carbohydrate consumed','g','sum',0,null,true],
     ['garminLoad','Garmin exercise load','','sum',0,null,true],
     ['trimp','Training impulse','TRIMP','sum',0,null,true],
-    ['maxPower','Peak power','W','max',0],
-    ['maxSpeed','Peak speed','mph','max',1,r=>positive(r.maxSpeed)?mi(3.6*r.maxSpeed):null],
-    ['maxCadence','Peak cadence','rpm','max',0],
+    ['maxPower','Peak power','W','max',0,null,true],
+    ['maxSpeed','Peak speed','mph','max',1,r=>valid(r.maxSpeed)?mi(3.6*r.maxSpeed):null,true],
+    ['maxCadence','Peak cadence','rpm','max',0,null,true],
     ['avgLeftBalance','Left pedal balance','%','weighted',1,r=>r.avgLeftBalance<=100?r.avgLeftBalance:null,true],
     ['avgRespirationRate','Breathing rate','br/min','weighted',1],
     ['descent','Descending','ft','sum',0,r=>valid(r.descent)?ft(r.descent):null,true],

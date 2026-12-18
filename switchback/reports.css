@@ -29,7 +29,7 @@ details.rp-card > summary { margin:0; }
 .rp-toolbar { justify-content:flex-end; }
 .rp-section-head { justify-content:space-between; margin:1rem 0; }
 .rp-section-head h2 { margin:0; }
-.rp-control { display:inline-flex; align-items:center; gap:.5rem; font-weight:600; }
+.rp-control { display:inline-flex; align-items:center; gap:.5rem; max-width:100%; font-weight:600; }
 .rp-control select { max-width:100%; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:.55rem .65rem; font:inherit; }
 .rp-plot { margin:.8rem 0 0; }
 .rp-plot svg { width:100%; max-height:310px; display:block; }
@@ -71,6 +71,8 @@ details.rp-card > summary { margin:0; }
 @media(max-width:480px) {
   .rp-guide-grid { grid-template-columns:1fr; }
   .rp-toolbar { justify-content:flex-start; }
+  .rp-control:has(select,input[type="date"]) { display:grid; gap:.25rem; min-width:0; }
+  .rp-control :is(select,input[type="date"]) { min-width:0; min-height:44px; }
   .rp-grid text { font-size:18px; }
 }
 
@@ -84,6 +86,7 @@ details.rp-card > summary { margin:0; }
 .home-card { display:flex; flex-direction:column; align-items:stretch; }
 .home-card h3,.home-tile h3 { font-size:.88rem; font-weight:650; margin:0 0 .6rem; color:var(--muted); }
 .home-today { background:var(--primary-container); }
+.home-page .home-today :is(h3,small,p,.home-link) { color:var(--on-primary-container); }
 .home-feature,.home-tile strong { display:block; font-size:clamp(1.35rem,2.1vw,2rem); letter-spacing:-.04em; line-height:1.18; font-variant-numeric:tabular-nums; }
 .home-page small,.home-card p { color:var(--muted); }
 .home-feature small { font-size:1rem; }
@@ -181,6 +184,7 @@ details.rp-card > summary { margin:0; }
 .week-primary dt,.week-details-grid dt,.week-zones dt,.week-overview small { color:var(--muted); font-size:.8125rem; }
 .week-primary dd,.week-details-grid dd,.week-zones dd { margin:.1rem 0 0; font-weight:650; font-variant-numeric:tabular-nums; }
 .week-primary dd { font-size:1.1rem; }
+.week-overview dd small { display:block; font-weight:400; }
 .week-more { margin-top:.85rem; border-top:1px solid var(--line); padding-top:.6rem; }
 .week-more summary { color:var(--pine); font-weight:600; font-size:.875rem; cursor:pointer; width:fit-content; }
 .week-more h4 { margin-top:.95rem; font-size:.875rem; }

@@ -39,11 +39,12 @@
     const {maxPower,efforts}=analysis.sessionEfforts(row,detail,parts.watts);
     const avgPower=first(a.avgPower,a.avgWatts,power.mean);
     const weight=[a.weightKg,context.weightKg].find(positive);
-    const moving=[a.movingSeconds,a.movingMinutes*60].find(positive);
+    const moving=first(a.movingSeconds,scale(a.movingMinutes,60));
     const duration=[a.timerSeconds,a.minutes*60,moving,a.elapsedSeconds,models[0]?.end].find(positive);
-    const avgSpeed=first(scale(a.speed,3.6),scale(a.km,3600/(moving || duration)),speed.mean);
+    const speedSeconds=moving??duration;
+    const avgSpeed=first(scale(a.speed,3.6),positive(speedSeconds)?scale(a.km,3600/speedSeconds):null,speed.mean);
     const maxSpeed=first(scale(a.maxSpeed,3.6),speed.max);
-    const ftp=[a.ftp,(avgPower!=null || efforts.length)?context.ftp:null].find(positive);
+    const ftp=[a.ftp,(avgPower!=null || first(a.np)!=null || efforts.length)?context.ftp:null].find(positive);
     const intensity=first(a.intensityFactor,a.ifactor,first(a.np)/ftp);
     const top=[],stats=[];
     function add(label,value,main=false) {
@@ -67,7 +68,7 @@
     add("Intensity factor",format(intensity,"",2));
     add(/estimat|reconstruct/i.test(a.tssSource || "")?"Est. training stress":"Training stress",format(a.tss,"TSS",1));
     add(Number.isFinite(a.workKj)?"Mechanical work":"Sampled work",format(first(a.workKj,power.total/1000),"kJ",1));
-    if (moving) add("Moving time",elapsed(moving));
+    if (moving!=null) add("Moving time",elapsed(moving));
     if (positive(a.elapsedSeconds) && Math.round(a.elapsedSeconds)!==Math.round(duration)) add("Elapsed time",elapsed(a.elapsedSeconds));
     if (power.seconds && ftp) add(a.ftp>0?"Above ride FTP":"Above current FTP",elapsed(parts.watts.reduce((t,p)=>t+(p.v>ftp?p.b-p.a:0),0)));
     const zones=[];

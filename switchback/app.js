@@ -166,6 +166,13 @@
     }
     body.prepend(scroll);
     if (!d.open) d.showModal();
+    else {
+      // Replacing a dialog step removes the focused control without re-running
+      // showModal's native focus handling. Keep keyboard focus in the new step.
+      const initial=content.querySelector("[autofocus]") || heading.querySelector("h2");
+      if (initial?.matches("h2")) initial.tabIndex=-1;
+      initial?.focus({preventScroll:true});
+    }
   }
   function close() { if ($("#dialog").open) $("#dialog").close(); }
   // If another tab moves a session or syncs a ride, refresh this tab's working copy.
@@ -570,6 +577,8 @@
       const rows=window.RideTelemetry.mergeActivities(week.rides,provider,{matchedOnly:true,preferPowerZones:true});
       if (rows.length) recorded.innerHTML=zoneChart("Recorded",window.TrainingTotals.powerZoneGroups(rows),week.rides.length);
       if (result.status==="unavailable") recorded.insertAdjacentHTML("beforeend",unavailable);
+      else if (result.status==="partial") recorded.insertAdjacentHTML("beforeend",
+        '<p class="zone-note" data-zone-error>Some Intervals.icu readings are missing. Totals use available recordings. Reopen to retry.</p>');
       else recorded.dataset.zoneLoad="done";
     } catch {
       if (active()) recorded.insertAdjacentHTML("beforeend",unavailable);
@@ -584,7 +593,7 @@
     const range=duration(minutes)+(target>0?" of "+duration(target):"");
     const percent=target>0?number(100*minutes/target)+"% of planned time":totals.hasPlan?"Rest scheduled":"No time target";
     const stressNote=totals.hasPlan?number(totals.goal)+" TSS goal":"No stress target";
-    const metric=(label,value,note="")=>'<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd>'+(note?'<small>'+escape(note)+'</small>':'')+'</div>';
+    const metric=(label,value,note="")=>'<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+(note?'<small>'+escape(note)+'</small>':'')+'</dd></div>';
     const coverage=(label,field,scale,unit,digits=0)=>{
       const rows=records.filter(r=>known(r[field]) && r[field]>=0);
       return rows.length?metric(label,number(sum(rows,r=>r[field])*scale,digits)+" "+unit,rows.length<records.length?rows.length+" of "+records.length+" sessions":""):"";
@@ -1151,16 +1160,24 @@
       document.getElementById(link.dataset.section).hidden=!selected;
     });
   }
+  function canRateRide(activity) {
+    return canEdit() && activity.id && activity.minutes>=1 && window.RideAdaptive.isRecordedRide(activity) &&
+      window.RideAdaptive.recordedDay(activity,riderZone())<=today;
+  }
   function reviewableRide(activity) {
-    return canEdit() && activity.id && activity.date<=today && activity.minutes>=1 && window.RideAdaptive.isRecordedRide(activity);
+    return canRateRide(activity) && Math.round(activity.minutes)<=1440;
   }
   function rideReview(activity, timedMatch) {
     const library=window.RideWorkoutLibrary;
     const id=String(activity.id);
-    const saved=state.settings.rideReviews?.find(review=>review.activityId===id);
-    const candidates=state.workouts.filter(w=>w.date===(window.RideAdaptive.recordedRideStart(activity)?.date || activity.date) &&
+    const date=window.RideAdaptive.recordedDay(activity,riderZone());
+    const keys=recordingKeys(activity);
+    const saved=state.settings.rideReviews?.find(review=>review.activityId===id) ||
+      state.settings.rideReviews?.find(review=>keys.includes(review.activityId));
+    const otherReviews=()=> (state.settings.rideReviews || []).filter(row=>!keys.includes(row.activityId));
+    const candidates=state.workouts.filter(w=>w.date===date &&
       Object.hasOwn(library.reviewFocuses,w.type) && !w.plannedRide && !w.fixed &&
-      (!w.followUp || w.followUp.activityIds.includes(id)));
+      (!w.followUp || (replaced(w) && keys.some(key=>w.followUp.activityIds.includes(key)))));
     const linked=candidates.find(w=>w.followUp?.choice==="replace") || (candidates.length===1 && !timedMatch ? candidates[0] : null);
     const options=(values,selected)=>Object.entries(values).map(([value,label])=>
       '<option value="'+value+'"'+(selected===value?' selected':'')+'>'+escape(label)+'</option>').join("");
@@ -1188,7 +1205,6 @@
         if (!canEdit() || !window.RideAdaptive.isRecordedRide(activity)) return;
         if (linked && !state.workouts.includes(linked)) {$("#ride-review-error").textContent="The calendar changed. Open this ride again.";return;}
         const {focus,outcome,rating,reason}=Object.fromEntries(new FormData(form));
-        const previous=state.settings.rideReviews || [];
         let workSeconds, interval;
         if (linked?.type===focus && outcome!=="unstructured") {
           try {
@@ -1200,14 +1216,14 @@
           }
         }
         try {
-          const review={activityId:id,date:activity.date,focus,outcome,rating,reason,
+          const review={activityId:id,date,focus,outcome,rating,reason,
             minutes:Math.round(activity.minutes),...(workSeconds ? {workSeconds} : {}),...(interval ? {interval} : {})};
-          const rideReviews=library.reviews([...previous.filter(row=>row.activityId!==id).slice(-599),review]);
+          const rideReviews=library.reviews([...otherReviews().slice(-599),review]);
           if (applyPlan({workouts:state.workouts,settings:{rideReviews}})) {activityDetails(id);notify("Ride review saved.");}
         } catch (error) {$("#ride-review-error").textContent=error.message;}
       };
       $("#remove-ride-review")?.addEventListener("click",()=>{
-        const rideReviews=(state.settings.rideReviews || []).filter(row=>row.activityId!==id);
+        const rideReviews=otherReviews();
         if (applyPlan({workouts:state.workouts,settings:{rideReviews}})) {activityDetails(id);notify("Ride review cleared.");}
       });
     }
@@ -1258,10 +1274,28 @@
       ["Scheduled start",weekday(planned.date)+" · "+timeLabel(planned.plannedRide.startTime)+" "+P.clock.label(riderZone())],
       ["Recorded start",weekday(recordedStart.date)+" · "+timeLabel(recordedStart.time)+" "+P.clock.label(riderZone())]);
     const review=reviewableRide(a) ? rideReview(a,planned) : null;
+    const reviewLimit=!review && canRateRide(a) ? notice("Effort reviews support rides up to 24 hours. You can still analyze the full recording.") : "";
+    const ids=recordingKeys(a);
+    const replacement=canEdit() && state.workouts.find(w=>replaced(w) && ids.some(key=>w.followUp.activityIds.includes(key)));
+    const restore=replacement ? '<p>This recording replaced <strong>'+escape(replacement.title)+'</strong> on '+
+      escape(weekday(replacement.date))+'. Restoring the workout keeps the recording.</p>'+
+      '<button type="button" class="button" id="restore-replaced-workout">Restore planned workout</button>' : "";
     modal(modalHead("Recorded activity · "+weekday(recordedStart?.date || a.date),a.title)+'<div class="dialog-body">'+
       '<div data-ride-profile class="ride-report"></div>'+(metrics.length?'<div class="ride-metrics">'+metricRows(metrics)+'</div>':"")+
       '<div class="dialog-actions"><button type="button" class="button primary" data-analyze="'+escape(a.id)+'">Analyze activity</button></div>'+
-      (review?.html || "")+'</div>');
+      restore+(review?.html || reviewLimit)+'</div>');
+    if (replacement) {
+      const workouts=state.workouts;
+      $("#restore-replaced-workout").onclick=()=>{
+        if (!canEdit() || workouts!==state.workouts || today!==trainingDate()) {
+          close();notify("Your calendar changed. Open the recording again.");return;
+        }
+        const {followUp,...restored}=replacement;
+        if (!applyPlan({workouts:workouts.map(w=>w===replacement ? restored : w)})) return;
+        close();
+        scheduleUndo(workouts,"Planned workout restored. Recording kept.");
+      };
+    }
     showRecording(a);
     review?.bind();
   }
@@ -1388,7 +1422,7 @@
     }
     $("#replace-recorded-workout")?.addEventListener("submit", event => {
       event.preventDefault();
-      if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
+      if (state.workouts.includes(w) && setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
       else notify("Your calendar changed. Open the workout again.");
     });
   }
@@ -1449,8 +1483,11 @@
       const actual=new Set(recorded.map(a=>String(a.id)));
       if (!ids.length || ids.length!==actual.size || ids.some(activityId=>!actual.has(activityId))) return false;
     }
-    const updated=state.workouts.map(w=>w===workout ? {...w,followUp:{choice,activityIds:ids}} : w);
-    return applyPlan({workouts:replan(updated).workouts});
+    const before=state.workouts;
+    const updated=before.map(w=>w===workout ? {...w,followUp:{choice,activityIds:ids}} : w);
+    if (!applyPlan({workouts:updated})) return false;
+    scheduleUndo(before,choice==="replace" ? "Recording linked to the planned workout." : "Workout kept on the calendar.");
+    return true;
   }
   function forecastReview(result, previousRows) {
     const before=new Map(previousRows.map(w=>[w.id,w]));
@@ -1554,7 +1591,7 @@
     undo.dataset.action="undo";
     $("#toast").append(undo);
     clearTimeout(notificationTimer);
-    notificationTimer=setTimeout(()=>{$("#toast").hidden=true;},20000);
+    notificationTimer=setTimeout(()=>{$("#toast").hidden=true;undoMove=null;},20000);
   }
   function replaceableSessions(date) {
     return state.workouts.filter(w => w.date===date && !w.fixed && !w.plannedRide && !w.done && !w.pinned &&
@@ -1960,6 +1997,12 @@
   });
   const menu=$("#workspace-menu");
   const setMenu=open=>menu.setAttribute("aria-expanded",String(open));
+  const reportsMenu=$("#data-reports");
+  document.addEventListener("focusin",event=>{
+    if (menu.getAttribute("aria-expanded")==="true" && !event.target.closest(".masthead")) setMenu(false);
+    if (!jumpPicker.hidden && !event.target.closest("#calendar-date-picker,#calendar-jump")) setJumpOpen(false);
+    if (reportsMenu.open && !reportsMenu.contains(event.target)) reportsMenu.open=false;
+  });
   $("#plan-picker").addEventListener("change",event=>{
     selectedPlanId=event.target.value;
     renderPlanSummary();
@@ -1968,6 +2011,9 @@
     if (event.key==="Escape" && menu.getAttribute("aria-expanded")==="true") {
       setMenu(false);
       menu.focus();
+    } else if (event.key==="Escape" && reportsMenu.open) {
+      reportsMenu.open=false;
+      $("#reports-label").focus();
     }
   });
   function selectCalendarDay(date) {
@@ -2108,8 +2154,8 @@
       if (applyPlan({workouts:result.workouts})) {close();notify("This workout can adapt again.");}
       return;
     }
-    if(b.dataset.action==="undo" && canEdit() && undoMove){
-      if (state.workouts!==undoMove.after || state.activities!==undoMove.activities || state.wellness!==undoMove.wellness ||
+    if(b.dataset.action==="undo" && canEdit()){
+      if (!undoMove || state.workouts!==undoMove.after || state.activities!==undoMove.activities || state.wellness!==undoMove.wellness ||
           JSON.stringify(state.settings)!==undoMove.settings || trainingDate()!==undoMove.today) {
         undoMove=null;notify("Your training data changed. Undo is unavailable.");return;
       }
@@ -2260,6 +2306,9 @@
   function applyPublicData(doc) {
     if (!signedIn()) return;
     Object.assign(state,window.RidePublicBoard.toState(doc));
+    // Keep calendar previews, workout editors and the sync runner on the same
+    // ride-specific thresholds without writing reports into the board.
+    state.activities=window.RideAdaptive.withRecordedFtp(state.activities,riderReports.rides);
     const changed=boardWritable && autoZoneChanged();
     if (changed) useDeviceZone();
     updateTrainingDay();
@@ -2356,6 +2405,15 @@
             if (reportsRevision !== revision) {
               reportsRevision = revision;
               riderReports = reports || {};
+              if (boardLoaded) {
+                // A revision can change the private report without a board edit.
+                const activities=window.RideAdaptive.withRecordedFtp(state.activities,riderReports.rides || []);
+                if (activities!==state.activities) {
+                  state.activities=activities;
+                  state.workouts=replan(state.workouts).workouts;
+                  undoMove=null;
+                }
+              }
               refreshRecords();
               if (boardLoaded && view!=="help") render();
             }

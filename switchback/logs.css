@@ -74,6 +74,7 @@
 .sl-page .sl-search input { width: 100%; padding-left: 2.05rem; }
 .sl-page select { padding-right: 2.15rem; }
 .sl-scroll { overflow: auto; }
+.sl-scroll:focus-visible { outline-offset:-3px; }
 .sl-table { width: 100%; border-collapse: collapse; font-size: .87rem; text-align: left; }
 .sl-table th {
   text-align: left;
