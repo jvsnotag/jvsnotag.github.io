@@ -68,18 +68,18 @@
 .builder-error { color: var(--error); }
 .builder-scroll { overflow: auto; max-height: 42vh; margin: .5rem 0 .85rem; border: 1px solid var(--line); border-radius: 8px; }
 .builder-week-detail + .builder-week-detail { border-top: 1px solid var(--line); }
-.builder-week-detail summary {
+.builder-week-detail > summary {
   display: grid; grid-template-columns: .7rem minmax(6rem, 1.2fr) minmax(3.2rem, 1fr) auto;
   align-items: center; gap: .5rem; padding: .65rem; cursor: pointer; font-size: .86rem;
 }
-.builder-week-detail summary::-webkit-details-marker { display: none; }
-.builder-week-detail summary::before { content: "›"; color: var(--pine); font-weight: 750; }
-.builder-week-detail[open] summary { background: var(--soft); }
-.builder-week-detail[open] summary::before { transform: rotate(90deg); }
-.builder-week-detail summary span:last-child { color: var(--muted); text-align: right; font-size: .8rem; }
+.builder-week-detail > summary::-webkit-details-marker { display: none; }
+.builder-week-detail > summary::before { content: "›"; color: var(--pine); font-weight: 750; }
+.builder-week-detail[open] > summary { background: var(--soft); }
+.builder-week-detail[open] > summary::before { transform: rotate(90deg); }
+.builder-week-detail > summary span:last-child { color: var(--muted); text-align: right; font-size: .8rem; }
 .builder-sessions { list-style: none; padding: .35rem .8rem; margin: 0; }
 .builder-sessions li { display: grid; grid-template-columns: 2.2rem 1fr auto; align-items: baseline; gap: .4rem; padding: .3rem 0; font-size: .81rem; }
-.builder-sessions span { color: var(--muted); }
+.builder-sessions li > span { color: var(--muted); }
 @media (max-width: 660px) {
   .builder-day-row { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .builder-day-name { grid-column: 1 / -1; min-height: 26px; }
@@ -97,7 +97,7 @@
   .builder-time-off { flex-wrap: wrap; }
   .builder-time-off .field { min-width: 110px; }
   .builder-event-grid input { width: 100%; }
-  .builder-week-detail summary { gap: .3rem; font-size: .77rem; grid-template-columns: .5rem minmax(4.25rem, 1fr) minmax(3.5rem, 1fr) .9fr; }
+  .builder-week-detail > summary { gap: .3rem; font-size: .77rem; grid-template-columns: .5rem minmax(4.25rem, 1fr) minmax(3.5rem, 1fr) .9fr; }
   .builder-level { display: none; }
 }
 @media (max-width: 380px) {

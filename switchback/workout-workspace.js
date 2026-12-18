@@ -178,10 +178,11 @@
       const blocked=result.blocked;
       if (blocked) return '<div class="adaptive-result"><div><h3>'+ (workout.type==="rest"?"Rest day":"Calendar commitment")+'</h3>'+
         '<p>'+api.escape(blocked)+'</p><a href="#calendar" data-nav="calendar" data-plan-week="'+api.escape(date.value)+'">View this week</a></div></div>';
-      const reason=[result.durationNote,result.progressNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(" ");
+      const why=window.RideWorkoutWhy?.render(workout,{preview:result,ftp:state.settings.ftp});
+      const reason=[result.focusReason,result.durationNote,result.progressNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(" ");
       const chart=workout.type==="rest" ? "" : profile(window.RideZwift.templateFromWorkout(workout));
-      return '<div class="adaptive-result" data-type="'+api.escape(workout.type)+'"><div><h3>'+api.escape(workout.title)+'</h3><p>'+
-        api.escape(workout.notes || "")+'</p>'+(reason?'<p class="adaptive-reason">'+api.escape(reason)+'</p>':'')+
+      return '<div class="adaptive-result" data-type="'+api.escape(workout.type)+'"><div><h3>'+api.escape(library.displayTitle(workout))+'</h3><p>'+
+        api.escape(workout.notes || "")+'</p>'+(why || (reason?'<p class="adaptive-reason">'+api.escape(reason)+'</p>':''))+
         '<p class="adaptive-evidence">'+api.escape(evidence.count+" recorded "+(evidence.count===1?"activity":"activities")+" · "+evidence.load+
           " estimated load points in the seven days through "+api.formatDate(evidence.end))+'</p>'+
         '<button class="button" type="button" data-suggested-focus="'+api.escape(focus)+'">Review suggestion</button>'+
@@ -210,7 +211,7 @@
         [api.rideTypeLabel(w),api.duration(w.minutes),Math.round(window.RidePlanner.stress(w))+" TSS",w.adaptive?.reason?"Adapted":""].filter(Boolean).join(" · ");
       return '<li data-type="'+api.escape(w.type)+'"><div class="scheduled-when"><time datetime="'+api.escape(w.date)+'">'+date+'</time>'+
         (w.plannedRide?.startTime?'<small>'+api.escape(api.timeLabel(w.plannedRide.startTime)+' '+window.RidePlanner.clock.label())+'</small>':'')+'</div>'+
-        '<div class="scheduled-title"><button data-workout="'+id+'" type="button">'+api.escape(w.title)+'</button><small>'+api.escape(detail)+'</small></div>'+
+        '<div class="scheduled-title"><button data-workout="'+id+'" type="button">'+api.escape(library.displayTitle(w))+'</button><small>'+api.escape(detail)+'</small></div>'+
         (edit?'<button type="button" class="button" data-edit-session="'+id+'">Edit workout</button>':'<button type="button" class="button" data-workout="'+id+'">View details</button>')+
         '</li>';
     }).join("")+'</ul>'+pageNav(rides.length);

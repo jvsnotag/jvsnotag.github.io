@@ -55,22 +55,37 @@
     while (ids.has(id)) id = stem+'-'+ ++ordinal;
     return id;
   }
-  function recommendedFocus(state,date,previous,phase,adaptive,plan,availability) {
-    if (previous?.type==='rest') return 'recovery';
+  function recommendedFocus(state,date,previous,phase,adaptive,plan,availability,commitment) {
+    if (commitment && !previous) {
+      const demand = commitment.tss>=85 ? Math.round(commitment.tss)+" estimated TSS" :
+        "an estimated intensity factor of "+Number(commitment.ifactor).toFixed(2);
+      return {type:"recovery",focusReason:`A ride with ${demand} is already scheduled that day. A recovery spin keeps the extra effort low.`};
+    }
+    if (previous?.type==='rest') return {type:"recovery",focusReason:"The calendar already reserves this day for rest."};
     const recent = state.activities.filter(a=>a.date>=dayOffset(date,-7) && a.date<date);
     const yesterday = dayOffset(date,-1);
     const priorLoad = recent.filter(a=>a.date===yesterday).reduce((sum,a)=>sum + adaptive.activityLoad(a,state.settings?.ftp),0);
-    if (priorLoad >= 85) return 'recovery';
+    if (priorLoad >= 85) return {type:"recovery",focusReason:`The previous day totaled ${Math.round(priorLoad)} load points. At 85 or more, Switchback suggests a recovery spin.`};
     const original = previous?.adaptive?.base || previous;
-    if (original && Object.hasOwn(zones,original.type)) return original.structure?.focus || original.type;
+    if (original && Object.hasOwn(zones,original.type)) {
+      const type=original.structure?.focus || original.type;
+      return {type,focusReason:`This alternate keeps the original ${zones[type]} focus.`};
+    }
     const quality = new Set(['race','vo2','tempo','threshold']);
-    const nearSession = state.workouts.some(w=>w.date>=dayOffset(date,-2) && w.date<=dayOffset(date,2) && (quality.has(w.type)||w.minutes>=150));
+    const nearSession = state.workouts.find(w=>w.date>=dayOffset(date,-2) && w.date<=dayOffset(date,2) && (quality.has(w.type)||w.minutes>=150));
     const rideDays = new Set(recent.filter(adaptive.isRecordedRide).map(a=>a.date));
-    if (nearSession || rideDays.size<2 || /recover|taper/i.test(phase) || (availability && availability.role !== 'quality')) return 'endurance';
-    if (availability?.role === 'quality' && plan?.goal === 'vo2') return 'vo2';
-    if (/build/i.test(phase)) return 'threshold';
-    if (/race prep|specialty/i.test(phase)) return 'tempo';
-    return 'endurance';
+    if (nearSession) {
+      const session = nearSession.minutes>=150 ? `A ${nearSession.minutes}-minute session` : "A demanding session";
+      const when = nearSession.date===date ? "on this day" : "within two days of this ride";
+      return {type:"endurance",focusReason:`${session} falls ${when}. Endurance keeps harder efforts spaced apart.`};
+    }
+    if (rideDays.size<2) return {type:"endurance",focusReason:`The seven days before this date include ${rideDays.size ? "one recorded riding day" : "no recorded rides"}. Switchback suggests endurance with fewer than two riding days on record.`};
+    if (/recover|taper/i.test(phase)) return {type:"endurance",focusReason:`Your ${phase} phase calls for lighter training. Endurance keeps the effort steady.`};
+    if (availability && availability.role !== 'quality') return {type:"endurance",focusReason:"Your plan leaves intervals off this day, so the suggestion stays aerobic."};
+    if (availability?.role === 'quality' && plan?.goal === 'vo2') return {type:"vo2",focusReason:"Your plan sets this day aside for harder work. VO₂ max intervals match your goal of improving aerobic power."};
+    if (/build/i.test(phase)) return {type:"threshold",focusReason:"Your Build phase has room for a harder session. Threshold intervals work on holding a strong, steady pace."};
+    if (/race prep|specialty/i.test(phase)) return {type:"tempo",focusReason:"Tempo lets you practice sustained pacing as you prepare to race."};
+    return {type:"endurance",focusReason:"Endurance is the starting point when the plan has no specific interval focus for this day."};
   }
   function preview(state,options,adaptive) {
     const zone=planner.clock.zone(state.settings);
@@ -93,8 +108,9 @@
     const evidence = weekEvidence(state.activities,date,today,state.settings?.ftp,adaptive);
     const phase = previous?.phase || state.workouts.filter(w=>w.date>=dayOffset(date,-6) && w.date<=date && w.phase)
       .sort((a,b)=>b.date.localeCompare(a.date))[0]?.phase || "";
-    const hardCommitment = timed && occupying.some(w=>w.plannedRide && (w.tss>=85 || w.ifactor>=.80));
-    const type = focus==='auto' ? hardCommitment && !previous ? "recovery" : recommendedFocus(state,date,previous,phase,adaptive,plan,availability) : focus;
+    const hardCommitment = occupying.find(w=>w.plannedRide && (w.tss>=85 || w.ifactor>=.80));
+    const {type,focusReason} = focus==='auto' ? recommendedFocus(state,date,previous,phase,adaptive,plan,availability,hardCommitment) :
+      {type:focus,focusReason:`You selected ${zones[focus]} as the focus for this workout.`};
     const requested = Number(minutes);
     if (!Number.isInteger(requested) || requested < 15 || requested > 360) throw new Error("Choose between 15 and 360 minutes.");
     // Moving an existing ride onto a rest day is an explicit calendar edit. Its
@@ -116,9 +132,14 @@
       activities:state.activities,rideReviews:state.settings?.rideReviews,wellness:state.wellness || []});
     const selected = result.workouts.find(w=>w.id===workout.id);
     const changedElsewhere = result.changes.filter(change=>change.id!==workout.id);
-    const durationNote = recipe.minutes < requested ? `This prescription uses ${recipe.minutes} of the ${requested} available minutes.` : "";
-    return {workout:selected,previous,workouts:result.workouts,blocked,evidence,changedElsewhere,day:result.days[date],durationNote,progressNote:hardCommitment && !previous && focus==="auto" ?
-      "A demanding ride is already scheduled that day. This is an easy option alongside it." : progress.explanation};
+    const timing = [];
+    if (length < requested) timing.push(`You requested ${requested} minutes. ${availability?.minutes ? "Your plan for this day" : "The original workout"} allows up to ${length} minutes.`);
+    if (type==="endurance" && progress.latest && recipe.minutes < length) {
+      timing.push(`The ${recipe.minutes}-minute target uses your last comparable ride of ${progress.latest.minutes} minutes${Number(difficulty)===0 ? " and the Easier setting" : ""}.`);
+    }
+    const progressNote = type!=="recovery" && Object.hasOwn(library.reviewFocuses,type) ? progress.explanation : "";
+    return {workout:selected,previous,workouts:result.workouts,blocked,evidence,changedElsewhere,day:result.days[date],
+      focusReason,durationNote:timing.join(" "),progressNote};
   }
 
   function open({getState,today,canEdit,apply,workoutId,date=today,minutes=60,focus='auto',offer}) {
@@ -135,7 +156,7 @@
       <label class="field">Focus<select data-focus><option value="auto">Use plan and recent rides</option>${Object.entries(zones).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>
       <label class="field">Difficulty<select data-dose>${difficultyNames.map((label,i)=>`<option value="${i}">${label}</option>`).join('')}</select></label>
       <label class="field">Ride indoors or outside<select data-mode><option value="">Keep calendar format</option><option value="indoor">Indoor · Zwift</option><option value="outdoor">Outdoor · Show power targets</option></select></label></div>
-      <section class="workout-choice" aria-live="polite"><h3 data-title></h3><div data-metrics></div><p data-notes></p><p data-why></p></section>
+      <section class="workout-choice" aria-live="polite"><h3 data-title></h3><div data-metrics></div><p data-notes></p><div data-why></div></section>
       <p data-week class="workout-context"></p><p data-impact class="workout-context"></p><p data-message role="status"></p>
       </div>
       <div class="dialog-actions"><button type="button" class="button" data-fit>Download Garmin .fit</button><button type="button" class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div></div></div>`;
@@ -153,10 +174,12 @@
         shown=read();
         const {workout,previous,evidence,day,changedElsewhere,blocked} = shown;
         const stress = Math.round(window.RidePlanner.stress(workout));
-        el('title').textContent=workout.title;
+        el('title').textContent=library.displayTitle(workout);
         el('metrics').textContent=`${workout.minutes} min · ${stress} estimated TSS`;
         el('notes').textContent=workout.notes || '';
-        el('why').textContent=[shown.durationNote,shown.progressNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(' ');
+        const why=window.RideWorkoutWhy?.render(workout,{preview:shown,ftp:getState().settings.ftp});
+        if (why && !blocked) el('why').innerHTML=why;
+        else el('why').textContent=blocked ? "" : [shown.focusReason,shown.durationNote,shown.progressNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(' ');
         el('week').textContent=`${evidence.count} recorded ${evidence.count===1?'activity':'activities'} and ${evidence.load} estimated load points in the seven days through ${evidence.end}.`;
         const other = changedElsewhere.length;
         const replacement = previous ? `Replaces ${previous.title} (${previous.minutes} min).` : `Adds a workout on ${workout.date}.`;

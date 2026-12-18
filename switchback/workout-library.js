@@ -409,6 +409,34 @@
     return {direction, latest, explanation};
   }
 
+  // Generated sets change length and count. Catalog cues can describe a
+  // different number of efforts, including after an automatic reduction.
+  const generatedCues={
+    tempo:"Keep the tempo efforts smooth and use the easier riding to settle your breathing.",
+    sweetSpot:"Hold a steady effort just below threshold. Avoid surging at the start of each block.",
+    threshold:"Pace the work evenly around FTP and spin easily during recovery.",
+    overUnder:"Alternate above and below FTP. Keep pressure on the pedals through the lower target.",
+    vo2:"Aim for consistent power on the hard efforts and use the easy riding to recover.",
+    microbursts:"Alternate short bursts with brief recoveries. Use the longer break to reset between sets.",
+    durability:"Start at an aerobic pace and lift to tempo near the end of the ride.",
+    strengthEndurance:"Stay seated and maintain a controlled cadence during the low-cadence tempo efforts."
+  };
+  function coachingNote(w) {
+    const focus=w.structure?.focus;
+    if (w.structure?.templateId==="generated-"+focus && Object.hasOwn(generatedCues,focus) &&
+        w.notes===catalog.find(row=>row.focus===focus)?.description) return generatedCues[focus];
+    return w.notes || "";
+  }
+  function displayTitle(w) {
+    const focus=w.structure?.focus;
+    if (!focus || w.structure.templateId!=="generated-"+focus ||
+        !w.title?.startsWith(focuses[focus]+" · ") || !/ · \d+ × \d+ (min|sec)$/.test(w.title)) return w.title;
+    const sets=w.structure.steps.filter(step=>step.kind==="repeat");
+    if (sets.length!==1) return w.title;
+    const {count,onSeconds}=sets[0];
+    return focuses[focus]+" · "+count+" × "+(onSeconds%60===0 ? onSeconds/60+" min" : onSeconds+" sec");
+  }
+
   function generate({focus,minutes,effort=1,progress}) {
     if (!Object.hasOwn(focuses,focus) || !integer(minutes,15,360) || !integer(effort,0,2)) throw Error("Choose a focus and 15 to 360 minutes.");
     const catalogWorkout = catalog.find(row=>row.focus===focus);
@@ -434,7 +462,7 @@
         if (step.kind==="repeat") step.onPower+=adjustment;
         if (step.kind==="steady") step.power+=adjustment;
       }
-      return validateTemplate({...fitted,id:"generated-"+focus});
+      return validateTemplate({...fitted,id:"generated-"+focus,description:generatedCues[focus] || fitted.description});
     }
     const protocols = {tempo:[480,83,120],sweetSpot:[480,90,180],threshold:[360,97,180],overUnder:[60,105,120,92],
       vo2:[180,112,180],anaerobic:[60,130,180],sprint:[15,165,165],climbing:[360,91,180]};
@@ -463,7 +491,7 @@
     const targetPower = keepFormat ? previous.power : power;
     const filler = budget-count*(segment+recoverySeconds);
     return validateTemplate({id:"generated-"+focus,name:focuses[focus]+" · "+count+" × "+(segment%60===0?segment/60+" min":segment+" sec"),
-      focus,description:catalogWorkout.description,steps:[warm(warmSeconds),repeat(count,segment,targetPower,recoverySeconds,under || 53),
+      focus,description:generatedCues[focus] || catalogWorkout.description,steps:[warm(warmSeconds),repeat(count,segment,targetPower,recoverySeconds,under || 53),
         ...(filler ? [steady(filler,62)] : []),cool(coolSeconds)]});
   }
 
@@ -526,5 +554,5 @@
   }
 
   return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,reviewedInterval,shortenIntervals,focuses,zones,catalog,sourceFor:id=>sources.get(id),validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,resizeDuration,durationLimits,
-    library,matchesSearch,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite};
+    library,matchesSearch,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite,coachingNote,displayTitle};
 });

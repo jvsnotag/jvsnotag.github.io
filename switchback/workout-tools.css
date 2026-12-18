@@ -111,3 +111,40 @@
   .workout-library-list .workout-card-metrics { grid-column: 1 / -1; }
   .workout-library-list .workout-card-foot { grid-column: 1 / -1; justify-content: flex-start; }
 }
+
+.workout-why {
+  margin: .85rem 0; border-radius: .75rem; border: 1px solid var(--line);
+  background: var(--paper); color: var(--ink); font-size: .9rem; line-height: 1.48;
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.workout-why > summary {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+  gap: .24rem .75rem; cursor: pointer; list-style: none; padding: .8rem 1rem; border-radius: inherit;
+}
+.workout-why > summary::-webkit-details-marker { display: none; }
+.workout-why > summary:hover { background: var(--soft); }
+.workout-why > summary:focus-visible { outline: 2px solid var(--pine); outline-offset: -2px; }
+.workout-why > summary strong { font-size: .98rem; color: var(--pine); letter-spacing: -.01em; }
+.workout-why > summary::after {
+  content: ""; width: .48rem; height: .48rem; border: solid var(--pine); border-width: 0 2px 2px 0;
+  grid-column: 2; grid-row: 1; transform: rotate(45deg); margin: 0 .2rem .25rem 0;
+}
+.workout-why[open] > summary::after { transform: rotate(225deg); margin-block: .25rem 0; }
+.workout-why .why-intro { display: block; grid-column: 1/-1; }
+.workout-why dl { margin: 0 1rem .25rem; }
+.workout-why dl > div {
+  display: grid; grid-template-columns: minmax(7rem,20%) minmax(0,1fr);
+  gap: .15rem .85rem; border-block-start: 1px solid var(--line); padding-block: .62rem;
+}
+.workout-why dt { color: var(--muted); font-size: .83rem; font-weight: 650; }
+.workout-why dd { margin: 0; }
+.builder-sessions .workout-why { grid-column: 2/-1; min-width: 0; margin: 0 0 .25rem; }
+.builder-sessions .workout-why > summary { padding-block: .55rem; }
+.builder-sessions .workout-why > summary strong { font-size: .83rem; }
+.builder-sessions .workout-why > .why-intro { margin: 0 1rem .65rem; }
+@media (max-width: 680px) {
+  .workout-why > summary { padding: .75rem; }
+  .workout-why dl, .builder-sessions .workout-why > .why-intro { margin-inline: .75rem; }
+  .workout-why dl > div { grid-template-columns: minmax(0,1fr); }
+  .builder-sessions .workout-why { grid-column: 1/-1; }
+}

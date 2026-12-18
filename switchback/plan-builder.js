@@ -241,6 +241,14 @@
     return speed>=3 && speed<=80 ? speed : null;
   }
 
+  function intervalSet(vo2,minutes,phase) {
+    const reps=vo2 && minutes>=50 ? 5 : minutes>=65 && phase!=="Base" ? 3 : 2;
+    const gap=vo2 ? 3 : 4;
+    const cap=vo2 ? 3 : phase==="Race preparation" ? 14 : 12;
+    const effort=Math.min(cap,Math.floor((minutes-14-gap*(reps-1))/reps));
+    return {reps,gap,cap,effort};
+  }
+
   function session(role,minutes,phase,plan,mode) {
     if (!role || minutes<10) return {title:"Rest day",type:"rest",minutes:0,ifactor:0,notes:"A day off the bike."};
     const easy=["Recovery","Taper"].includes(phase);
@@ -251,9 +259,7 @@
       const vo2=!tempo && (plan.goal==="vo2" || (phase==="Race preparation" && ["cyclocross","mtb"].includes(plan.discipline)));
       const sweet=!vo2 && !tempo && plan.goal==="gravel";
       const power=tempo ? "80–87" : vo2 ? "108–115" : sweet ? "88–94" : "94–100";
-      const reps=vo2 && minutes>=50 ? 5 : minutes>=65 && phase!=="Base" ? 3 : 2;
-      const gap=vo2 ? 3 : 4;
-      const effort=Math.min(vo2 ? 3 : phase==="Race preparation" ? 14 : 12,Math.floor((minutes-14-gap*(reps-1))/reps));
+      const {reps,gap,effort}=intervalSet(vo2,minutes,phase);
       const title=vo2 ? "VO₂ max intervals" : tempo ? "Tempo intervals" : sweet ? "Gravel sweet spot" : "Threshold intervals";
       return {title,type:vo2 ? "vo2" : tempo ? "tempo" : "threshold",minutes,ifactor:vo2 ? .85 : tempo ? .75 : .81,
         notes:"Ride "+reps+" x "+effort+" min at "+power+"% FTP, with "+gap+" min easy between efforts."};
@@ -263,7 +269,46 @@
       type:"endurance",minutes,ifactor:phase==="Recovery" ? .60 : .66,notes:role==="long" ? longNotes : rideNotes};
   }
 
-  function build(state,config,today) {
+  // Use the saved prescription, never today's fitness or training history, to
+  // check that the plan's current rules still describe this particular ride.
+  function explainSlot(w,plan) {
+    const base=w.adaptive?.base || w;
+    if (!plan?.id || plan.id!==w.planId || !/^builder-/.test(w.id) || manuallyMoved(w) ||
+        base.structure || !within(w.date,plan) || !w.phase || !base.minutes) return null;
+    const slot=plan.schedule?.find(s=>s.day===dateDay(w.date));
+    if (!slot || !Object.hasOwn(goals,plan.goal) || slot.minutes<base.minutes || !(plan.weeklyHours>0)) return null;
+    const role=slot.role==="long" && w.phase==="Taper" ? "endurance" : slot.role;
+    const expected=session(role,base.minutes,w.phase,plan,slot.mode);
+    if (["title","type","notes","ifactor"].some(key=>expected[key]!==base[key])) return null;
+    let choice;
+    if (w.phase==="Recovery") choice="Recovery weeks keep rides aerobic to reduce the load between training blocks.";
+    else if (w.phase==="Taper") choice="The taper replaces hard sessions and long rides with lighter riding as the event approaches.";
+    else if (slot.mode==="zwift-race") choice="Your schedule reserves this session for a Zwift race. Its intensity is an estimate because the race sets the pace.";
+    else if (role==="long") choice="Your long ride gives you more time to practice pacing and fueling at a sustainable effort.";
+    else if (role==="endurance") choice="This is an endurance day in your schedule, so the plan keeps the effort steady.";
+    else if (base.minutes<30) choice="This slot has less than the 30 minutes the plan needs for intervals, so it uses steady riding.";
+    else if (base.type==="tempo") choice=w.phase==="Base" ?
+      "In the Base phase, the plan uses tempo on interval days to build sustained effort below threshold." :
+      "Your goal favors steady aerobic work, so interval days use tempo efforts below threshold.";
+    else if (base.type==="vo2") choice=plan.goal==="vo2" ?
+      "Your VO₂ max goal calls for short, hard efforts above threshold on interval days." :
+      "The race preparation block uses short, hard efforts to practice surges on the course.";
+    else choice=plan.goal==="gravel" ?
+      "Your gravel plan uses sweet spot intervals to practice sustained power on long, fast sections." :
+      "Your sustained power goal calls for repeats near threshold on interval days.";
+    const intervals=role==="quality" && base.type!=="endurance" && slot.mode!=="zwift-race" ?
+      intervalSet(base.type==="vo2",base.minutes,w.phase) : null;
+    const index=distance(monday(plan.startDate),monday(w.date))/7;
+    const scale=cycleScale(w.phase,index,plan.targets);
+    const total=sumMinutes(plan.schedule);
+    const cap=Math.min(plan.weeklyHours*60,total);
+    const share=cap*slot.minutes/total;
+    const upper=5*Math.floor(Math.min(slot.minutes,share*scale)/5);
+    if (base.minutes>upper) return null;
+    return {choice,minutes:slot.minutes,weeklyHours:plan.weeklyHours,intervals,scale,upper};
+  }
+
+  function build(state,config,today,decisions) {
     validate(config,today);
     const plans=listPlans(state,today);
     const plan=normalize(config,state);
@@ -315,7 +360,9 @@
       let id=base;
       for(let suffix=2;ids.has(id);suffix++) id=base+"-"+suffix;
       ids.add(id);
-      generated.push({...workout,id,date,phase,planId:plan.id,estimated:true});
+      const row={...workout,id,date,phase,planId:plan.id,estimated:true};
+      generated.push(row);
+      return row;
     }
     for (const e of plan.events) {
       const prior=rowByEvent.get(e.id);
@@ -380,12 +427,18 @@
       const requested=available.reduce((sum,r)=>sum+r.requested,0);
       const allowance=Math.max(0,Math.min(weekBudget,override?.minutes ?? Infinity)-(reserved.get(week)||0));
       let adjustment=requested ? Math.min(1,allowance/requested) : 1;
+      let limit="time";
       if (requested && override?.load!==undefined) {
         const requestedLoad=available.reduce((total,r)=>total+stress(session(r.slot?.role,r.requested,r.phase,plan,r.slot?.mode)),0);
-        if (requestedLoad) adjustment=Math.min(adjustment,Math.max(0,override.load-(committedLoad.get(week)||0))/requestedLoad);
+        if (requestedLoad) {
+          const ratio=Math.max(0,override.load-(committedLoad.get(week)||0))/requestedLoad;
+          if (ratio<adjustment) {adjustment=ratio;limit="training load";}
+        }
       }
-      if (requested && override?.km!==undefined)
-        adjustment=Math.min(adjustment,Math.max(0,override.km-(committedDistance.get(week)||0))*60/((speed || 1)*requested));
+      if (requested && override?.km!==undefined) {
+        const ratio=Math.max(0,override.km-(committedDistance.get(week)||0))*60/((speed || 1)*requested);
+        if (ratio<adjustment) {adjustment=ratio;limit="distance";}
+      }
       for (const row of available) {
         const {date,phase,slot}=row;
         const minutes=5*Math.floor(row.requested*adjustment/5);
@@ -396,7 +449,13 @@
           const capped=override && ["minutes","load","km"].some(metric=>override[metric]!==undefined);
           ride.maxMinutes=capped ? ride.minutes : slot.minutes;
         }
-        append(date,phase,ride);
+        const created=append(date,phase,ride);
+        // These inputs belong to this preview only. Keep them out of the
+        // calendar, workout exports and sync payloads.
+        if (decisions && slot && ride.minutes) decisions.set(created.id,{
+          slot:slot.minutes,weekBudget,share:weekBudget*slot.minutes/sumMinutes(plan.schedule),scale:cycleScale(phase,index,plan.targets),
+          limit:adjustment<1 ? limit : null,minutes
+        });
       }
     }
     const appliedFocuses=new Set();
@@ -410,6 +469,8 @@
       if (overrides.get(monday(ride.date))?.load!==undefined && stress(tailored)>stress(ride)) continue;
       appliedFocuses.add(ride.type);
       Object.assign(ride,tailored);
+      const decision=decisions?.get(ride.id);
+      if (decision) decision.progressNote=progress.explanation;
     }
     const workouts=[...retained,...generated].sort((a,b)=>byDate(a,b)||a.id.localeCompare(b.id));
     const completePlans=[...otherPlans.map(({source,...p})=>p),plan].sort((a,b)=>a.startDate.localeCompare(b.startDate));
@@ -896,13 +957,14 @@
     }
     function preparePreview() {
       const c = config();
-      const result = build(state,c,api.today);
+      const decisions=new Map();
+      const result = build(state,c,api.today,decisions);
       // The builder controls which rows it creates/replaces. Project the same
       // load as calendar moves and sync so the review includes downstream effects.
       const projection=api.replan(result.workouts,{plan:result.primaryPlan,plans:result.plans});
       const workouts=projection.workouts;
       const outside=projection.changes.filter(c=>!within(c.date,result.plan));
-      preview={result,workouts,outside,expectedWorkouts:state.workouts,expectedActivities:state.activities,
+      preview={result,workouts,outside,decisions,expectedWorkouts:state.workouts,expectedActivities:state.activities,
         expectedWellness:state.wellness,originalSettings:JSON.stringify(state.settings)};
     }
     function reviewPage() {
@@ -914,8 +976,10 @@
         if (w.date>=plan.startDate && w.date<=plan.eventDate) byWeek.get(monday(w.date))?.push(w);
       }
       const rows = weeks.map(w=>{
-        const list=byWeek.get(w.date).map(s=>'<li><span>'+dayNames[dateDay(s.date)].slice(0,3)+'</span><b>'+esc(s.title)+(globalThis.RideProfile?.plannedMini(s) || "")+'</b><span>'+
-          (s.minutes ? esc(api.duration(s.minutes)) : "Rest")+'</span></li>').join("");
+        const list=byWeek.get(w.date).map(s=>'<li><span>'+dayNames[dateDay(s.date)].slice(0,3)+'</span><b>'+esc(library.displayTitle(s))+(globalThis.RideProfile?.plannedMini(s) || "")+'</b><span>'+
+          (s.minutes ? esc(api.duration(s.minutes)) : "Rest")+'</span>'+
+          (preview.decisions.has(s.id) ? globalThis.RideWorkoutWhy?.render(s,{plan,ftp:state.settings.ftp,
+            decision:preview.decisions.get(s.id),compact:true}) || "" : "")+'</li>').join("");
         return '<details class="builder-week-detail"><summary><span>'+display(w.date)+'</span><b>'+esc(w.phase||"Scheduled")+'</b><span>'+
           esc(api.duration(w.minutes))+' · '+Math.round(w.load)+' TSS</span></summary><ul class="builder-sessions">'+list+'</ul></details>';
       }).join("");
@@ -1166,5 +1230,5 @@
     return {workouts,settings:{plans:remaining,plan:primaryPlan(remaining,today)},removed,ridesRemoved,kept,eventsKept};
   }
 
-  return {open,annualDays,annualPeriods,renderAnnual,removalPreview,build,defaults,weekRows,currentPlan,listPlans,primaryPlan,recommendSchedule,validate,goals,disciplines};
+  return {open,annualDays,annualPeriods,renderAnnual,removalPreview,build,explainSlot,defaults,weekRows,currentPlan,listPlans,primaryPlan,recommendSchedule,validate,goals,disciplines};
 });
