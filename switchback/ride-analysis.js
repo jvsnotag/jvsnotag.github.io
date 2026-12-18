@@ -1,8 +1,8 @@
 /* Recorded activity analytics. All elapsed times and zone durations are in seconds. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.RideAnalysis = factory();
-})(globalThis, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require("./ride-timeline.js"));
+  else root.RideAnalysis = factory(root.RideTimeline);
+})(globalThis, function (timelineView) {
   'use strict';
   const finite = Number.isFinite;
   const positive = x => finite(x) && x > 0;
@@ -300,6 +300,8 @@
     const ftp=[activity.ftp,ctx.ftp].find(positive), weight=[activity.weightKg,ctx.weightKg].find(positive);
     const m={row,detail,activity,streams,parts,ftp,weight,others:ctx.activities||[],ctx,peakCache:{}};
     m.end=Object.values(parts).reduce((n,p)=>Math.max(n,p.at(-1)?.b||0),0);
+    const last=streams.time?.at(-1);
+    if (finite(last) && last>=0) m.end=Math.max(m.end,last);
     return m;
   }
   function ridePeaks(m,key) {
@@ -383,8 +385,6 @@
     return p && (time<p.b || (lo===parts.length && time===p.b))?p.v:null;
   }
   function timeline(m) {
-    const avail=Object.keys(sensors).filter(k=>m.parts[k].length);
-    
     const fields=[['Elapsed time',clock(m.activity.elapsedSeconds)],['Coasting',clock(m.activity.coastingSeconds)],
       ['Mechanical work',finite(m.activity.workKj)?num(m.activity.workKj)+' kJ':null],['Variability index',num(m.activity.variability,2)],
       ['Efficiency factor',num(m.activity.efficiency,2)],['Cycling eFTP',positive(m.activity.eftp)?num(m.activity.eftp)+' W':null],
@@ -393,9 +393,8 @@
       ['Threshold heart rate',positive(m.activity.thresholdHR)?num(m.activity.thresholdHR)+' bpm':null]]
       .filter(([,v])=>v && v!=='—');
     const metrics=fields.length?'<details><summary>Recording metrics</summary>'+table(['Metric','Value'],fields)+'</details>':'';
-    if (!avail.length) return missing(m.detail,'recorded sensor samples for a timeline')+metrics;
-    return '<div class="ra-controls"><label class="ra-range">Inspect elapsed time<input aria-label="Inspect elapsed time" type="range" data-ra="cursor" min="0" max="'+m.end+'" step="1" value="0"></label></div><p class="ra-readout" aria-live="off"></p>'+
-      avail.map(k=>chart(sensors[k][0]+' ('+sensors[k][1]+')',[{values:trace(m.parts[k])}],{xBounds:[0,m.end],xLabel:clock})).join('')+metrics;
+    if (!m.hasPlot) return missing(m.detail,'recorded sensor samples for a timeline')+metrics;
+    return '<section class="rt-shell" aria-label="Synchronized sensor charts"></section>'+metrics;
   }
   function gpsImage(path) {
     const pts=(path||[]).filter(point);
@@ -419,7 +418,7 @@
     const candidates=new Map();
     for (const row of m.detail.routeMatches||[]) if (row?.id && row.id!==m.row.id && row.id!==m.activity.id && !(row.providerId && row.providerId===m.activity.providerId)) candidates.set(row.providerId || row.id,row);
     for (const row of m.others) {
-      if (row.id===m.row.id || candidates.has(row.providerId || row.id)) continue;
+      if (row.id===m.row.id || row.id===m.activity.id || (row.providerId && row.providerId===m.activity.providerId) || candidates.has(row.providerId || row.id)) continue;
       const routeId=row.routeId||row.detail?.routeId;
       const sameId=routeId && m.activity.routeId && String(routeId)===String(m.activity.routeId);
       const gps=row.detail?.streams?.latlng || row.streams?.latlng;
@@ -436,7 +435,7 @@
       chart('Average heart rate over repeat rides (bpm)',[{values:series('avgHR')}],{xLabel,scatter:true})+
       table(['Date','Activity','Distance','Time','Average HR','NP'],rows.map(a=>[a.date,a.title,num(a.km,1)+' km',clock(a.minutes*60),finite(a.avgHR)?num(a.avgHR)+' bpm':'—',finite(a.np)?num(a.np)+' W':'—']))+'</section>';
   }
-  const ivFields=[['type','Type'],['start','Start'],['seconds','Duration'],['avgPower','Avg W'],['cadence','Avg rpm'],['torque','Torque (Nm)'],['avgHR','Avg bpm'],['maxHR','Max bpm'],['gradient','Grade (%)'],['intensity','Intensity (%)'],['zone','Zone']];
+  const ivFields=[['label','Name'],['type','Type'],['start','Start'],['seconds','Duration'],['avgPower','Avg W'],['cadence','Avg rpm'],['torque','Torque (Nm)'],['avgHR','Avg bpm'],['maxHR','Max bpm'],['gradient','Grade (%)'],['intensity','Intensity (%)'],['zone','Zone']];
   function intervalRows(m,filter,selected) {
     return (m.detail.intervals||[]).map((r,index)=>({...r,index})).filter(r=>filter==='all' || (filter==='selected'?selected.has(r.index):String(r.type||'').toLowerCase()===filter));
   }
@@ -445,8 +444,17 @@
     const types=[...new Set(m.detail.intervals.map(i=>String(i.type||'').toLowerCase()))].filter(Boolean);
     const rows=intervalRows(m,filter,selected), fields=ivFields.filter(([k])=>k==='type'||m.detail.intervals.some(i=>i[k]!=null));
     const options=[['all','All intervals'],['selected','Selected'],...types.filter(t=>!['all','selected'].includes(t)).map(t=>[t,t[0].toUpperCase()+t.slice(1)])];
+    const rowMarkup=r=>{
+      const range=m.intervalByIndex.get(r.index);
+      const cells=fields.map(([k])=>{
+        const value=k==='seconds'||k==='start'?clock(r[k]):finite(r[k])?num(r[k],1):r[k]??'—';
+        const text=k==='start' && range && m.hasPlot ? '<button type="button" class="rt-link" data-ra="inspect" data-index="'+r.index+'" aria-label="Inspect interval '+(r.index+1)+' at '+esc(value)+'">'+esc(value)+'</button>':esc(value);
+        return '<td>'+text+'</td>';
+      });
+      return '<tr><td><input type="checkbox" data-ra-iv="'+r.index+'" aria-label="Select interval '+(r.index+1)+'"'+(selected.has(r.index)?' checked':'')+'></td>'+cells.join('')+'</tr>';
+    };
     return '<div class="ra-controls"><label>Interval group<select data-ra="interval-filter">'+options.map(([v,l])=>'<option value="'+esc(v)+'"'+(v===filter?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>'+button('export-intervals','Download intervals CSV')+'</div>'+
-      (rows.length?'<div class="ra-scroll" role="region" tabindex="0" aria-label="Recorded intervals"><table><thead><tr><th>Select</th>'+fields.map(([,l])=>'<th>'+esc(l)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr><td><input type="checkbox" data-ra-iv="'+r.index+'" aria-label="Select interval '+(r.index+1)+'"'+(selected.has(r.index)?' checked':'')+'></td>'+fields.map(([k])=>'<td>'+esc(k==='seconds'||k==='start'?clock(r[k]):finite(r[k])?num(r[k],1):r[k]??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':message('No intervals in this selection.'));
+      (rows.length?'<div class="ra-scroll" role="region" tabindex="0" aria-label="Recorded intervals"><table><thead><tr><th>Select</th>'+fields.map(([,l])=>'<th>'+esc(l)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(rowMarkup).join('')+'</tbody></table></div>':message('No intervals in this selection.'));
   }
   function render(container,row,ctx={}) {
     if (!container || !row) return;
@@ -455,20 +463,11 @@
     container.classList.add('ra-detail');
     container.innerHTML='<nav class="ra-tabs view-tabs" aria-label="Activity analysis">'+tabs.map((t,i)=>'<button type="button" data-ra-tab="'+i+'" aria-pressed="'+(!i)+'">'+t+'</button>').join('')+'</nav><div class="ra-pane"></div>';
     const pane=container.querySelector('.ra-pane');
-    function updateCursor(t) {
-      const readout=pane.querySelector('.ra-readout');
-      if (!readout) return;
-      const items=Object.entries(sensors).filter(([k])=>m.parts[k].length).map(([k,[label,unit]])=>{
-        const value=trackPoint(m.parts[k],t);return label+' '+(finite(value)?num(value)+' '+unit:'—');
-      });
-      readout.textContent=clock(t)+' · '+items.join(' · ');
-      for (const svg of pane.querySelectorAll('.ra-chart svg')) {
-        let line=svg.querySelector('.ra-cursor');
-        if (!line) {line=document.createElementNS('http://www.w3.org/2000/svg','line');line.setAttribute('class','ra-cursor');svg.append(line);}
-        const x=54+574*t/Math.max(1,m.end);
-        for (const [k,v] of Object.entries({x1:x,x2:x,y1:15,y2:159})) line.setAttribute(k,v);
-      }
-    }
+    m.parts.power30=timelineView.trailingPower(m.parts.watts);
+    m.distance=segments(m.streams,'distance');
+    m.ranges=timelineView.ranges(m.detail,m.end);
+    m.hasPlot=m.ranges.length>0 || Object.values(m.parts).some(p=>p.length);
+    m.intervalByIndex=new Map(m.ranges.filter(r=>r.kind==='interval').map(r=>[r.index,r]));
     function draw() {
       if (tab==='Timeline') pane.innerHTML=timeline(m);
       if (tab==='Power'||tab==='Heart rate') {
@@ -482,18 +481,20 @@
       if (tab==='Route') pane.innerHTML=routePanel(m);
       if (tab==='Data') pane.innerHTML=intervalPanel(m,group,selected);
       if (tab==='Timeline') {
-        const cursor=pane.querySelector('[data-ra=cursor]');
-        if (!cursor) return;
-        updateCursor(+cursor.value);
-        cursor.oninput=()=>updateCursor(+cursor.value);
-        for (const svg of pane.querySelectorAll('.ra-chart svg')) svg.onpointermove=e=>{
-          const ctm=svg.getScreenCTM(); if (!ctm) return;
-          const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;
-          const x=p.matrixTransform(ctm.inverse()).x;
-          cursor.value=Math.round(Math.min(1,Math.max(0,(x-54)/574))*m.end);
-          updateCursor(+cursor.value);
-        };
+        const shell=pane.querySelector('.rt-shell');
+        if (shell) timelineView.mount(shell,m,{trace,trackPoint,clock,esc,num,sensors,csv});
+        if (m.detail.intervals?.length) {
+          const panel=document.createElement('details');
+          panel.className="ra-intervals";
+          panel.innerHTML='<summary>Intervals · '+m.detail.intervals.length+'</summary>'+intervalPanel(m,group,selected);
+          pane.append(panel);
+        }
       }
+    }
+    function redrawTable(){
+      if(tab!=='Timeline') {draw();return;}
+      const panel=pane.querySelector('.ra-intervals');
+      panel.innerHTML='<summary>Intervals · '+m.detail.intervals.length+'</summary>'+intervalPanel(m,group,selected);
     }
     container.querySelector('.ra-tabs').onclick=e=>{
       const b=e.target.closest('[data-ra-tab]'); if (!b) return;
@@ -502,15 +503,23 @@
       draw();
     };
     pane.onchange=e=>{
-      if(e.target.dataset.ra==='interval-filter') {group=e.target.value;draw();pane.querySelector('[data-ra=interval-filter]')?.focus();}
+      if(e.target.dataset.ra==='interval-filter') {group=e.target.value;redrawTable();pane.querySelector('[data-ra=interval-filter]')?.focus();}
       const id=e.target.dataset.raIv;
       if(id!=null) {
         if(e.target.checked) selected.add(+id);else selected.delete(+id);
-        if(group==='selected') {draw();pane.querySelector('[data-ra-iv], [data-ra=interval-filter]')?.focus();}
+        if(group==='selected') {redrawTable();pane.querySelector('[data-ra-iv], [data-ra=interval-filter]')?.focus();}
       }
     };
     pane.onclick=e=>{
       const action=e.target.closest('button[data-ra]')?.dataset.ra;
+      if (action==='inspect') {
+        const range=m.intervalByIndex.get(Number(e.target.closest('button').dataset.index));
+        if (!range) return;
+        m.zoom=range;m.cursor=(range.start+range.end)/2;
+        container.querySelector('[data-ra-tab="0"]').click();
+        pane.querySelector('[data-ra=cursor]')?.focus({preventScroll:true});
+        pane.querySelector('.rt-shell')?.scrollIntoView({block:'start'});
+      }
       if (action==='trim') {
         const low=pane.querySelector('[data-ra=from]').valueAsNumber*60, high=pane.querySelector('[data-ra=to]').valueAsNumber*60;
         if (!finite(low)||!finite(high)||low<0||high>m.end+.31||high<=low) {pane.querySelector('.ra-range-error').textContent='Enter a start before the end, within the recorded activity.';return;}

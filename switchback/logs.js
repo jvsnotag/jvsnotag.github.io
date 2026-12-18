@@ -97,6 +97,7 @@
       if (available(row.ifactor)) return row.ifactor;
       return available(row.np) && row.ftp > 0 ? row.np / row.ftp : null;
     }
+    if (key === 'speedMph' && row.km>0 && row.minutes>0) return row.km*60/row.minutes/1.609344;
     if (key === 'source') return sourceLabel(row);
     if (key === 'avgPower') return row.avgPower ?? row.avgWatts;
     return row[key];
@@ -109,6 +110,7 @@
     switch (key) {
       case 'minutes': return api.duration(value);
       case 'km': return number.format(value / 1.609344) + ' mi';
+      case 'speedMph': return number.format(value)+' mph';
       case 'avgHR': return integer.format(value) + ' bpm';
       case 'np': case 'avgPower': case 'ftp': return integer.format(value) + ' W';
       case 'intensity': return integer.format(value * 100) + '%';
@@ -368,14 +370,19 @@
   }
   function detailPage(root,state,api,row) {
     const title=esc(row.title || 'Activity');
+    const highlights=activity=>[['Moving time','minutes'],['Distance','km'],['Average speed','speedMph'],['Average power','avgPower'],['Normalized power','np'],['Average HR','avgHR'],['Intensity','intensity'],['Training load','tss'],['Elevation gain','ascent']]
+      .filter(([,key])=>cellText(activity,key,api)!=='—')
+      .map(([label,key])=>'<div><dt>'+label+'</dt><dd>'+esc(cellText(activity,key,api))+'</dd></div>').join('');
     root.innerHTML=`<div class="sl-page"><div class="sl-detail-back"><button type="button" class="button" data-back-list>Back to activities</button></div>
       <section class="sl-box"><div class="sl-box-head"><div><h2 tabindex="-1">${title}</h2><p>${esc([dateLabel(row.date),sportLabel(activityType(row)),row.subtype].filter(Boolean).join(' · '))}</p></div>
       <div class="sl-list-actions">${api.reviewableRide?.(row)?'<button type="button" class="button" data-activity="'+esc(row.id)+'">Review effort</button>':''}
       ${api.canEdit() && api.saveActivityMetadata?'<button type="button" class="button" data-edit>Edit activity</button>':''}
       ${api.importRecording?'<label class="button sl-file">Import recording<input aria-label="Import TCX or GPX recording" type="file" accept=".tcx,.gpx"></label>':''}</div></div>
-      <dl class="sl-detail-list sl-metadata">${[['Moving time','minutes'],['Distance','km'],['Average power','avgPower'],['Normalized power','np'],['Average HR','avgHR'],['Intensity','intensity'],['Training load','tss'],['Energy','kcal'],['Elevation gain','ascent'],['FTP','ftp'],['Weight','weightKg'],['W′','wPrime'],['Source','source']].filter(([,k])=>cellText(row,k,api)!=='—').map(([label,k])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(cellText(row,k,api))+'</dd></div>').join('')}
+      <dl class="sl-detail-list sl-metadata rt-highlights">${highlights(row)}</dl>
+      <details class="rt-extra"><summary>Activity details</summary>
+      <dl class="sl-detail-list sl-metadata">${[['Energy','kcal'],['FTP','ftp'],['Weight','weightKg'],['W′','wPrime'],['Source','source']].filter(([,k])=>cellText(row,k,api)!=='—').map(([label,k])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(cellText(row,k,api))+'</dd></div>').join('')}
       ${[['Stress source',row.tssSource],['Gear',row.gear],['Trainer',typeof row.trainer==='boolean' ? (row.trainer?'Yes':'No'):''],['Tags',Array.isArray(row.tags)?row.tags.join(', '):row.tags]].filter(([,v])=>v).map(([label,v])=>'<div><dt>'+label+'</dt><dd>'+esc(v)+'</dd></div>').join('')}</dl>
-      ${row.description?'<p class="sl-description">'+esc(row.description)+'</p>':''}</section>
+      ${row.description?'<p class="sl-description">'+esc(row.description)+'</p>':''}</details></section>
       <div class="sl-trace-status" role="status"></div><div data-ride-analysis></div></div>`;
     root.querySelector('[data-edit]')?.addEventListener('click',()=>editActivity(row,state,api,()=>api.render()));
     const fileInput=root.querySelector('.sl-file input');
@@ -412,6 +419,15 @@
       if (epoch!==generation || !target.isConnected) return;
       status.textContent=detail?.status==='unavailable'?'Recording details are temporarily unavailable.':'';
       context.activities=collected(state);
+      const updated=context.activities.find(a=>matchesId(a,row.id)) || row;
+      const metrics=root.querySelector('.rt-highlights');
+      metrics.innerHTML=highlights({...detail,...updated});
+      if (/^[1-9]\d{0,18}$/.test(String(detail?.stravaId))) {
+        const link=document.createElement('a');
+        link.href='https://www.strava.com/activities/'+detail.stravaId;
+        link.target='_blank';link.rel='noopener noreferrer';link.textContent='View on Strava ↗';
+        root.querySelector('.sl-list-actions').append(link);
+      }
       draw(detail);
     });
   }

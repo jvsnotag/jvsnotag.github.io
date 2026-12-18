@@ -351,7 +351,7 @@
       if (entry && entry.until > Date.now()) return entry.value;
       const generation = telemetryEpoch;
       const value = await request(path,{signal});
-      if (generation === telemetryEpoch && value.status !== "unavailable" && !value.partialCurves && value.status !== "partial") {
+      if (generation === telemetryEpoch && value.status !== "unavailable" && !value.partialCurves && !value.segmentsUnavailable && value.status !== "partial") {
         telemetryCache.delete(path);
         const kind = query.id ? "detail" : "summaries";
         const same = [...telemetryCache.entries()].filter(([,v])=>v.kind === kind);
