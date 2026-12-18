@@ -13,7 +13,8 @@
   const lengthLabel=n=>n%60===0?n/60+" min":n<60?n+" s":Math.floor(n/60)+"m "+n%60+"s";
   const kinds={warmup:"Warm-up",cooldown:"Cool-down",recovery:"Recovery",ramp:"Ramp",steady:"Steady"};
   const percent=n=>fixed(n)+"%";
-  const watts=(p,ftp)=>Math.round(p*ftp/100)+" W";
+  const targetWatts=(p,ftp)=>Math.round(p*ftp/100);
+  const watts=(p,ftp)=>targetWatts(p,ftp)+" W";
   const range=(b,format)=>b.from===b.to?format(b.from):format(b.from)+" → "+format(b.to);
   const svg=paths=>'<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">'+paths+'</svg>';
 
@@ -33,7 +34,8 @@
       end+=block.seconds;
       const free=!finite(block.from) || !finite(block.to);
       if (!free) peak=Math.max(peak,block.from,block.to);
-      return {...block,a,b:end,free,zone:free?0:studio.zoneIndex((block.from+block.to)/2)+1};
+      const sprint=w.structure?.focus==="sprint" && block.kind==="steady" && block.from>100;
+      return {...block,label:block.label || (sprint?"Sprint":undefined),a,b:end,free,zone:free?0:studio.zoneIndex((block.from+block.to)/2)+1};
     });
     if (!peak || end!==Math.round(w.minutes*60)) return null;
     return {kind:"target",title:"Planned power",parts,end,peak,ftp:positive(ftp)?ftp:null,
@@ -83,10 +85,13 @@
     const y=p=>fixed(100-p*100/m.ceiling);
     for (const b of m.parts) {
       const left=fixed(1000*b.a/m.end),right=fixed(1000*b.b/m.end);
-      const color=targetColor(b);
+      // Paint short efforts last so the separators of the adjacent recoveries
+      // cannot erase a subpixel sprint. Its time boundaries stay exact.
+      const color=targetColor(b)+(right-left<10 && !b.free && b.from>=100?" ride-short":"");
       paths.set(color,(paths.get(color)||"")+"M"+left+" 100V"+(b.free?0:y(b.from))+"L"+right+" "+(b.free?0:y(b.to))+"V100Z");
     }
-    return Array.from(paths,([color,d])=>'<path class="'+color+'" d="'+d+'"/>').join("");
+    return [...paths].sort(([a],[b])=>Number(a.endsWith(" ride-short"))-Number(b.endsWith(" ride-short")))
+      .map(([color,d])=>'<path class="'+color+'" d="'+d+'"/>').join("");
   }
 
   function recordedPaths(m,bins) {
@@ -157,13 +162,24 @@
       const width=100*b.seconds/m.end;
       if (width<4) return "";
       const height=b.free?100:100*Math.min(b.from,b.to)/m.ceiling;
-      if (height<25) return "";
-      const steady=!b.free && b.from===b.to;
+      const ramp=!b.free && b.from!==b.to;
       const duration=lengthLabel(b.seconds);
-      return '<span aria-hidden="true" class="ride-block '+targetColor(b)+'" style="left:'+fixed(100*b.a/m.end)+'%;width:'+fixed(width)+
+      // Keep ramp direction. Round only the display, never the input to the watt calculation.
+      const compact=format=>ramp?format(b.from)+"→"+format(b.to):format(b.from);
+      const intensity=b.free?"Free":compact(p=>Math.round(p*10)/10)+"%";
+      const power=m.ftp && !b.free?compact(p=>targetWatts(p,m.ftp))+" W":"";
+      const extended=intensity.length>(ramp?8:5) || power.length>(ramp?9:5);
+      return '<span aria-hidden="true" class="ride-block '+targetColor(b)+(ramp?' ride-ramp':'')+(extended?' ride-wide-label':'')+'" style="left:'+fixed(100*b.a/m.end)+'%;width:'+fixed(width)+
         '%;height:'+fixed(height)+'%"><span'+(duration.length>6?' class="ride-long-time"':'')+'><b>'+duration+'</b> <small>'+
-        (steady?'<em>@ </em>'+percent(Math.round(b.from*10)/10):b.free?"Free":"Ramp")+'</small></span></span>';
+        (b.free || ramp?"":'<em>@ </em>')+intensity+'</small>'+
+        (power?' <strong>'+power+'</strong>':'')+'</span></span>';
     }).join("");
+  }
+  function stepControls(m) {
+    const arrow=(key,label,side)=>m.parts.length<2?"":'<button type="button" data-ride-'+key+' aria-label="'+label+' step">'+
+      '<svg class="icon" aria-hidden="true"><use href="#i-chevron-'+side+'"/></svg></button>';
+    return '<div class="ride-step-nav">'+arrow("prev","Previous","left")+
+      '<div class="ride-inspection" aria-live="polite" aria-atomic="true"></div>'+arrow("next","Next","right")+'</div>';
   }
   function steps(m) {
     return '<details class="ride-steps"><summary>Workout steps ('+m.parts.length+')</summary><ol>'+
@@ -193,17 +209,16 @@
     const line=m.reference?'<span class="ride-reference" style="bottom:'+fixed(m.reference*100/m.ceiling)+'%"></span>':"";
     const scale=plan?(m.ftp?"FTP "+m.ftp+" W":"100% FTP"):(m.reference?"FTP "+m.reference+" W":"");
     const yAxis=plan?"":'<div class="ride-scale" aria-hidden="true">'+[m.ceiling,m.ceiling/2,0].map(y=>'<span>'+y+' '+m.unit+'</span>').join(" ")+'</div>';
-    const guide=plan?"Width shows time. Height shows % FTP.":'Elapsed time <strong>'+elapsed(m.end)+'</strong>';
-    const hint=plan?"Tap or hover for exact targets.":"Tap or hover to see "+channels[m.kind].toLowerCase()+" at any point.";
+    const guide=plan?' aria-description="Width shows time. Height shows % FTP. Use the arrow keys to change steps."':"";
     return '<figure class="ride-profile" data-profile="'+m.kind+'"><figcaption>'+m.title+' '+
       (scale?'<small class="ride-key">'+scale+'</small>':"")+'</figcaption>'+
       '<div class="ride-timeline">'+yAxis+'<div class="ride-plot">'+svg(plan?targetPaths(m):recordedPaths(m,400))+line+(plan?blockLabels(m):"")+
-      '<i class="ride-window" hidden></i><i class="ride-cursor" hidden></i><input type="range" min="0" max="'+m.end+'" step="1" value="0" aria-label="Inspect '+m.title.toLowerCase()+' by elapsed time"></div>'+
-      timeAxis(m.end)+'</div><div class="ride-inspection"><span>'+guide+'</span> <span>'+hint+'</span></div>'+
-      (plan?steps(m):"")+'</figure>';
+      '<i class="ride-window" hidden></i><i class="ride-cursor" hidden></i><input type="range" min="0" max="'+m.end+'" step="1" value="0"'+guide+' aria-label="Inspect '+m.title.toLowerCase()+' by elapsed time"></div>'+
+      timeAxis(m.end)+'</div>'+(plan?stepControls(m)+steps(m):
+        '<div class="ride-inspection"><span>Elapsed time <strong>'+elapsed(m.end)+'</strong></span> <span>Tap or hover to see '+channels[m.kind].toLowerCase()+' at any point.</span></div>')+'</figure>';
   }
 
-  function point(m,t) {
+  function partIndex(m,t) {
     const time=Math.min(m.end,Math.max(0,t));
     let lo=0,hi=m.parts.length;
     while (lo<hi) {
@@ -211,15 +226,65 @@
       if (m.parts[mid].b<time || (m.parts[mid].b===time && time<m.end)) lo=mid+1;
       else hi=mid;
     }
-    const b=m.parts[lo];
+    return lo;
+  }
+  function point(m,t) {
+    const time=Math.min(m.end,Math.max(0,t));
+    const b=m.parts[partIndex(m,time)];
     if (!b || b.a>time) return ["Time into ride",elapsed(time),"No sample",""];
     if (m.kind!=="target") return ["Time into ride",elapsed(time),channels[m.kind],Math.round(b.v)+" "+m.unit];
     return ["Interval",elapsed(b.a)+" – "+elapsed(b.b),stepName(b),targetLabel(b,m.ftp)];
   }
   function inspect(m,t) {return point(m,t).join(" ").trim();}
+  function bindSteps(root,m,input,cursor,readout) {
+    const prev=root.querySelector("[data-ride-prev]"),next=root.querySelector("[data-ride-next]");
+    let active=-1;
+    const select=i=>{
+      const b=m.parts[i];
+      if (!b || active===i) return;
+      active=i;
+      const title="Step "+(i+1)+" of "+m.parts.length+" · "+stepName(b)+" · "+elapsed(b.seconds);
+      const times=elapsed(b.a)+" – "+elapsed(b.b),target=targetLabel(b,m.ftp);
+      input.setAttribute("aria-valuetext",[title,times,target].join(", "));
+      cursor.hidden=false;
+      cursor.style.left=100*b.a/m.end+"%";
+      cursor.style.width=100*b.seconds/m.end+"%";
+      readout.innerHTML='<span><b>'+esc(title)+'</b> <small>'+times+'</small></span> <strong>'+esc(target)+'</strong>';
+      if (prev) prev.disabled=i===0;
+      if (next) next.disabled=i===m.parts.length-1;
+    };
+    function jump(i) {
+      if (!m.parts[i]) return;
+      input.value=m.parts[i].a;
+      select(i);
+    }
+    if (prev) prev.onclick=()=>jump(active-1);
+    if (next) next.onclick=()=>jump(active+1);
+    input.onkeydown=e=>{
+      const delta={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];
+      if (delta) {e.preventDefault();jump(active+delta);}
+    };
+    input.oninput=()=>select(partIndex(m,input.valueAsNumber));
+    // Use the full plot width, including the space a native slider reserves for its thumb.
+    const inspectAt=e=>{
+      const bounds=input.getBoundingClientRect();
+      const t=m.end*Math.max(0,Math.min(1,(e.clientX-bounds.left)/bounds.width));
+      input.value=Math.floor(t);
+      select(partIndex(m,t));
+    };
+    input.onpointermove=e=>{if (e.pointerType==="mouse") inspectAt(e);};
+    input.onpointerup=inspectAt;
+    root.querySelectorAll("[data-step]").forEach(button=>button.onclick=()=>{
+      jump(Number(button.dataset.step));
+      input.focus();
+    });
+    // Surface the first peak target even when a sprint is only a pixel wide.
+    jump(m.parts.findIndex(b=>!b.free && Math.max(b.from,b.to)===m.peak));
+  }
   function bind(root,m,clearSelection) {
     const input=root.querySelector('input[type="range"]'),cursor=root.querySelector(".ride-cursor");
     const band=root.querySelector(".ride-window"),readout=root.querySelector(".ride-inspection");
+    if (m.kind==="target") return bindSteps(root,m,input,cursor,readout);
     let selected;
     const show=t=>{
       if (selected===t && band.hidden) return;
@@ -238,11 +303,6 @@
       const bounds=input.getBoundingClientRect();
       show(Math.round(m.end*Math.max(0,Math.min(1,(e.clientX-bounds.left)/bounds.width))));
     };
-    root.querySelectorAll("[data-step]").forEach(button=>button.onclick=()=>{
-      const b=m.parts[Number(button.dataset.step)];
-      show(Math.floor((b.a+b.b)/2));
-      input.focus();
-    });
     return ({start,seconds,watts})=>{
       cursor.hidden=true;
       band.hidden=false;
