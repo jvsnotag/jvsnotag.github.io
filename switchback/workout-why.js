@@ -1,5 +1,5 @@
-/* Describe the saved prescription. Only live previews have the inputs to
-   explain a particular budget or review. Opening a ride never replans it. */
+/* Explain a prescription from its saved details and optional live decisions.
+   Opening a ride never replans it or recalculates past readiness. */
 (function(root,factory) {
   if (typeof module==="object" && module.exports) module.exports=factory(require("./planner.js"),
     require("./plan-builder.js"),require("./ride-profile.js"),require("./workout-library.js"));
@@ -43,20 +43,34 @@
   }
 
   function impact(w,base) {
-    if (w.type==="rest") return "The full session has been set aside for recovery.";
     const from=planner.stress(base),to=planner.stress(w);
+    if (w.type==="rest") return "The full session has been set aside for recovery."+(from ? " This removes "+round(from)+" planned TSS." : "");
     if (!(from>0 && to>0) || from===to) return "";
     const percent=Math.round(Math.abs(to-from)/from*100);
     if (!percent) return "";
     const change=to<from ? "lower" : "higher";
-    const consistent=base.structure?.steps.find(step=>step.kind==="repeat");
-    const next=w.structure?.steps.find(step=>step.kind==="repeat");
+    const consistent=base.structure?.steps?.find(step=>step.kind==="repeat");
+    const next=w.structure?.steps?.find(step=>step.kind==="repeat");
     const kept=consistent && next && consistent.onPower===next.onPower && consistent.onSeconds===next.onSeconds;
-    return "Estimated training stress is "+percent+"% "+change+"."+
-      (kept && consistent.count>next.count ? " Fewer repeats keep the same work interval length and power." : "");
+    return "Estimated stress is "+round(Math.abs(to-from))+" TSS "+change+" ("+percent+"%)."+
+      (kept && consistent.count>next.count ? " Fewer repeats keep the same work interval length and power." : "")+
+      (w.ifactor>0 && base.ifactor>0 && base.ifactor!==w.ifactor ?
+        " The intensity factor went from "+base.ifactor+" to "+w.ifactor+"." : "");
   }
 
-  function blocks(model,intervals) {
+  function stressMath(w) {
+    if (!(w.ifactor>0) || w.type==="rest") return "";
+    const estimate=factor=>w.minutes/60*factor**2*100,stress=planner.stress(w);
+    // Structured workouts round intensity to 3 decimals and TSS to 1.
+    // Omit the formula for scores outside the resulting rounding interval.
+    const error=w.structure ? 0.0005 : 0;
+    if (stress<round(estimate(w.ifactor-error)) || stress>round(estimate(w.ifactor+error))) return "";
+    return "Duration in hours × intensity factor squared × 100. "+
+      round(w.minutes)+" min ÷ 60 × "+w.ifactor+"² × 100 ≈ "+round(stress)+" TSS."+
+      (w.structure ? " The intensity factor reflects the full workout, including recovery." : "");
+  }
+
+  function blocks(model,base) {
     if (!model || model.parts.some(p=>p.free)) return "";
     // Use the same targets as the graph and export. Don't infer intervals
     // from the workout title, average power or the intensity factor.
@@ -64,7 +78,7 @@
     const peak=steady.reduce((best,p)=>Math.max(best,p.from),0);
     const top=steady.filter(p=>p.from===peak);
     if (!top.length) return "";
-    const target=peak+"% FTP"+(model.ftp ? " ("+Math.round(peak*model.ftp/100)+" W at your current FTP)" : "");
+    const target=peak+"% FTP"+(model.ftp ? " ("+Math.round(peak*model.ftp/100)+" W at your current FTP of "+model.ftp+" W)" : "");
     const cadences=[...new Set(top.map(p=>p.cadence).filter(Boolean))];
     if (cadences.length===2 && top.length===steady.length)
       return "Switch between "+cadences.join(" and ")+" rpm while holding "+target+".";
@@ -75,31 +89,176 @@
     const gap=top[1].a-top[0].b;
     const spacing=gap>0 && top.every((p,i)=>!i || p.a-top[i-1].b===gap);
     const split=top.length+(same ? " × "+time(top[0].seconds) : " efforts");
-    const detail=intervals && intervals.reps===top.length ?
-      (intervals.cap===intervals.effort ? " Each effort is capped at "+intervals.cap+" min." : "")+
-        " This leaves room for a warm-up, "+intervals.gap+" min between efforts and a cool-down." :
-      spacing ? " You have "+time(gap)+" between efforts to settle back into rhythm." : "";
+    const band=!base.structure && /(\d+)[–-](\d+)% FTP/.exec(base.notes || "");
+    const midpoint=band && (+band[1]+ +band[2])/2===peak ?
+      " The target is the midpoint of "+band[1]+"–"+band[2]+"% FTP." : "";
+    const detail=midpoint+(spacing ? " You have "+time(gap)+" between efforts." : "");
     return "Splitting the work into "+split+" gives you "+time(seconds)+" at "+target+"."+detail;
   }
 
-  function timing(decision) {
-    const {slot,weekBudget,share,scale,limit,minutes}=decision;
-    return "Of the week's "+Math.round(weekBudget)+" min, this "+slot+" min slot gets a share of "+round(share)+" min."+
-      (scale<1 ? " The training cycle uses "+Math.round(100*scale)+"% of that share." : "")+
-      (limit ? " The remaining weekly "+limit+" budget reduces it further." : "")+
-      " Rounding down to five-minute blocks gives "+minutes+" min.";
+  const num=value=>Number(value.toFixed(2));
+  const point=value=>num(value)+" load points";
+  const splitLoad=(total,recorded)=>num(recorded)+" recorded + "+num(total-recorded)+" planned = "+point(total);
+  const days=n=>n+(n===1?" day":" days");
+  function contributions(parts=[]) {
+    if (!parts.length || (parts.length===1 && ["recorded","planned"].includes(parts[0].source))) return "";
+    return parts.map(p=>{
+      const source=p.watts ? round(p.watts)+" W "+p.source+" at "+round(p.threshold)+" W FTP" : p.source;
+      return (p.minutes>0 ? round(p.minutes)+" min, " : "")+source+" → "+point(p.stress);
+    }).join(". ")+".";
   }
 
-  function plannedTime(slot,base) {
-    const {weeklyHours,minutes,scale,upper}=slot;
-    const budget=weeklyHours+" "+(weeklyHours===1?"hour":"hours");
-    return "You have "+minutes+" min available within a weekly budget of "+budget+". "+
-      (scale<1 ? "The training cycle uses "+Math.round(100*scale)+"% of this day's share. " : "")+
-      (base.minutes===upper ? "That allows "+upper+" min in five-minute blocks." :
-        "This ride uses "+base.minutes+" min of the "+upper+" min limit. Recent riding and other commitments can reduce that limit.");
+  function demandingSession(s) {
+    if (s.kind==="load") return "The previous day reached its own "+point(s.limit)+" cutoff.";
+    if (s.kind==="measured") {
+      const factor=Math.sqrt(s.stress/(s.minutes/60*100));
+      return "A "+round(s.minutes)+" min recording with "+point(s.stress)+" implies an intensity factor of "+
+        num(factor)+". At least 35 min at 0.82 or above counts as hard even below the load cutoff.";
+    }
+    if (s.kind==="strength") return round(s.minutes)+" min of strength training met the 45 min cutoff.";
+    const name={tempo:"Tempo",vo2:"VO₂ max",race:"Racing",threshold:"Threshold"}[s.kind];
+    return name ? name+" counts as hard even below the load cutoff ("+round(s.minutes)+" min, "+point(s.stress)+")." :
+      round(s.minutes)+" min at an intensity factor of "+num(s.ifactor)+" met the 35 min and 0.82 intensity cutoffs.";
   }
 
-  function explain(w,{plan,ftp,preview,decision}={}) {
+  // Keep a short headline. The individual inputs, the winning rule and its
+  // limits are shown separately, only for this particular live forecast.
+  function trainingEvidence(e,w) {
+    if (!e || e.level!==(w.adaptive?.level || "normal") || w.pinned) return [];
+    const t=e.trigger,rows=[],base=w.adaptive?.base || w;
+    const add=(label,text)=>rows.push([label,text]);
+    const cutoff=()=>add("Daily cutoff","Twice the 42-day weighted average ("+num(e.chronic)+" points/day) is about "+
+      num(2*e.chronic)+". Switchback keeps that between 85 and 125, then applies your "+e.setting+" setting (×"+
+      num(e.multiplier)+") for a cutoff of "+point(e.cutoff)+".");
+    const prior=()=>{
+      add("Previous day",splitLoad(e.priorLoad,e.priorRecorded)+".");
+      const detail=contributions(e.priorParts);
+      if (detail) add("Load sources",detail);
+    };
+    const averages=()=>"The "+(e.projected?"projected ":"")+"7-day and 42-day weighted averages are "+num(e.acute)+" and "+num(e.chronic)+" points/day.";
+    switch (t.kind) {
+      case "previous":
+        prior();
+        if (e.priorLoad>=e.cutoff) {
+          cutoff();
+          add("Recovery rule",num(e.priorLoad)+" reached the "+num(e.cutoff)+" point cutoff for an easy day. A single day at "+
+            num(e.cutoff*1.8)+" points would trigger full rest.");
+        } else add("Recovery rule",num(e.priorLoad)+" is below the "+num(e.cutoff)+" point cutoff. "+demandingSession(e.priorHard));
+        break;
+      case "rest":
+        prior();
+        cutoff();
+        add("Full rest",num(e.cutoff)+" × 1.8 = "+num(t.restCutoff)+" points. The previous day reached "+
+          round(100*e.priorLoad/e.cutoff)+"% of the daily cutoff, meeting the 180% rest rule.");
+        break;
+      case "hardPair":
+        add("Back-to-back load",num(e.twoDaysAgo)+" + "+num(e.priorLoad)+" = "+point(e.twoDaysAgo+e.priorLoad)+" over two hard days.");
+        cutoff();
+        add("Full rest","Both tests passed. The last day reached at least "+num(t.minPrevious)+" points (80% of the cutoff) and the pair reached at least "+num(t.minPair)+" (185%).");
+        break;
+      case "surge": case "rise":
+        add("Training load",averages());
+        add("Load increase","You have "+e.activeDays+" recorded active days (8 required). The 7-day average reached the "+
+          num(t.minLoad)+" point threshold (42-day average × "+t.factor+" × "+e.multiplier+"). The gap of "+
+          num(e.acute-e.chronic)+" also exceeded "+num(t.minGap)+" points/day.");
+        break;
+      case "wellness":
+        add("Recovery check",e.wellness.length+" readings crossed their limits. Two or more trigger a shorter workout. Each baseline is the median of at least 7 readings in the previous 28 days.");
+        for (const s of e.wellness) {
+          const unit={hrv:" ms",sleepMinutes:" min",restingHR:" bpm"}[s.key];
+          const below=s.threshold<1;
+          const reading=n=>s.key==="sleepMinutes" ? Math.floor(n/60)+" h "+num(n%60)+" min" : num(n)+unit;
+          add(s.key==="sleepMinutes"?"Sleep":s.label==="resting HR"?"Resting heart rate":s.label,
+            reading(s.value)+" vs "+reading(s.baseline)+" across "+s.days+" readings. "+
+            "That is "+num(s.value/s.baseline*100)+"% of baseline, "+(below?"below":"above")+" the "+
+            round(s.threshold*100)+"% limit ("+num(s.threshold*s.baseline)+unit+").");
+        }
+        break;
+      case "sameDay": case "tomorrow": {
+        add(t.kind==="sameDay"?"Already scheduled":"Next day", (t.kind==="sameDay" ?
+          splitLoad(t.load,t.recordedLoad) : point(t.load)+" in fixed rides")+". "+
+          (t.load>=t.limit ? "That meets the "+num(t.limit)+" point cutoff, so this ride stays easy." : demandingSession(t.session)));
+        const detail=contributions(t.parts);
+        if (detail) add("Load sources",detail);
+        break;
+      }
+      case "review":
+        add("Rider feedback","A ride marked as shortened or maximal for recovery reasons "+
+          (t.daysAgo ? "the day before" : "on this date")+" triggered the adjustment. The rule covers the ride day and the following day.");
+        break;
+      case "break":
+        add("Time away",days(e.gapDays)+" between rides or since your last ride meets the 7-day break rule. The plan eases back in over the next 3 days.");
+        break;
+      case "familiar":
+        add("Endurance pattern","After "+round(e.priorAerobicMinutes)+" aerobic minutes, 2 pairs of rides in the past 42 days support a shorter session. Each pair had at least "+
+          round(e.priorAerobicMinutes*.75)+" min on day one and "+round(base.minutes)+" min on day two.");
+        break;
+      case "race":
+        add("Event spacing","The event is "+days(t.before)+" away. During race preparation, interval sessions and rides over 60 min are eased.");
+        break;
+      case "budget":
+        add("Recovery week",round(t.recorded)+" cycling TSS recorded against "+round(t.budget)+" TSS planned. "+
+          (t.budget>0 ? "That uses "+round(t.recorded/t.budget*100)+"% of the target." : "This week has a zero-load target."));
+        break;
+      case "overrun": case "recoveryWindow": {
+        const major=t.kind==="recoveryWindow";
+        add("Extra load",num(t.load)+" recorded − "+num(t.planned)+" planned = "+num(t.load-t.planned)+" extra cycling TSS.");
+        add("Recovery rule",major ?
+          "The ride met all three limits. It reached 90 TSS, added at least 75 TSS and reached at least 3 times the planned load ("+num(3*t.planned)+" TSS)."+
+          (t.after===3 ? " Another "+t.priorHardDays+" hard cycling days in the previous 6 days triggered rest on day 3." :
+            " Day 1 is for rest. Day 2 allows up to 75 min at 57% FTP or less.") :
+          "Both thresholds were met, "+num(t.minLoad)+" cycling TSS and "+num(t.minExcess)+" extra TSS. "+
+          (base.type==="endurance"?"Rides over 90 min can be shortened for 3 days.":"Interval days stay aerobic for 2 days."));
+        if (major && t.after===2) {
+          if (t.secondary) rows.push(...trainingEvidence({...e,trigger:t.secondary,sizing:t.otherSize},w));
+          add("Time left",round(t.cyclingMinutes)+" of 75 cycling minutes already allocated. "+
+            (Number.isFinite(t.remaining) ? "Your schedule has "+Math.max(0,round(t.remaining))+" min left. " : "")+
+            "After these limits, you have up to "+t.easyMinutes+" min at no more than "+round(100*t.easyIF)+"% FTP.");
+        }
+        break;
+      }
+      case "extend":
+        add("Ride history",t.count+" rides in 28 days lasted at least "+round(base.minutes+10)+" min at an estimated intensity factor from 0.55 to under 0.80. "+
+          "The rule requires 3. The shortest qualifying ride was "+round(t.shortest)+" min.");
+        add("Extra time","Add up to 10 min to "+round(base.minutes)+" min, within a "+round(t.maxMinutes)+" min limit. That gives "+round(w.minutes)+" min.");
+        break;
+      case "normal":
+        if (e.swap && (e.priorLoad || e.acute || e.chronic)) {
+          add("Recent load",averages()+" The prior day's "+point(e.priorLoad)+" stayed below the "+num(e.cutoff)+" point cutoff for easy riding."+
+            (e.activeDays<8 ? " The trend check needs 8 active days on record. You have "+e.activeDays+"." : ""));
+        }
+        break;
+    }
+    const size=e.sizing;
+    if (size.kind==="easy" || size.kind==="reduce") {
+      const fraction=base.minutes*size.portion;
+      add("Duration rule",round(base.minutes)+" min × "+round(size.portion*100)+"% = "+num(fraction)+" min. "+
+        "Rounding to 5-minute blocks"+(size.limit ? " with a "+size.limit+" min cap" : " with a 25 min minimum")+
+        " gives "+size.length+" min."+(size.maxIF ? " The easy ride caps intensity at "+round(size.maxIF*100)+"% FTP." : ""));
+      if (size.substitute) {
+        add("Workout fit","The original blocks could not fit "+size.length+" min at a lower training load. Switchback substituted steady endurance riding.");
+      } else if (size.intervalFit) {
+        const {shortfall,removed,added}=size.intervalFit;
+        const cut=Math.round((base.minutes-size.length)*60)-shortfall;
+        const start=cut ? "Trimming "+time(cut)+" of easy riding" : "Keeping the warm-up and cool-down";
+        add("Interval fit",removed ?
+          start+" still left the ride "+time(shortfall)+" too long. Removing "+removed+(removed===1?" full repeat":" full repeats")+
+          " including recovery freed "+time(shortfall+added)+"."+(added ? " The remaining "+time(added)+" went back in as easy riding." : "") :
+          start+" kept all the repeats intact.");
+      } else if (size.intervals) {
+        const {reps,effort,gap,low,high}=size.intervals;
+        add("Interval fit","After reserving 10 min for easier riding and "+(reps-1)*gap+" min between efforts in total, "+
+          "the shorter set uses "+reps+" × "+effort+" min at "+low+"–"+high+"% FTP.");
+      }
+    } else if (size.kind==="budget") {
+      add("Recovery cap","The remaining ride is limited to 30 min and an intensity factor of 0.50. The shorter of "+round(size.beforeCap)+" and 30 min gives "+round(w.minutes)+" min.");
+    } else if (size.kind==="window" && size.loadCap<Math.min(base.minutes,size.availableMinutes)) {
+      add("Stress limit","The original stress budget allows only "+size.loadCap+" min at this intensity.");
+    }
+    return rows;
+  }
+
+  function explain(w,{plan,ftp,preview,decision,evidence}={}) {
     if (!w || w.plannedRide || w.fixed || w.type==="race" || w.type==="strength" || w.followUp?.choice==="replace") return null;
     const change=w.adaptive,base=change?.base || w;
     // Legacy interval plans may predate plan IDs. A supported power profile
@@ -115,6 +274,7 @@
     const choice=preview?.focusReason || slot?.choice;
     const summary=change?.reason || choice || purpose[focus];
     const rows=[];
+    const checks=trainingEvidence(evidence || preview?.liveEvidence,w);
     function add(label,value) {
       if (value && value!==summary) rows.push([label,value]);
     }
@@ -122,10 +282,16 @@
       add("Original",describeDose(base));
       add("Now",describeDose(w));
       add("Effect",impact(w,base));
+    }
+    const changeEnd=rows.length;
+    rows.push(...checks);
+    const checkEnd=rows.length;
+    if (change) {
       add("Original focus",choice || (generated && purpose[focus]));
     }
     if (generated || preview) {
-      if (!slot && !preview && w.phase) {
+      const allocation=builder.explainAllocation(w,plan,decision);
+      if (!allocation.length && !preview && w.phase) {
         const phase=/^recovery/i.test(w.phase) ? "The emphasis is on absorbing the previous training block." :
           /^taper/i.test(w.phase) ? "The aim is to arrive fresh for the event." :
           /^base/i.test(w.phase) ? "The aim is to build an aerobic foundation for harder training." :
@@ -133,16 +299,20 @@
           /^(race prep|specialty)/i.test(w.phase) ? "This block practices the demands of your event." : "";
         if (phase) add("Plan phase",w.phase+" · "+phase);
       }
-      const duration=decision ? timing(decision) : preview?.durationNote || (slot ? plannedTime(slot,base) : "");
-      add(change ? "Original time" : "Time available",duration);
-      add("Ride reviews",preview?.progressNote || decision?.progressNote);
+      rows.push(...allocation);
+      if (preview) {
+        add(change ? "Original time" : "Time available",preview.durationNote);
+        if (preview.decisionRows?.length) rows.push(...preview.decisionRows);
+        else add("Ride reviews",preview.progressNote);
+      } else if (!allocation.length) rows.push(...library.savedDecisionRows(base));
       if (choice && !slot) add(change ? "Original goal" : "Training goal",purpose[focus]);
-      const target=blocks(model,slot?.intervals);
+      const target=blocks(model,base);
       add(change ? "Original targets" : "Power targets",target);
       if (!target && !choice && !rows.length) add("Training time",describeDose(base));
     }
+    if (!change) add("Estimated stress",stressMath(w));
     if (w.pinned) add("Pinned version","This workout stays as selected until you allow automatic changes again.");
-    return {title:change ? "Why this changed" : "Why this workout?",summary,rows};
+    return {title:change ? "Why this changed" : "Why this workout?",summary,rows,changeEnd,checkEnd};
   }
 
   function render(w,options) {
@@ -150,9 +320,18 @@
     if (!why) return "";
     const intro='<span class="why-intro">'+esc(why.summary)+'</span>';
     const compact=options?.compact;
+    const section=(start,end,title,kind)=>{
+      if (start===end) return "";
+      const items=why.rows.slice(start,end).map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join("");
+      return (title?'<h4>'+title+'</h4>':"")+'<dl class="'+kind+'">'+items+'</dl>';
+    };
+    const {changeEnd,checkEnd,rows}=why;
     return '<details class="workout-why"><summary><strong>'+why.title+'</strong>'+(compact?"":intro)+'</summary>'+
-      (compact?intro:"")+'<dl>'+why.rows.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join("")+
-      '</dl></details>';
+      (compact?intro:"")+
+      section(changeEnd,checkEnd,changeEnd?"What triggered the change":"Readiness check","why-inputs")+
+      section(0,changeEnd,"What changed","why-result")+
+      section(checkEnd,rows.length,changeEnd?"Original workout":"How the workout fits","why-plan")+
+      '</details>';
   }
   return {explain,render};
 });

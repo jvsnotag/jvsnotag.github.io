@@ -131,6 +131,12 @@
 }
 .workout-why[open] > summary::after { transform: rotate(225deg); margin-block: .25rem 0; }
 .workout-why .why-intro { display: block; grid-column: 1/-1; }
+.workout-why h4 {
+  margin: .35rem 1rem 0; padding: .46rem .65rem;
+  color: var(--ink); background: var(--soft); border-radius: .4rem;
+  font-size: .88rem; font-weight: 700; letter-spacing: normal;
+}
+.workout-why h4 + dl > div:first-child { border-block-start: 0; }
 .workout-why dl { margin: 0 1rem .25rem; }
 .workout-why dl > div {
   display: grid; grid-template-columns: minmax(7rem,20%) minmax(0,1fr);
@@ -144,7 +150,7 @@
 .builder-sessions .workout-why > .why-intro { margin: 0 1rem .65rem; }
 @media (max-width: 680px) {
   .workout-why > summary { padding: .75rem; }
-  .workout-why dl, .builder-sessions .workout-why > .why-intro { margin-inline: .75rem; }
+  .workout-why h4, .workout-why dl, .builder-sessions .workout-why > .why-intro { margin-inline: .75rem; }
   .workout-why dl > div { grid-template-columns: minmax(0,1fr); }
   .builder-sessions .workout-why { grid-column: 1/-1; }
 }

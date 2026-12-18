@@ -102,8 +102,14 @@
       return false;
     }
   }
+  // Keep transient measurements local to this calendar. Move previews and
+  // draft plans can reuse workout IDs, but must never overwrite live reasons.
+  let workoutEvidence=new WeakMap();
   function replan(workouts, options = {}) {
+    const live=workouts===state.workouts && !Object.keys(options).length;
+    if (live) workoutEvidence=new WeakMap();
     return window.RideAdaptive.replan(workouts,{
+      explanations:live ? workoutEvidence : undefined,
       ...window.RideAdaptive.defaults, plan:state.settings.plan, plans:state.settings.plans,
       weeklyHours:state.settings.plans?.length ? undefined : state.settings.plan?.weeklyHours,
       ...state.settings.adaptive, ...options,
@@ -1408,7 +1414,8 @@
     const movable=canEdit() && !editEvent && canMove(w);
     const move=movable ? moveForm(w,model?moveButton:"") : !canEdit() || editEvent ? "" : notice(
       w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout.");
-    const why=window.RideWorkoutWhy?.render(w,{plan:w.planId ? workoutPlan(w) : null,ftp:state.settings.ftp}) || "";
+    const why=window.RideWorkoutWhy?.render(w,{plan:w.planId ? workoutPlan(w) : null,
+      ftp:state.settings.ftp,evidence:workoutEvidence.get(w),preview:window.RideWorkoutTools?.generationFor?.(w)}) || "";
     const notes='<p class="session-notes">'+escape(window.RideWorkoutLibrary.coachingNote(w))+'</p>';
     const subtitle=[tag,weekday(w.date),format,model?.ftp && w.ifactor>0?"Intensity factor "+number(w.ifactor,2):""].filter(Boolean);
     const preview=model?

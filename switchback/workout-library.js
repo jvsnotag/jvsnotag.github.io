@@ -384,14 +384,18 @@
     }).sort((a,b)=>a.date.localeCompare(b.date) || a.activityId.localeCompare(b.activityId));
   }
 
+  const span=s=>s<60 ? s+" sec" : Math.floor(s/60)+" min"+(s%60 ? " "+s%60+" sec" : "");
+  const age=days=>days===0 ? "today" : days===1 ? "1 day ago" : days+" days ago";
+  const reviewWindow=42, repeatWindow=21, advanceWindow=14;
   function progression(rows,focus,asOf) {
     const recent = reviews(rows).filter(row => row.focus===focus && row.date<=asOf &&
-      Date.parse(row.date)>=Date.parse(asOf)-42*86400000 && (row.outcome==="completed" || (row.outcome==="shortened" && row.reason==="targets")) &&
+      Date.parse(row.date)>=Date.parse(asOf)-reviewWindow*86400000 && (row.outcome==="completed" || (row.outcome==="shortened" && row.reason==="targets")) &&
       (focus==="endurance" || row.workSeconds) &&
       (!row.reason || row.reason==="targets"));
     const latest = recent.at(-1);
-    if (!latest) return {direction:0, explanation:"Start with a baseline. Review a comparable ride to personalize the next one."};
-    const daysSince = (Date.parse(asOf)-Date.parse(latest.date))/86400000;
+    if (!latest) return {direction:0, explanation:`No qualifying review in the last ${reviewWindow} days. Review a comparable ride to personalize the next one.`};
+    const elapsed=row=>(Date.parse(asOf)-Date.parse(row.date))/86400000;
+    const daysSince=elapsed(latest);
     const comfortable = row=>row.outcome==="completed" && !row.reason && ["easy","moderate"].includes(row.rating);
     const dose = row=>focus==="endurance" ? row.minutes : row.workSeconds;
     const comparable = row=>dose(row)>=dose(latest)*0.8 &&
@@ -399,14 +403,23 @@
         Math.abs(row.interval.seconds-latest.interval.seconds)<=latest.interval.seconds*0.25 &&
         Math.abs(row.interval.recovery-latest.interval.recovery)<=latest.interval.recovery*0.25));
     const prior = recent.slice(0,-1).findLast(row=>row.date!==latest.date && comparable(row) &&
-      Date.parse(row.date)>=Date.parse(asOf)-21*86400000);
-    const direction = latest.reason==="targets" || latest.rating==="maximal" || daysSince>21 ? -1 :
-      daysSince<=14 && comfortable(latest) && prior && comfortable(prior) ? 1 : 0;
-    const explanation = daysSince>21 ? "It has been over three weeks since a comparable review. Resume with less work." :
+      elapsed(row)<=repeatWindow);
+    const direction = latest.reason==="targets" || latest.rating==="maximal" || daysSince>repeatWindow ? -1 :
+      daysSince<=advanceWindow && comfortable(latest) && prior && comfortable(prior) ? 1 : 0;
+    const volume=row=>focus==="endurance" ? row.minutes+" min" : span(row.workSeconds)+" of planned work";
+    const describe=row=>`${volume(row)} (${ratings[row.rating]}, ${age(elapsed(row))})`;
+    // The progress report can end on a historical date. Relative times are
+    // reserved for live recommendations calculated as of today.
+    const evidence=daysSince>repeatWindow ?
+      `Your last comparable review was ${daysSince} days ago. After ${repeatWindow} days the plan eases back in.` :
+      direction<0 ? `Your review ${age(daysSince)} flagged ${latest.reason==="targets"?"targets that felt too hard":"a maximal effort"} for ${volume(latest)}. This calls for less work.` :
+      direction>0 ? `${describe(latest)} and ${describe(prior)} qualify for a step up. Both were easy or moderate within ${repeatWindow} days, the latest within ${advanceWindow}.` :
+      `Keep a similar workload after ${describe(latest)}. An increase takes 2 comparable easy or moderate rides in ${repeatWindow} days, the latest within ${advanceWindow}.`;
+    const explanation = daysSince>repeatWindow ? "It has been over three weeks since a comparable review. Resume with less work." :
       direction<0 ? "Your last comparable ride was too demanding. Start with less work." :
       direction>0 ? "Two recent comparable rides felt manageable. A small progression is available if time and recovery allow." :
       "Repeat a comparable dose. Two recent manageable rides can support a progression.";
-    return {direction, latest, explanation};
+    return {direction, latest, explanation, evidence};
   }
 
   // Generated sets change length and count. Catalog cues can describe a
@@ -437,18 +450,54 @@
     return focuses[focus]+" · "+count+" × "+(onSeconds%60===0 ? onSeconds/60+" min" : onSeconds+" sec");
   }
 
-  function generate({focus,minutes,effort=1,progress}) {
+  // The saved structure is available after a sync. Never infer the rider's
+  // reviews, requested difficulty or available time from the resulting steps.
+  function savedDecisionRows(base) {
+    const raw=base?.structure;
+    if (!raw || raw.templateId!=="generated-"+raw.focus) return [];
+    let steps;
+    try {steps=validateStructure(raw).steps;} catch {return [];}
+    const total=duration(steps);
+    if (Math.round(base.minutes*60)!==total) return [];
+    const ends=duration(steps.filter(s=>s.kind==="warmup" || s.kind==="cooldown"));
+    const sets=steps.filter(s=>s.kind==="repeat");
+    const work=sets.reduce((n,s)=>n+s.count*s.onSeconds,0);
+    const lower=duration(sets)-work;
+    const remaining=total-ends-work-lower;
+    const text=ends ? `The warm-up and cool-down take ${span(ends)} of ${span(total)}, leaving ${span(total-ends)}.` : `The session lasts ${span(total)}.`;
+    const target=key=>sets.every(s=>s[key]===sets[0][key]) ? " at "+sets[0][key]+"% FTP" : "";
+    const breakdown=sets.length ? ` The repeats use ${span(work)}${target("onPower")} and ${span(lower)}${target("offPower")}.`+
+      (remaining ? ` Other blocks fill ${span(remaining)}.` : "") : "";
+    return [["Time breakdown",text+breakdown]];
+  }
+
+  // The optional explanation lives only in the preview. Keep it alongside
+  // the decisions so the numbers come from the same calculations as the ride.
+  function generate({focus,minutes,effort=1,progress,decisionRows}) {
     if (!Object.hasOwn(focuses,focus) || !integer(minutes,15,360) || !integer(effort,0,2)) throw Error("Choose a focus and 15 to 360 minutes.");
     const catalogWorkout = catalog.find(row=>row.focus===focus);
     const total = minutes*60;
     const latest = progress?.latest;
     const direction = latest ? progress.direction : 0;
+    const setting=["Easier","Standard","Harder"][effort];
+    if (progress?.explanation && ["endurance","threshold","vo2"].includes(focus))
+      decisionRows?.push(["Ride reviews",progress.evidence || progress.explanation]);
     if (["recovery","endurance"].includes(focus)) {
       const power = focus==="recovery" ? [45,50,55][effort] : [60,65,70][effort];
       const target = latest && latest.minutes + Math.round(latest.minutes *
         (direction>0?0.1:direction<0?-0.15:0));
       const length = focus==="endurance" && latest ?
         Math.min(minutes,Math.max(15,target-(effort===0?10:0)))*60 : total;
+      if (decisionRows) {
+        if (focus==="endurance" && latest) {
+          const adjusted=target-(effort===0?10:0);
+          const trend=direction>0 ? "Adding 10% to" : direction<0 ? "Taking 15% off" : "Repeating";
+          const constraint=adjusted>minutes ? ` Only ${minutes} min are available.` : adjusted<15 ? " The minimum ride is 15 min." : "";
+          decisionRows.push(["Ride length",`${trend} ${latest.minutes} min gives ${target} min.`+
+            (effort===0 ? " Easier subtracts 10 min." : "")+constraint]);
+        }
+        decisionRows.push(["Steady effort",`${setting} ${focus} sets the target at ${power}% FTP. A 5 min warm-up and 5 min cool-down leave ${length/60-10} min at that target.`]);
+      }
       return validateTemplate({id:"generated-"+focus,name:focuses[focus]+" ride",focus,
         description:"Keep the effort steady through the main block.",
         steps:[warm(300,40,power),steady(length-600,power),cool(300,power,40)]});
@@ -461,6 +510,13 @@
       for (const step of fitted.steps) {
         if (step.kind==="repeat") step.onPower+=adjustment;
         if (step.kind==="steady") step.power+=adjustment;
+      }
+      if (decisionRows) {
+        const original=duration(catalogWorkout.steps);
+        const fitting=original===total ? `The original ${minutes} min session fits your time.` :
+          `The plan scales the ${span(original)} session to ${minutes} min and keeps the same sequence.`;
+        const target=adjustment ? `${setting} shifts work targets by ${adjustment>0?"+":""}${adjustment} percentage points of FTP.` : "Standard keeps the original power targets.";
+        decisionRows.push(["Workout fit",fitting+" "+target]);
       }
       return validateTemplate({...fitted,id:"generated-"+focus,description:generatedCues[focus] || fitted.description});
     }
@@ -490,6 +546,21 @@
     const count = Math.min(12,maxRepeats,plannedRepeats);
     const targetPower = keepFormat ? previous.power : power;
     const filler = budget-count*(segment+recoverySeconds);
+    if (decisionRows) {
+      const source=workSeconds ? `${span(workSeconds)} of planned work ÷ ${span(interval)} per effort gives a starting count of ${baseRepeats}.` :
+        `Standard ${focuses[focus]} starts at ${baseRepeats} × ${span(interval)} at ${power}% FTP.`;
+      const change=taper ? ` ${effort===0?"Easier":"Your review"} sets a target of ${plannedRepeats} ${plannedRepeats===1?"repeat":"repeats"}${workSeconds?" using an 85% work budget":""}.` :
+        advance ? ` Your reviews allow 10% longer efforts, up to 60 sec extra each (+${bump} sec).` :
+        plannedRepeats>baseRepeats ? ` ${setting} adds one repeat.` : "";
+      const preserved=keepFormat ? ` Your reviewed ${previous.power}% FTP falls within ${focus==="threshold"?"92–105":"105–125"}%, so the power stays the same.` : "";
+      decisionRows.push(["Repeat choice",source+change+preserved]);
+      const space=`${minutes} min − ${span(warmSeconds)} warm-up − ${span(coolSeconds)} cool-down = ${span(budget)}.`;
+      const limit=count<plannedRepeats && maxRepeats>12 ? " The plan caps sets at 12 repeats." :
+        count<plannedRepeats ? ` Only ${count} of ${plannedRepeats} repeats fit.` :
+        segment<adjustedLength+bump ? " The effort is shortened to fit." : "";
+      const fit=` ${count} × (${span(segment)} work + ${span(recoverySeconds)} at ${under || 53}% FTP) uses ${span(budget-filler)}${filler?", leaving "+span(filler)+" at 62% FTP":""}.`;
+      decisionRows.push(["Time check",space+limit+fit]);
+    }
     return validateTemplate({id:"generated-"+focus,name:focuses[focus]+" · "+count+" × "+(segment%60===0?segment/60+" min":segment+" sec"),
       focus,description:generatedCues[focus] || catalogWorkout.description,steps:[warm(warmSeconds),repeat(count,segment,targetPower,recoverySeconds,under || 53),
         ...(filler ? [steady(filler,62)] : []),cool(coolSeconds)]});
@@ -521,7 +592,7 @@
     return {seconds:set.onSeconds,recovery:set.offSeconds,power:set.onPower};
   }
 
-  function shortenIntervals(input,minutes) {
+  function shortenIntervals(input,minutes,sizing) {
     const template = validateTemplate(input);
     const target = Math.round(minutes*60);
     let excess = duration(template.steps)-target;
@@ -536,15 +607,20 @@
       step.seconds-=cut;
       excess-=cut;
     }
+    const shortfall=excess;
+    let removed=0;
     while (excess>0) {
       const set = repeats.filter(step=>step.count>1).sort((a,b)=>b.count-a.count)[0];
       if (!set) return null;
       set.count--;
+      removed++;
       excess-=set.onSeconds+set.offSeconds;
     }
     const steps=template.steps.filter(step=>step.kind==="repeat" || step.seconds!==0);
     if (excess<0) steps.splice(Math.max(0,steps.length-1),0,steady(-excess,55));
-    return validateTemplate({...template,steps});
+    const result=validateTemplate({...template,steps});
+    if (sizing) sizing.intervalFit={shortfall,removed,added:-excess};
+    return result;
   }
 
   function intervalWork(structure) {
@@ -554,5 +630,5 @@
   }
 
   return {reviewFocuses,outcomes,ratings,reasons,reviews,progression,generate,request,intervalWork,reviewedInterval,shortenIntervals,focuses,zones,catalog,sourceFor:id=>sources.get(id),validateTemplate,validateStructure,validateSteps,blocks,metrics,prescription,fitDuration,resizeDuration,durationLimits,
-    library,matchesSearch,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite,coachingNote,displayTitle};
+    library,matchesSearch,newId,copyTemplate,saveTemplate,removeTemplate,toggleFavorite,coachingNote,displayTitle,savedDecisionRows};
 });
