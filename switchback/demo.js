@@ -91,8 +91,14 @@
       [7,"Threshold intervals","threshold",55,.87], [9,"Easy endurance","endurance",60,.63],
       [11,"Weekend endurance","endurance",125,.65]
     ];
+    const notes={
+      recovery:"Keep the pedals turning easily and skip the surges. Full rest is an option.",
+      endurance:"Ride steady endurance, keeping climbs controlled.",
+      tempo:"Ride 3 x 8 min at 80–87% FTP, with 3 min easy between efforts.",
+      threshold:"Ride 3 × 8 min at 95–100% FTP, with 3 min easy between efforts."
+    };
     for (const [offset,title,type,minutes,ifactor] of upcoming) {
-      workouts.push({id:"demo-workout-" + offset,date:dateAt(offset),title,type,minutes,ifactor});
+      workouts.push({id:"demo-workout-" + offset,date:dateAt(offset),title,type,minutes,ifactor,notes:notes[type]});
     }
     const settings = {ftp:FTP};
     const nutrition = {days:{}};

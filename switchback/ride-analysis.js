@@ -873,5 +873,5 @@
     }).join('');
     globalThis.SwitchbackCharts?.bind(container);
   }
-  return {render,renderCompare,recordingMetrics,summarizeRecording,sampleExport,segments,rollingPeaks,histogram,efficiency,routeFingerprint,sameRoute};
+  return {render,renderCompare,recordingMetrics,summarizeRecording,sampleExport,segments,trace,rollingPeaks,histogram,efficiency,routeFingerprint,sameRoute};
 });

@@ -914,7 +914,7 @@
         if (w.date>=plan.startDate && w.date<=plan.eventDate) byWeek.get(monday(w.date))?.push(w);
       }
       const rows = weeks.map(w=>{
-        const list=byWeek.get(w.date).map(s=>'<li><span>'+dayNames[dateDay(s.date)].slice(0,3)+'</span><b>'+esc(s.title)+'</b><span>'+
+        const list=byWeek.get(w.date).map(s=>'<li><span>'+dayNames[dateDay(s.date)].slice(0,3)+'</span><b>'+esc(s.title)+(globalThis.RideProfile?.plannedMini(s) || "")+'</b><span>'+
           (s.minutes ? esc(api.duration(s.minutes)) : "Rest")+'</span></li>').join("");
         return '<details class="builder-week-detail"><summary><span>'+display(w.date)+'</span><b>'+esc(w.phase||"Scheduled")+'</b><span>'+
           esc(api.duration(w.minutes))+' · '+Math.round(w.load)+' TSS</span></summary><ul class="builder-sessions">'+list+'</ul></details>';

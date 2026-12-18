@@ -547,5 +547,5 @@
     else if (["edit","create","duplicate"].includes(options.mode) && api.canEdit()) editor();
     else details();
   }
-  return {open,chart,zoneDurations,workoutZoneTimes,canEditScheduled,schedulePreview,parseClock};
+  return {open,chart,zoneIndex,zoneDurations,workoutZoneTimes,canEditScheduled,schedulePreview,parseClock};
 });

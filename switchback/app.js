@@ -134,7 +134,16 @@
     node.classList.add("show");
     if (!persistent) notificationTimer = setTimeout(() => { node.hidden=true; node.classList.remove("show"); },7500);
   }
+  let profileRequest;
+  function stopProfileRequest() {
+    profileRequest?.abort();
+    profileRequest=undefined;
+  }
+  $("#dialog").addEventListener("close",()=>{
+    if (!$("#dialog").open) stopProfileRequest();
+  });
   function modal(html) {
+    stopProfileRequest();
     const d = $("#dialog");
     const content = $("#dialog-content");
     content.innerHTML = html;
@@ -398,6 +407,7 @@
     return intensity>=.68 || stress>=55 ? "Moderate" : "Easy";
   }
   function planCard(w, detailed, matches, showStatus=period==="list") {
+    const mini=window.RideProfile?.plannedMini(w) || "";
     const movable=canMove(w,matches), t=typeNames[w.type]?w.type:"endurance";
     const label=(w.plannedRide ? timeLabel(w.plannedRide.startTime)+" · " : "") + (w.title || typeNames[t]), recorded=replaced(w)?"Replaced by recorded ride":w.done?"Completed":"Planned";
     const status=replaced(w)?"Replaced by recorded ride":w.pinned?"Pinned":w.adaptive?"Adapted":"";
@@ -413,13 +423,14 @@
       return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+
         '" data-type="'+t+'" draggable="'+movable+'"><span class="week-workout-heading"><span class="workout-title">'+
         escape(label)+'</span><span class="workout-meta">'+escape([recorded,rideTypeLabel(w),t!=="rest"?difficulty(w):"",status].filter(Boolean).join(" · "))+
-        '</span></span>'+metrics+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
+        '</span></span>'+mini+metrics+(note?'<span class="week-workout-note">'+escape(note)+'</span>':'')+'</button>';
     }
     const summary = t==="rest" ? "" : [w.plannedRide?.kind && rideTypeLabel(w),duration(w.minutes),number(P.stress(w))+" TSS"].filter(Boolean).join(" · ");
     const meta=[showStatus && recorded,summary].filter(Boolean).join(" · ");
-    return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+escape(meta)+'</span>':'')+'</button>';
+    return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+'" data-type="'+t+'" draggable="'+movable+'" aria-label="'+escape([recorded,label,weekday(w.date),meta].filter(Boolean).join(", "))+'"><span class="workout-title">'+(t==="rest"?icon("leaf"):"")+escape(label)+'</span>'+marker+(meta?'<span class="workout-meta">'+escape(meta)+'</span>':'')+mini+'</button>';
   }
   function actualCard(a, planned, startTime, detailed, showStatus=period==="list") {
+    const mini=window.RideProfile?.recordedMini(a) || "";
     const estimated = /estimat|reconstruct/i.test(a.tssSource || "");
     if (detailed) {
       const time = startTime || window.RideAdaptive.recordedRideStart(a)?.time;
@@ -435,12 +446,12 @@
       ]);
       return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+
         '"><span class="week-workout-heading"><span class="workout-title">'+icon("check")+escape(planned?.title || a.title)+
-        '</span><span class="workout-meta">'+escape(context)+'</span></span>'+metrics+'</button>';
+        '</span><span class="workout-meta">'+escape(context)+'</span></span>'+mini+metrics+'</button>';
     }
     const label = planned ? timeLabel(startTime) + " · " + planned.title : a.title;
     const summary = [showStatus && "Recorded",showStatus && !planned && startTime && timeLabel(startTime),
       duration(a.minutes),known(a.tss) && number(a.tss)+(estimated?" est. TSS":" TSS")].filter(Boolean).join(" · ");
-    return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+escape(summary)+'</span>'+'</button>';
+    return '<button class="workout is-done" data-type="activity" type="button" data-activity="'+escape(a.id)+'" aria-label="'+escape("Recorded: "+label+", "+duration(a.minutes))+'"><span class="workout-title">'+icon("check")+escape(label)+'</span><span class="workout-meta">'+escape(summary)+'</span>'+mini+'</button>';
   }
 
   function dayRecovery(row) {
@@ -827,7 +838,7 @@
       const title='<span><strong>'+escape(ride.title)+'</strong><small>'+escape(weekday(ride.date))+
         (ride.adaptive?' · Adapted':'')+'</small></span>';
       const dose='<span>'+escape(duration(ride.minutes))+' · '+number(P.stress(ride))+' TSS</span>';
-      return '<li><button type="button" data-workout="'+escape(ride.id)+'" data-type="'+escape(ride.type)+'">'+title+dose+'</button></li>';
+      return '<li><button type="button" data-workout="'+escape(ride.id)+'" data-type="'+escape(ride.type)+'">'+title+(window.RideProfile?.plannedMini(ride) || "")+dose+'</button></li>';
     }).join("");
     return '<li class="phase-week">'+planCalendarLink(row.date,'<strong>Week '+n+' · '+escape(short(row.date))+
       '</strong><span>'+escape(duration(row.minutes))+' · '+number(row.load)+' TSS '+icon("chevron-right")+'</span>')+
@@ -956,7 +967,7 @@
     const upcoming=rides.length ? '<ul class="plan-rows">'+rides.map(w=>{
       const info=[weekday(w.date),duration(w.minutes),w.adaptive?.reason ? "Adapted" : ""].filter(Boolean).join(" · ");
       return '<li><button type="button" data-workout="'+escape(w.id)+'"><span class="plan-workout-icon" data-type="'+escape(w.type)+'">'+icon("bike")+'</span>'+
-        '<span class="plan-row-text"><strong>'+escape(w.title)+'</strong><small>'+escape(info)+'</small></span>'+icon("chevron-right")+'</button></li>';
+        '<span class="plan-row-text"><strong>'+escape(w.title)+'</strong><small>'+escape(info)+'</small></span>'+(window.RideProfile?.plannedMini(w) || "")+icon("chevron-right")+'</button></li>';
     }).join("")+'</ul>' : '<p class="plan-empty">No upcoming workouts in this plan window.</p>';
     summary.innerHTML='<section class="workspace-card plan-cover"><div class="plan-cover-head"><div><p class="plan-status">'+
       icon("layers")+status+'</p><h2 id="plan-heading">'+escape(plan.name)+'</h2><p class="plan-dates">'+
@@ -1195,22 +1206,69 @@
     }
     return {html,bind};
   }
+  // Only request private sample streams for the ride that the rider opened.
+  async function showRecording(a) {
+    const profile=window.RideProfile, root=$("#dialog-content [data-ride-profile]");
+    if (!profile || !root) return;
+    const local=profile.recorded(a);
+    if (local.length) return profile.mount(root,local);
+    const summary=profile.summary(a,a.detail);
+    const unavailable='<p class="muted">No recorded power or heart rate samples. Open Analyze activity to use a recording file.</p>';
+    if (!memberSession() || accounts.isDemo() || locked || importedFor(a)) {
+      root.innerHTML=summary || unavailable;
+      return;
+    }
+    root.innerHTML=summary+'<p role="status" class="muted">Loading ride recording…</p>';
+    const generation=sessionGeneration, controller=new AbortController();
+    profileRequest=controller;
+    let detail;
+    try {
+      detail=await api.activityDetail(a,controller.signal);
+    } catch {
+      // A missing connection or recording still leaves the activity summary available.
+    }
+    if (controller.signal.aborted || generation!==sessionGeneration || !root.isConnected || !$("#dialog").open) return;
+    profileRequest=undefined;
+    const models=profile.recorded(a,detail);
+    if (!models.length) {
+      root.innerHTML=profile.summary(a,detail) || unavailable;
+      return;
+    }
+    profile.mount(root,models);
+    // Replace the visible summary thumbnail without writing sensor data to the board.
+    for (const card of grid.querySelectorAll("[data-activity]")) {
+      if (card.dataset.activity!==String(a.id)) continue;
+      card.querySelector(".ride-mini")?.remove();
+      const heading=card.querySelector(".week-workout-heading") || card.querySelector(".workout-meta");
+      heading?.insertAdjacentHTML("afterend",profile.recordedMini(a,models[0]));
+    }
+  }
   function activityDetails(id) {
     const row=recordsForView().find(x=>String(x.id)===id) || riderReports.rides?.find(x=>String(x.id)===id);
     if (!row) return;
     const a=window.RideAdaptive.withPowerLoad(row,state.settings.ftp);
-    const metrics=[["Duration",duration(a.minutes)],["Distance",known(a.km)?number(a.km*0.621371,1)+" mi":"—"],["Normalized power",known(a.np)?number(a.np)+" W":"—"],["Training stress",known(a.tss)?number(a.tss,1)+" TSS":"—"],["Energy",known(a.kcal)?number(a.kcal)+" kcal":"—"]];
+    const metrics=[["Duration",duration(a.minutes)]];
+    if (known(a.km)) metrics.push(["Distance",number(a.km*0.621371,1)+" mi"]);
+    if (known(a.tss)) metrics.push(["Training stress",number(a.tss,1)+" TSS"]);
+    if (known(a.kcal)) metrics.push(["Energy",number(a.kcal)+" kcal"]);
+    if (known(a.np)) metrics.push(["Normalized power",number(a.np)+" W"]);
     const matches=plannedMatches();
-    if (a.tssSource) metrics.splice(4,0,["Stress source",a.tssSource]);
+    const average=a.avgPower ?? a.avgWatts;
+    if (average>0) metrics.push(["Average power",number(average)+" W"]);
+    if (a.avgHR>0) metrics.push(["Average heart rate",number(a.avgHR)+" bpm"]);
+    if (a.cadence>0) metrics.push(["Cadence",number(a.cadence)+" rpm"]);
+    if (a.tssSource) metrics.push(["Stress source",a.tssSource]);
     const planned=state.workouts.find(w => matches.get(w.id)?.id === a.id);
     const recordedStart=planned && window.RideAdaptive.recordedRideStart(a);
     if (planned) metrics.unshift(["Matched planned ride",planned.title],
       ["Scheduled start",weekday(planned.date)+" · "+timeLabel(planned.plannedRide.startTime)+" "+P.clock.label(riderZone())],
       ["Recorded start",weekday(recordedStart.date)+" · "+timeLabel(recordedStart.time)+" "+P.clock.label(riderZone())]);
     const review=reviewableRide(a) ? rideReview(a,planned) : null;
-    modal(modalHead("Recorded activity",a.title)+'<div class="dialog-body"><p class="muted">'+weekday(recordedStart?.date || a.date)+'</p>'+metricRows(metrics)+
+    modal(modalHead("Recorded activity",a.title)+'<div class="dialog-body"><p class="muted">'+weekday(recordedStart?.date || a.date)+'</p>'+
+      '<div data-ride-profile></div><div class="ride-metrics">'+metricRows(metrics)+'</div>'+
       '<div class="dialog-actions"><button type="button" class="button primary" data-analyze="'+escape(a.id)+'">Analyze activity</button></div>'+
       (review?.html || "")+'</div>');
+    showRecording(a);
     review?.bind();
   }
   function metricRows(rows) { return rows.map(([k,v])=>'<div class="info-row"><span>'+escape(k)+'</span><strong>'+escape(v)+'</strong></div>').join(""); }
@@ -1294,6 +1352,7 @@
       if(state.settings.ftp>0) metrics.push(["Estimated normalized power",number(w.ifactor*state.settings.ftp)+" W · IF "+number(w.ifactor,2)]);
       else metrics.push(["Intensity factor",number(w.ifactor,2)]);
     }
+    const model=window.RideProfile?.targets(w,state.settings.ftp);
     const tag=replaced(w)?"Replaced by recorded ride":w.fixed||w.type==="race"?"Fixed event":w.done?"Completed":w.phase||"Scheduled session";
     const unlock=w.pinned && canMove(w)?'<button type="button" class="button" data-unpin="'+escape(id)+'">Allow automatic changes</button>':"";
     const alternate=canMove(w) && !w.fixed && !w.pinned && ["endurance","recovery","tempo","threshold","vo2"].includes(w.type)?'<button type="button" class="button" data-alternate="'+escape(id)+'">Find an alternate</button>':"";
@@ -1317,9 +1376,12 @@
     const movable=canEdit() && !editEvent && canMove(w);
     const move=movable ? moveForm(w) : !canEdit() || editEvent ? "" : notice(
       w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout.");
-    modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+'<p class="session-notes">'+escape(w.notes||"")+'</p>'+
-      adaptationDetails(w)+outdoorWorkoutSteps(w)+review+move+'<div class="dialog-actions">'+
+    modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+
+      (model?'<div data-ride-profile></div><div class="ride-metrics">'+metricRows(metrics)+'</div>':metricRows(metrics))+
+      '<p class="session-notes">'+escape(w.notes||"")+'</p>'+
+      adaptationDetails(w)+(model?"":outdoorWorkoutSteps(w))+review+move+'<div class="dialog-actions">'+
       editWorkout+garminFile+download+alternate+unlock+editEvent+deleteRideAction(w)+(movable?moveButton:"")+'</div></div>');
+    if (model) window.RideProfile.mount($("#dialog-content [data-ride-profile]"),[model]);
     $("#replace-recorded-workout")?.addEventListener("submit", event => {
       event.preventDefault();
       if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();
@@ -2211,6 +2273,7 @@
 
 
   function lockWorkspace() {
+    stopProfileRequest();
     lastDeviceZone="";
     sessionGeneration++; manualAction="";manualMessage="";manualSource=""; $("#manual-status").textContent="";
     locked=true;
