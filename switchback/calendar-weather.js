@@ -62,10 +62,13 @@
     if (!view || !town) return;
     const {grid,start,end,selected}=view;
     grid.querySelectorAll(".forecast-day").forEach(el=>el.remove());
+    // On phones the forecast belongs with the selected day below the dates.
+    const sessions=grid.querySelector(".selected-sessions");
     let caption=grid.parentNode.querySelector(".forecast-credit");
     if (!caption) {
-      caption=document.createElement("div");caption.className="forecast-credit";grid.before(caption);
-    }
+      caption=document.createElement("div");caption.className="forecast-credit";
+      (sessions || grid).before(caption);
+    } else if (sessions && caption.parentNode!==grid) sessions.before(caption);
     const source='<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>';
     if (!cache?.days) {
       caption.innerHTML='<span>'+esc(town.name)+' · '+(cache?.error?'Weather unavailable':'Loading forecast…')+'</span>'+
@@ -80,6 +83,7 @@
       const head=grid.querySelector('[data-date="'+date+'"] .day-head');
       if (!head) continue;
       const chip=document.createElement("small");chip.className="forecast-day";
+      chip.dataset.temperature=day.temp;
       const wind=day.wind?" · Wind up to "+day.wind:"";
       chip.title=town.name+" · "+day.condition+" · "+day.temp+wind;
       chip.innerHTML='<span>'+esc(day.condition)+' · '+esc(day.temp)+'</span>'+(day.wind?'<span>Wind up to '+esc(day.wind)+'</span>':'');

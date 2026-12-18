@@ -590,22 +590,32 @@
       '<summary>Power zones</summary><div class="zone-panels">'+
       (week.rides.length?'<div data-zone-recorded>'+week.recorded+'</div>':'')+week.planned+'</div></details>';
   }
-  function weekTotalsColumn(start, end, totals, zones, zonesOpen) {
+  function weekTotalsColumn(start, end, totals, zones, compact, zonesOpen) {
     const range = escape(short(start) + " – " + short(end));
     // ISO weeks belong to the calendar year of their Thursday.
     const thursday = P.addDays(start,3);
     const first = thursday.slice(0,4)+"-01-01";
     const week = 1 + Math.floor((Date.parse(thursday)-Date.parse(first))/604800000);
-    const entry = (label,value,primary=false) => '<div'+(primary?' class="week-time"':'')+'><dt>'+label+'</dt><dd>'+escape(value)+'</dd></div>';
-    const note = totals.estimated ? '<small class="calendar-week-estimate">Includes estimated TSS</small>' : "";
+    const entry = (label,minutes,load,estimated=false) =>
+      '<div class="week-time"><dt>'+label+'</dt><dd>'+duration(minutes)+'</dd><dd class="week-stress"'+
+      (estimated?' title="Includes estimated TSS"><span class="calendar-sr-only">Estimated </span>≈':'>')+
+      number(load)+' TSS</dd></div>';
+    const progress=totals.goal>0 ? '<progress class="week-progress" aria-label="Recorded TSS toward weekly goal" max="'+
+      totals.goal+'" value="'+Math.min(totals.completed,totals.goal)+'"></progress>' : "";
     return '<section class="calendar-week-totals" aria-label="Weekly totals, '+range+'"><div class="calendar-week-heading">'+
-      '<button type="button" class="tss-week-link" data-open-week="'+start+'" aria-label="View week of '+range+'">Week '+week+' '+icon("chevron-right")+'</button>'+
-      '</div><span class="calendar-week-dates">'+range+'</span><dl>'+
-      entry("Recorded",duration(totals.minutes),true)+
-      (totals.plannedMinutes>0?entry("Planned",duration(totals.plannedMinutes),true):"")+
-      entry("TSS so far",number(totals.completed))+
-      (totals.hasPlan?entry("TSS goal",number(totals.goal)):"")+
-      '</dl>'+note+weekZoneDropdown(zones,zonesOpen)+'</section>';
+      '<button type="button" class="tss-week-link" data-open-week="'+start+'" title="'+range+'" aria-label="View week of '+range+'"><span>Week</span> '+week+' '+icon("chevron-right")+'</button>'+
+      (compact?"":zoneButton(zones))+'</div><span class="calendar-week-dates">'+range+'</span><dl>'+
+      entry("Recorded",totals.minutes,totals.completed,totals.estimated)+
+      (totals.hasPlan?entry("Planned",totals.plannedMinutes,totals.goal):"")+
+      '</dl>'+(compact?weekZoneDropdown(zones,zonesOpen):progress)+'</section>';
+  }
+  function compactWeekStats(totals) {
+    const planned=!totals.minutes && !totals.completed && totals.hasPlan;
+    const time=planned?totals.plannedMinutes:totals.minutes;
+    const stress=planned?totals.goal:totals.completed;
+    return '<div class="compact-week-stats">'+(time || stress ?
+      '<span>'+(planned?"Planned":"Recorded")+'</span><strong>'+duration(time)+'</strong>'+
+      '<span>'+(!planned && totals.estimated?"≈":"")+number(stress)+' TSS</span>' : '—')+'</div>';
   }
   function listSchedule(start,end,activities,recordedStarts,matches) {
     const days=new Map();
@@ -655,7 +665,7 @@
   }
   function compactMonth(grid) {
     const width=grid.parentElement.clientWidth;
-    return width>0 && width<=800;
+    return width>0 && width<=680;
   }
   function monthMarkers(cards) {
     const dots=cards.slice(0,3).map(card=>'<i data-type="'+escape(card.type)+'"></i>').join("");
@@ -683,8 +693,8 @@
     const wellness=detailed?byDate(api.reportWellness()):new Map();
     const schedule=list ? listSchedule(start,end,activities,recordedStarts,matches) : null;
     const daily=[];
-    let weekRows="",selectedSessions="",selectedWeek="";
-    let html=monthGrid && !compact?'<div class="weekday calendar-stats-heading">Week stats</div>':"";
+    let weekRows="",selectedSessions="",selectedWeek="",weekCount=0;
+    let html=monthGrid?'<div class="weekday calendar-stats-heading">'+(compact?"Week":"Week stats")+'</div>':"";
     if (monthGrid) html+=days.map(d=>'<div class="weekday" aria-label="'+fmt(d,{weekday:"long"})+'">'+fmt(d,{weekday:"short"})+'</div>').join("");
     let weekStart = start;
     let totals;
@@ -718,7 +728,10 @@
         escape(detailed ? weekday(d) : asDate(d).getDate());
       const sessions = list ? listSessions(schedule.get(d) || []) : showCards ? cards.map(card => card.html).join("") : "";
       const sessionList='<div class="week-sessions">'+(sessions || '<span class="week-empty">No sessions</span>')+'</div>';
-      const count=compact ? ', '+cards.length+(cards.length===1?' session':' sessions') : '';
+      const count=monthGrid ? ', '+cards.length+(cards.length===1?' session':' sessions') : '';
+      const stack=monthGrid && !compact && cards.length>1 ?
+        '<button class="day-stack" type="button" data-day-sessions="'+d+'" aria-haspopup="dialog" aria-label="View all '+
+        cards.length+' sessions on '+weekday(d)+'">'+cards.length+'<span> sessions</span></button>' : "";
       if (compact && d===selected) {
         selectedSessions='<section class="selected-sessions" aria-labelledby="selected-day-title">'+
           '<h3 id="selected-day-title">'+fmt(d,{weekday:"long",month:"short",day:"numeric"})+'</h3>'+sessionList+'</section>';
@@ -727,11 +740,12 @@
         '" data-date="'+d+'"><div class="day-head"><button type="button" class="day-number" data-select="'+d+
         '" aria-label="View '+weekday(d)+count+'" aria-pressed="'+(d===selected)+'"'+(d===today?' aria-current="date"':'')+'>'+
         (compact?'<span class="day-value">'+header+'</span>'+monthMarkers(cards):header)+'</button>'+
-        (detailed?dayRecovery(wellness.get(d)?.[0]):'')+'</div>'+
+        (detailed?dayRecovery(wellness.get(d)?.[0]):stack)+'</div>'+
         (compact ? "" : detailed || list ? sessionList : sessions)+'</div>';
       if (monthGrid && outside) weekRows+='<div class="day month-padding" aria-hidden="true"></div>';
       else if (!list || !outside) weekRows+=dayRow;
       if (d === P.addDays(weekStart,6)) {
+        weekCount++;
         const dates=Array.from({length:7},(_,i)=>P.addDays(weekStart,i));
         const records=dates.filter(day=>day<=today && (!list || mode!=="month" || day>=first && day<=last)).flatMap(day=>acts.get(day) || []);
         const prescriptions=dates.filter(day=>!list || mode!=="month" || day>=first && day<=last).flatMap(day=>plans.get(day) || []);
@@ -739,10 +753,10 @@
         if (zones) zoneWeeks.set(weekStart,zones);
         const power=zoneButton(zones);
         if (compact) {
-          html+=weekRows;
-          if (selected>=weekStart && selected<=d) selectedWeek=weekTotalsColumn(weekStart,d,totals,zones,expandedZones.has(weekStart));
+          html+=compactWeekStats(totals)+weekRows;
+          if (selected>=weekStart && selected<=d) selectedWeek=weekTotalsColumn(weekStart,d,totals,zones,true,expandedZones.has(weekStart));
         } else if (list) html+=listWeek(weekStart,d,weekRows,power);
-        else html+=(monthGrid?weekTotalsColumn(weekStart,d,totals,zones,expandedZones.has(weekStart)):"")+weekRows;
+        else html+=(monthGrid?weekTotalsColumn(weekStart,d,totals,zones,false):"")+weekRows;
         weekRows="";
         if (detailed) {
           const through=end<today?end:today;
@@ -759,11 +773,21 @@
     const rangeKey=[period,start,end].join(":");
     const rangeChanged=grid.dataset.range!==rangeKey;
     grid.dataset.range=rangeKey;
+    if (monthGrid) grid.style.setProperty("--month-weeks",weekCount);
+    $("#calendar-view").classList.toggle("month-overview",monthGrid && !compact);
+    const toggle=$("#smart-toggle");
+    if (rangeChanged || toggle.dataset.date!==selected) toggle.setAttribute("aria-expanded","false");
+    toggle.dataset.date=selected;
     grid.classList.toggle("month-grid",monthGrid);
     grid.classList.toggle("compact-month",compact);
     grid.classList.toggle("month-agenda",list);
     grid.classList.toggle("calendar-session-list",list);
     grid.innerHTML=html || (list ? '<p class="calendar-list-empty">No sessions scheduled or recorded this '+mode+'.</p>' : "");
+    if (monthGrid && !compact) {
+      grid.querySelectorAll(".workout").forEach(card=>{
+        card.title=[card.getAttribute("aria-label"),card.querySelector(".adaptation-marker")?.textContent].filter(Boolean).join(" · ");
+      });
+    }
     grid.classList.toggle("week-view",detailed);
     if (rangeChanged) grid.parentElement.scrollTop=0;
     calendarZoneWeeks=zoneWeeks;
@@ -1945,7 +1969,23 @@
       $("#calendar-jump").focus({preventScroll:true});
       return;
     }
+    if(b.id==="smart-toggle"){
+      b.setAttribute("aria-expanded",String(b.getAttribute("aria-expanded")!=="true"));
+      sizeCalendar();
+      return;
+    }
     if(b.dataset.zoneWeek){openCalendarZones(calendarZoneWeeks.get(b.dataset.zoneWeek));return;}
+    if(b.dataset.daySessions){
+      const cards=b.closest(".day").querySelectorAll(".workout");
+      modal(modalHead("All sessions",weekday(b.dataset.daySessions))+'<div class="dialog-body"><div class="week-sessions day-session-list"></div></div>');
+      const list=$("#dialog-content .day-session-list");
+      for (const card of cards) {
+        const copy=card.cloneNode(true);
+        copy.draggable=false;
+        list.append(copy);
+      }
+      return;
+    }
     if(b.dataset.select){selectCalendarDay(b.dataset.select);return;}
     if(b.dataset.workout){planDetails(b.dataset.workout);return;}
     if(b.dataset.analyze){openActivity(b.dataset.analyze);return;}
@@ -2064,6 +2104,13 @@
     const top=card.getBoundingClientRect().top+window.scrollY;
     const bottomPadding=parseFloat(window.getComputedStyle($("#workspace")).paddingBottom);
     card.style.setProperty("--calendar-height",Math.floor(viewportHeight-top-bottomPadding)+"px");
+    const toggle=$("#smart-toggle");
+    const expanded=toggle.getAttribute("aria-expanded")==="true";
+    const review=!$("#smart-review").hidden;
+    const signal=$("#smart-load-signal");
+    toggle.hidden=!$("#calendar-view").classList.contains("month-overview") ||
+      (!expanded && !review && $("#smart-saved-adjustments").hidden && signal.scrollHeight<=signal.clientHeight+1);
+    toggle.textContent=expanded?"Collapse":review?"Review ride":"Details";
   }
   window.addEventListener("resize",sizeCalendar);
   window.visualViewport?.addEventListener("resize",sizeCalendar);

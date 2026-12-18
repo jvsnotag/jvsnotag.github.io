@@ -11,7 +11,7 @@
   <title>Switchback</title>
   <meta name="description" content="Plan your rides, track training, and review your readiness with Switchback.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%20-7%2052%2048%22%3E%3Cpath%20fill%3D%22%23fa7921%22%20d%3D%22M5.1%2029%2022%203l19.5%2026Z%22/%3E%3Cpath%20fill%3D%22%23fe9920%22%20d%3D%22M19%2018%2022%203l19.5%2026H10.2Z%22/%3E%3Cpath%20fill%3D%22%23b9a44c%22%20d%3D%22M0%2029%2014%2014l13%2015Z%22/%3E%3Cpath%20fill%3D%22%23566e3d%22%20d%3D%22M21%2029%2036%2010l16%2019Z%22/%3E%3Cpath%20fill%3D%22%230c4767%22%20d%3D%22M36%2010%2052%2029H43Z%22/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css?v=30dc0caf7424ea72">
+  <link rel="stylesheet" href="./style.css?v=554a722dc4a58c0f">
   <link rel="stylesheet" href="./logs.css?v=8a190cf12300d78b">
   <link rel="stylesheet" href="./devices.css?v=32762431720c6330">
   <link rel="stylesheet" href="./adaptive-calendar.css?v=3dc5b2b9c36c2786">
@@ -74,9 +74,9 @@
   <script defer src="./accounts.js?v=e1c4be7fe907f85d"></script>
   <script defer src="./workout-studio.js?v=e3785e300b80bc4d"></script>
   <script defer src="./workout-workspace.js?v=69986421e062c2b7"></script>
-  <script defer src="./calendar-weather.js?v=53b56a6ac58dd121"></script>
+  <script defer src="./calendar-weather.js?v=830f95a5af77e773"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=31fae04f8fd81bbf"></script>
+  <script defer src="./app.js?v=0731292e4cf9b8b3"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -223,6 +223,7 @@
               <p id="smart-day-label"></p>
             </div>
             <p id="smart-load-signal"></p>
+            <button type="button" id="smart-toggle" class="button" aria-expanded="false" aria-controls="smart-load-signal smart-saved-adjustments smart-review" hidden>Details</button>
             <ul id="smart-saved-adjustments" aria-label="Saved adjustment reasons" hidden></ul>
           </div>
           <div id="smart-review" hidden></div>
@@ -403,7 +404,7 @@
         <p>Try <strong>test / test</strong> for a demo with sample rides and a 150 W FTP. Demo changes clear when you sign out.</p>
         <h3>Where to find things</h3>
         <dl class="help-tabs">
-          <dt>Calendar</dt><dd>Schedule, move, and review rides. Select the month heading to choose a date. Open <strong>Power zones</strong> to review recorded and scheduled time in each zone. The default Calendar view opens at today. Scroll up for earlier dates or down for upcoming dates. Select a date to see its workout adjustments at the bottom of the calendar.</dd>
+          <dt>Calendar</dt><dd>Use the arrows to change months or select the month heading to jump to a date. The left column shows weekly time and training stress (TSS). Select a week number for the full week or its chart icon for <strong>Power zones</strong>. On busy days, select the session count to see every ride. Select a date for <strong>Workout adjustments</strong> below the calendar. On small screens, the day’s rides and full weekly totals appear below the dates.</dd>
           <dt>Readiness</dt><dd>Open <strong>Why this status?</strong> for the load, cycling VO₂ max, recovery signals, and rules behind the estimate. Use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
           <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Under <strong>My workouts</strong>, choose <strong>Share</strong> to publish a workout to signed-in riders. Browse <strong>Community</strong> to preview a shared workout or save your own copy.</dd>
           <dt>Training Plans</dt><dd>Review your plan’s weekly targets, compare them with completed training, or select a week to see its rides on the calendar.</dd>
@@ -453,7 +454,7 @@
           </details>
           <details class="help-topic">
             <summary>A Zwift ride replaced my recovery workout</summary>
-            <p>Select the day in Calendar. In the calendar’s <strong>Workout adjustments</strong> panel, choose <strong>It replaced the workout</strong>, or open the planned workout and choose <strong>Replace with recorded ride</strong>. This also works on past dates. The recording counts once toward the week’s progress. If you did an extra ride and still plan to do today’s workout, choose <strong>Still riding this workout</strong>.</p>
+            <p>Select the day in Calendar. In <strong>Workout adjustments</strong>, open <strong>Review ride</strong> if it’s shown. Choose <strong>It replaced the workout</strong>, or open the planned workout and choose <strong>Replace with recorded ride</strong>. This also works on past dates. The recording counts once toward the week’s progress. If you did an extra ride and still plan to do today’s workout, choose <strong>Still riding this workout</strong>.</p>
             <p>Switchback compares the ride with the recovery target saved on your calendar, including any earlier adjustment. A major overrun can turn the next day’s adjustable rides into rest. The following day allows up to 75 easy minutes at 57% of working FTP or lower. A shorter time limit or another fatigue signal can reduce that further. Two other demanding cycling days in the previous six days can make the third day a rest day too. Open an <strong>Adapted</strong> workout to see the recorded and prescribed TSS.</p>
           </details>
           <details class="help-topic">
