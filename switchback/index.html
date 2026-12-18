@@ -11,7 +11,7 @@
   <title>Switchback</title>
   <meta name="description" content="Plan your rides, track training, and review your readiness with Switchback.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%20-7%2052%2048%22%3E%3Cpath%20fill%3D%22%23fa7921%22%20d%3D%22M5.1%2029%2022%203l19.5%2026Z%22/%3E%3Cpath%20fill%3D%22%23fe9920%22%20d%3D%22M19%2018%2022%203l19.5%2026H10.2Z%22/%3E%3Cpath%20fill%3D%22%23b9a44c%22%20d%3D%22M0%2029%2014%2014l13%2015Z%22/%3E%3Cpath%20fill%3D%22%23566e3d%22%20d%3D%22M21%2029%2036%2010l16%2019Z%22/%3E%3Cpath%20fill%3D%22%230c4767%22%20d%3D%22M36%2010%2052%2029H43Z%22/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css?v=554a722dc4a58c0f">
+  <link rel="stylesheet" href="./style.css?v=b05efe5cbbde6b4f">
   <link rel="stylesheet" href="./logs.css?v=8a190cf12300d78b">
   <link rel="stylesheet" href="./devices.css?v=32762431720c6330">
   <link rel="stylesheet" href="./adaptive-calendar.css?v=3dc5b2b9c36c2786">
@@ -41,7 +41,7 @@
   <script defer src="./recording-import.js?v=911cff72fdbf3941"></script>
   <script defer src="./telemetry.js?v=7bd6bd2bde0ddfe0"></script>
   <script defer src="./ride-timeline.js?v=844049c63a11736e"></script>
-  <script defer src="./ride-analysis.js?v=5e60a2b99b72abf4"></script>
+  <script defer src="./ride-analysis.js?v=e4a013d451c73f40"></script>
   <script defer src="./training-totals.js?v=9ddcbf683be4c98a"></script>
   <script defer src="./recovery.js?v=45cbab62c4d00b1a"></script>
   <script defer src="./logs.js?v=56fd5e1d4e8842a5"></script>
@@ -73,12 +73,12 @@
   <script defer src="./public-board.js?v=fefa28d32aa3bada"></script>
   <script defer src="./accounts.js?v=e1c4be7fe907f85d"></script>
   <script defer src="./workout-studio.js?v=db0de3c13668cd31"></script>
-  <link rel="stylesheet" href="./ride-profile.css?v=21ef6699103f209c">
-  <script defer src="./ride-profile.js?v=867e51482b5a1948"></script>
+  <script defer src="./ride-profile.js?v=53687ca136a7d105"></script>
+  <script defer src="./ride-report.js?v=6fcf736b270a294e"></script>
   <script defer src="./workout-workspace.js?v=69986421e062c2b7"></script>
   <script defer src="./calendar-weather.js?v=830f95a5af77e773"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=3bfc2d335d3f353f"></script>
+  <script defer src="./app.js?v=3ee882e090464618"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -408,7 +408,8 @@
         <dl class="help-tabs">
           <dt>Calendar</dt><dd>Use the arrows to change months or select the month heading to jump to a date. The left column shows weekly time and training stress (TSS). Select a week number for the full week or its chart icon for <strong>Power zones</strong>. On busy days, select the session count to see every ride. Select a date for <strong>Workout adjustments</strong> below the calendar. On small screens, the day’s rides and full weekly totals appear below the dates.</dd>
           <dt>Readiness</dt><dd>Open <strong>Why this status?</strong> for the load, cycling VO₂ max, recovery signals, and rules behind the estimate. Use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
-          <dt>Ride graphs</dt><dd>Open a workout in Calendar or Training Plans to see the power targets. Wider blocks last longer. Taller blocks mean harder efforts. Tap or hover over the chart, use the arrow keys, or open <strong>Workout steps</strong> for exact targets. A recorded ride shows power or heart rate when samples are available. Gaps indicate missing readings or pauses. If you only have totals, you may see a zone breakdown or summary instead. Choose <strong>Analyze activity</strong> to open a recording file.</dd>
+          <dt>Ride graphs</dt><dd>Open a workout in Calendar or Training Plans to see the power targets. Wider blocks last longer. Taller blocks mean harder efforts. Tap or hover over the chart, use the arrow keys, or open <strong>Workout steps</strong> for exact targets. The horizontal axis shows time since the start. Gaps indicate missing readings or pauses.</dd>
+          <dt>Completed rides</dt><dd>Open a recorded ride to see power, heart rate and cadence when available. Tap the chart to see your reading at that moment. <strong>Max power</strong> is a single peak. <strong>Best average power</strong> is the highest average you held for a whole interval, such as 5 seconds or 20 minutes. Choose an effort to highlight it, or open <strong>All durations</strong> to check a custom number of seconds. If only totals synced, you may see saved bests or a zone breakdown. Choose <strong>Analyze activity</strong> to explore the route and intervals or import a recording file.</dd>
           <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Under <strong>My workouts</strong>, choose <strong>Share</strong> to publish a workout to signed-in riders. Browse <strong>Community</strong> to preview a shared workout or save your own copy.</dd>
           <dt>Training Plans</dt><dd>Review your plan’s weekly targets, compare them with completed training, or select a week to see its rides on the calendar.</dd>
           <dt>Cycling</dt><dd>Use <a href="#cycling" data-nav="cycling">Trends</a> to compare weeks of riding. <a href="#weekly-stats" data-nav="weekly-stats">Weekly stats</a> breaks down planned time, recorded rides and time in power zones. <a href="#cycling-load" data-nav="cycling-load">Training load</a> compares recent riding with the last four weeks. You can enter Garmin’s own readings here for reference. <a href="#cycling-records" data-nav="cycling-records">Records</a> shows which rides set new bests. Use <a href="#health" data-nav="health">Health</a> to compare recovery with riding. Training profile compares power efforts and shows how your recorded thresholds and intensity mix have changed. Plan progress compares your scheduled and recorded rides. Open <a href="#season" data-nav="season">Season</a> for a year of planned and recorded riding. Use <a href="#equipment" data-nav="equipment">Equipment</a> for bike and device totals. In <a href="#ride-data" data-nav="ride-data">Ride data</a>, choose two readings to compare by ride or download the available metrics. Connect Intervals.icu for extra detail.</dd>

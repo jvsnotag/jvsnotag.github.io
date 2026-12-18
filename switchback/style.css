@@ -940,3 +940,289 @@ select { appearance: none; padding-right: 31px; background-image: url("data:imag
   .compact-month .day .day-head .day-number { padding-block: .125rem; gap: 0; }
   .calendar-card:has(.compact-month) > .legend { row-gap: .1rem; padding-block: 0 .25rem; }
 }
+
+/* Calendar ride profiles share the dashboard's zone colors and surface roles. */
+.ride-z0 { --profile-color: var(--line); --label: var(--ink); }
+.ride-z1 { --profile-color: var(--zone-1); }
+.ride-z2 { --profile-color: var(--zone-2); --label: var(--paper); }
+.ride-z3 { --profile-color: var(--zone-3); }
+.ride-z4 { --profile-color: var(--zone-4); }
+.ride-at-ftp { --profile-color: var(--primary-button); --label: var(--primary-button-text); }
+.ride-z5 { --profile-color: var(--zone-5); }
+.ride-z6 { --profile-color: var(--zone-6); --label: var(--primary-button-text); }
+.ride-z7, .ride-z8, .ride-z9 { --profile-color: var(--zone-7); --label: var(--paper); }
+.ride-mini, .ride-profile { --trace: var(--pine); font-variant-numeric: tabular-nums; }
+[data-profile="heartrate"] { --trace: var(--error); }
+[data-profile="cadence"] { --trace: var(--secondary); }
+.ride-mini svg, .ride-plot svg { display: block; width: 100%; height: 100%; }
+[data-profile="target"] svg path { fill: var(--profile-color); }
+[data-profile="target"] .ride-plot svg path { stroke: var(--paper); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ride-line { stroke: var(--trace); stroke-width: 1.6; fill: none; vector-effect: non-scaling-stroke; }
+.ride-area { fill: var(--trace); opacity: .2; }
+.ride-mini { display: block; width: min(100%,16rem); height: 2.5rem; overflow: hidden; border-radius: .15rem; }
+.ride-mini .ride-line { stroke-width: 1; }
+.ride-mini .ride-area { opacity: .48; }
+.ride-mini-zones { display: grid; align-content: center; gap: .18rem; }
+.ride-mini-zones small { color: inherit; font-size: .7rem; }
+.ride-mini-zones > span { display: flex; height: .5rem; border-radius: 1rem; overflow: hidden; }
+.ride-mini-zones i, .ride-steps i, .ride-track i { background: var(--profile-color); }
+.plan-rows .ride-mini, .phase-sessions .ride-mini { width: clamp(3rem,9vw,6.5rem); height: 1.65rem; flex: none; }
+.phase-sessions .ride-mini { margin-inline-start: auto; }
+.builder-sessions .ride-mini { height: 1.5rem; margin-top: .25rem; width: min(100%,9rem); }
+
+/* Date cells have a fixed height. Reserve the title and metrics before adding a graph. */
+.month-overview .day .ride-mini { display: none; width: 100%; height: .9rem; }
+@container date (min-height: 5.4rem) {
+  .month-overview .day:not(:has(.day-stack)) .ride-mini:not(.ride-mini-zones) { display: block; }
+  .month-overview .workout:has(.ride-mini) .workout-title { -webkit-line-clamp: 1; }
+  .month-overview .workout:has(.ride-mini) .adaptation-marker { display: none; }
+}
+@container date (min-height: 6.8rem) {
+  .month-overview .day:not(:has(.day-stack)) .ride-mini { display: grid; height: 1.45rem; }
+  .month-overview .day:not(:has(.day-stack)) .ride-mini:not(.ride-mini-zones) { height: 1.15rem; }
+  .month-overview .workout:only-of-type:has(.ride-mini) .workout-title { -webkit-line-clamp: 2; }
+}
+@container date (min-height: 10rem) {
+  .month-overview .day:not(:has(.day-stack)) .ride-mini:not(.ride-mini-zones) { height: 1.85rem; }
+  .month-overview .workout:only-of-type:has(.ride-mini) .adaptation-marker { display: block; }
+}
+
+#dialog:has([data-ride-profile]) {
+  width: min(860px,calc(100% - 24px)); --dialog-limit: min(94dvh,940px);
+  --dialog-inset: clamp(.9rem,3vw,1.5rem);
+}
+#dialog:has([data-ride-profile]) .dialog-head { max-height: 25dvh; overflow: auto; }
+#dialog:has([data-ride-profile]) .dialog-actions { gap: .45rem; }
+#dialog:has([data-ride-profile]) .dialog-actions .button { font-size: .84rem; padding-inline: .78rem; }
+#dialog:has([data-ride-profile]) .session-date { display: inline; margin-inline-start: .55rem; font-size: .9rem; }
+[data-ride-profile] { margin-block: .75rem; }
+.ride-profile {
+  margin: 0; padding: .9rem 1rem .65rem; background: var(--paper); color: var(--ink);
+  border-radius: .8rem; border: 1px solid var(--line);
+}
+.ride-profile figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem .7rem; font-weight: 650; font-size: .94rem; }
+.ride-profile figcaption small { color: var(--muted); font-weight: 500; }
+.ride-plot {
+  position: relative; height: clamp(8.5rem,20dvh,12rem); overflow: hidden;
+  background: repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 25%);
+  border-bottom: 1px solid var(--outline);
+}
+[data-profile="target"] .ride-plot { background: none; border-color: var(--line); }
+.ride-block {
+  container: step / size; position: absolute; bottom: 0; display: grid; place-items: center;
+  text-align: center; overflow: hidden; white-space: nowrap; color: var(--label,var(--on-primary));
+  font-size: .82rem; line-height: 1.35;
+}
+.ride-block small { display: block; font-size: .78rem; font-weight: 600; }
+.ride-block em { display: none; }
+@container step (min-width: 7.8rem) {
+  .ride-block > span:not(.ride-long-time) :is(small,em) { display: inline; font-size: inherit; font-weight: 700; font-style: normal; }
+}
+@container step (max-width: 5rem) {
+  .ride-long-time b { display: none; }
+}
+@container step (max-width: 4.3rem) {
+  .ride-block :is(b,small) { font-size: .68rem; }
+}
+@container step (max-width: 2.85rem) or (max-height: 2.1rem) {
+  .ride-block b { display: none; }
+}
+@container step (max-width: 2.78rem) or (max-height: 1.1rem) {
+  .ride-block small { display: none; }
+}
+.ride-reference { position: absolute; width: 100%; left: 0; border-top: 1px dashed var(--ink); opacity: .6; }
+.ride-cursor { position: absolute; inset-block: 0; border-left: 2px solid var(--ink); box-shadow: 1px 0 var(--surface); }
+.ride-plot input[type="range"] {
+  position: absolute; inset: 0; margin: 0; padding: 0; width: 100%; height: 100%; opacity: 0; cursor: crosshair; touch-action: pan-y;
+}
+.ride-plot:focus-within { outline: 2px solid var(--pine); outline-offset: 2px; }
+/* Keep tick marks aligned with elapsed time, even when the last minute is partial. */
+.ride-timeline { display: grid; grid-template-columns: auto minmax(0,1fr); margin: 1rem 0 .65rem; }
+.ride-plot, .ride-axis { grid-column: 2; }
+.ride-scale {
+  display: flex; flex-direction: column; justify-content: space-between; align-items: end;
+  font-size: .71rem; color: var(--muted); margin: -.5rem .6rem -.5rem 0;
+}
+.ride-key::before { content: ""; display: inline-block; vertical-align: middle; width: 1.6rem; border-top: 1px dashed; margin-right: .4rem; }
+.ride-axis {
+  container-type: inline-size; display: flex; align-items: center; justify-content: space-between;
+  position: relative; color: var(--muted); font-size: .75rem; margin-top: .38rem;
+}
+.ride-tick,.ride-middle { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+@container (max-width: 27rem) { .ride-tick { display: none; } }
+@container (max-width: 13rem) { .ride-middle { display: none; } }
+.ride-window {
+  position: absolute; inset-block: 0; min-width: 4px; border-inline: 2px solid var(--primary-button);
+  background: color-mix(in srgb,var(--brand-amber) 30%,transparent);
+}
+.ride-inspection {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem .8rem;
+  font-size: .81rem; color: var(--muted); overflow-wrap: anywhere; padding-top: .65rem; border-top: 1px solid var(--line);
+}
+.ride-inspection strong { color: var(--ink); font-size: .91rem; margin-inline-start: .22rem; }
+.ride-steps { margin-top: .65rem; padding-top: .55rem; border-top: 1px solid var(--line); }
+.ride-steps summary { font-size: .86rem; font-weight: 650; color: var(--pine); cursor: pointer; }
+.ride-steps ol { padding: 0; margin: .55rem 0 0; list-style: none; }
+.ride-steps button {
+  display: grid; grid-template-columns: .65rem minmax(0,1fr) auto minmax(0,1.6fr); align-items: center;
+  gap: .2rem .6rem; border: 0; border-top: 1px solid var(--line); background: none; padding: .5rem .1rem;
+  width: 100%; min-height: 42px; text-align: start; overflow-wrap: anywhere; font-size: .82rem;
+}
+.ride-steps i { width: .6rem; height: .6rem; border-radius: 2px; }
+.ride-steps button span:last-child { text-align: end; }
+.ride-steps button:hover { background: var(--surface); }
+.ride-channels { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: .6rem; }
+.ride-channels button { padding: .4rem .85rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--surface); color: var(--ink); font-size: .85rem; }
+.ride-channels [aria-pressed="true"] { background: var(--primary-container); color: var(--on-primary-container); font-weight: 650; }
+.ride-bars { display: grid; grid-template-columns: auto minmax(2rem,1fr) minmax(0,max-content); gap: .65rem; }
+.ride-bars figcaption { grid-column: 1 / -1; }
+.ride-bars > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; font-size: .82rem; }
+.ride-bars > div strong { text-align: end; }
+.ride-track { background: var(--line); border-radius: .5rem; overflow: hidden; }
+.ride-track i { display: block; height: .62rem; border-radius: inherit; }
+.ride-heading { display: flex; align-items: center; gap: .45rem .8rem; flex-wrap: wrap; }
+.ride-heading #dialog-title { text-wrap: balance; }
+.ride-heading #dialog-title span { white-space: nowrap; }
+.ride-heading #dialog-title span::before { content: "· "; }
+.ride-heading .focus-type {
+  font-size: .7rem; text-transform: uppercase; letter-spacing: .055em; font-weight: 700;
+  padding: .27rem .55rem; border: 1px solid color-mix(in srgb,var(--tone) 40%,transparent); border-radius: .42rem;
+}
+.ride-subtitle { display: flex; flex-wrap: wrap; gap: .1rem .6rem; margin: .5rem 0 0; color: var(--muted); font-size: .9rem; }
+@media (min-width: 601px) {
+  .ride-subtitle span + span { padding-left: .6rem; border-left: 1px solid var(--outline); }
+}
+@media (max-width: 600px) {
+  .ride-subtitle span:not(:last-child)::after { content: " ·"; }
+}
+.ride-plan [data-ride-profile] { margin: .15rem 0 .85rem; }
+.ride-metrics {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(10rem,100%),1fr));
+  gap: .65rem; font-variant-numeric: tabular-nums;
+}
+.ride-metrics .info-row {
+  border: 1px solid var(--line); border-radius: .65rem; padding: .8rem .4rem; background: var(--paper);
+  display: flex; flex-direction: column; align-items: center; gap: .28rem; justify-content: end;
+  font-size: .7rem; font-weight: 600; letter-spacing: .035em; text-transform: uppercase; color: var(--muted);
+  text-align: center; overflow-wrap: anywhere;
+}
+.ride-metrics .info-row strong { color: var(--ink); font-size: 1.2rem; letter-spacing: -.025em; text-transform: none; }
+.ride-metrics .info-row:nth-child(2) strong { color: var(--pine); }
+.ride-metrics .info-row:nth-child(3) strong { color: var(--secondary); }
+.ride-metrics .info-row:nth-child(4) strong { color: var(--primary-button); }
+.ride-structure {
+  border: 1px solid var(--line); background: var(--paper); border-radius: .75rem;
+  padding: .85rem 1rem; margin: .85rem 0 1rem;
+}
+.ride-structure h3 { margin: 0; font-size: 1rem; letter-spacing: -.015em; }
+.ride-structure .session-notes { margin: .35rem 0 0; font-size: .92rem; color: var(--muted); line-height: 1.5; }
+.ride-plan #move-session { display: flex; gap: .65rem; align-items: end; flex-wrap: wrap; }
+.ride-plan #move-session .field { margin: 0; min-width: 0; flex: 1 1 10rem; }
+.ride-plan #move-session .button { flex: 1 0 auto; min-height: 44px; }
+.ride-plan #move-session input { width: 100%; min-width: 0; }
+#dialog .ride-plan > .dialog-actions .button { flex: 1 0 auto; }
+#dialog:has(.ride-heading) .dialog-head .icon-button { border: none; background: none; color: var(--muted); }
+#dialog:has(.ride-heading) .dialog-head .icon-button:hover { background: var(--soft); color: var(--ink); }
+@media (max-width: 770px) {
+  .ride-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+}
+@media (max-width: 760px), (max-height: 670px) {
+  #dialog:has([data-ride-profile]) .dialog-main { display: block; overflow: auto; overscroll-behavior: contain; }
+  #dialog:has([data-ride-profile]) .dialog-scroll { overflow: visible; }
+}
+@media (max-width: 600px) {
+  #dialog .ride-plan > .dialog-actions .button { flex: 1 1 8rem; }
+  .phase-sessions button:has(.ride-mini) { display: grid; grid-template-columns: 1fr auto; }
+  .phase-sessions button:has(.ride-mini) > span:first-child { grid-column: 1 / -1; }
+  .phase-sessions .ride-mini { margin: 0; width: min(100%,6rem); height: 1.25rem; }
+  .ride-profile { padding: .75rem .65rem; }
+  .ride-steps button { grid-template-columns: .65rem minmax(0,1fr) auto; }
+  .ride-steps button span:last-child { grid-column: 2 / -1; text-align: start; }
+  .ride-heading #dialog-title span { display: block; }
+  .ride-heading #dialog-title span::before { content: none; }
+  .ride-heading #dialog-title { font-size: 1.14rem; letter-spacing: -.03em; }
+  .ride-heading .focus-type { font-size: .63rem; padding: .18rem .4rem; }
+  .ride-subtitle { font-size: .79rem; margin-top: .3rem; }
+  .ride-structure { padding: .75rem; }
+  .ride-metrics .info-row strong { font-size: 1.06rem; }
+  .ride-metrics .info-row { padding: .55rem; }
+  .ride-bars > div { font-size: .74rem; }
+  .ride-axis { font-size: .71rem; }
+  .ride-scale { font-size: .65rem; margin-right: .4rem; }
+  #dialog:has(.ride-report) #dialog-title { font-size: 1.2rem; }
+  #dialog:has(.ride-report) .eyebrow { font-size: .67rem; }
+  .ride-channels button { padding: .42rem .6rem; font-size: .78rem; }
+  .ride-inspection { flex-direction: column; }
+  #dialog:has([data-ride-profile]) .dialog-actions .button { min-height: 2.4rem; padding: .35rem .55rem; }
+}
+
+/* Completed rides lead with the ride totals and the most familiar power durations. */
+#dialog:has(.ride-report) { width: min(880px,calc(100% - 24px)); }
+.ride-report { margin: .15rem 0 1rem; font-variant-numeric: tabular-nums; }
+.ride-report h3 { margin: 0; font-size: 1.09rem; letter-spacing: -.02em; }
+.ride-report p { margin: .25rem 0 .6rem; color: var(--muted); font-size: .83rem; }
+.ride-report dl { margin: 0; display: grid; }
+.ride-report dt { color: var(--muted); font-size: .8rem; }
+.ride-report dd { margin: .15rem 0 0; font-weight: 640; }
+.ride-report .report-top { grid-template-columns: repeat(auto-fit,minmax(9.5rem,1fr)); gap: .8rem 0; margin-bottom: 1.2rem; }
+.report-top dd { font-size: clamp(1.02rem,2.1vw,1.33rem); letter-spacing: -.025em; }
+.report-top > div + div { border-left: 1px solid var(--line); padding-left: 1rem; }
+.report-graph .ride-channels { margin-bottom: .5rem; }
+.ride-efforts,.report-details,.report-zones { margin-top: 1.15rem; }
+.effort-tiles { display: grid; gap: .48rem; grid-template-columns: repeat(auto-fit,minmax(6.2rem,1fr)); margin: .75rem 0 .35rem; }
+.effort-tile, .effort-row { color: var(--ink); text-align: left; background: var(--surface); }
+.effort-tile {
+  display: grid; align-content: start; gap: .25rem; padding: .6rem .7rem; border: 1px solid var(--line);
+  border-radius: .6rem; font-size: .83rem;
+}
+.effort-tile > span:first-child, .effort-result small { color: var(--muted); }
+.effort-result small { font-size: .73rem; display: block; }
+.effort-tile strong { font-size: 1.04rem; font-weight: 650; }
+.effort-tile i,.effort-row i {
+  display: block; height: 4px; border-radius: 3px; background: linear-gradient(to right,var(--trace,var(--pine)) var(--share),var(--line) var(--share));
+}
+.effort-tile i { margin-top: .25rem; }
+.effort-tile, .effort-row { overflow-wrap: anywhere; }
+.effort-head i { visibility: hidden; }
+.ride-efforts [data-effort]:hover { background: var(--soft); border-color: var(--outline); }
+.ride-efforts [aria-pressed="true"] { background: var(--primary-container); border-color: var(--primary-button); }
+.ride-efforts [aria-pressed="true"] i { --trace: var(--primary-button); }
+.ride-report summary { cursor: pointer; font-weight: 600; color: var(--pine); font-size: .88rem; padding: .55rem 0; }
+.effort-custom { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem .8rem; margin: 0 0 .65rem; font-size: .84rem; }
+.effort-custom label { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.effort-custom input { width: 7rem; padding: .4rem .55rem; color: var(--ink); border: 1px solid var(--outline); background: var(--surface); }
+.effort-custom button,.effort-custom input { min-height: 40px; }
+.effort-custom output { flex-basis: 100%; font-weight: 600; }
+.effort-custom output:empty { display: none; }
+.effort-row {
+  display: grid; grid-template-columns: 1fr 1.1fr 1.4fr 1fr 1.6fr; gap: .5rem; align-items: center; width: 100%;
+  padding: .52rem .6rem; min-height: 42px; font-size: .83rem; border: 0; border-top: 1px solid var(--line);
+}
+.effort-row > span:nth-child(n+4) { text-align: end; }
+.effort-list.no-prior .effort-row { grid-template-columns: 1fr 1.1fr 1.5fr 1.6fr; }
+.effort-list.no-prior .effort-row > :nth-child(4) { display: none; }
+.effort-head { position: sticky; top: 0; z-index: 1; background: var(--soft); font-weight: 600; font-size: .8rem; color: var(--muted); }
+.report-details { border-top: 1px solid var(--line); padding-top: 1rem; }
+.ride-report .report-stats { grid-template-columns: repeat(4,1fr); gap: .9rem; margin: .75rem 0 1rem; }
+.report-zones .ride-bars { margin: .5rem 0; }
+@media (max-width: 740px) {
+  .ride-report .report-top,.ride-report .report-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .7rem; }
+  .report-top > div + div { padding-left: 0; border: 0; }
+  .effort-tiles { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .effort-tile { padding: .5rem; }
+  .effort-tile strong { font-size: .93rem; }
+  .effort-row,.effort-list.no-prior .effort-row { font-size: .77rem; padding: .5rem .1rem; grid-template-columns: 1fr 1fr 1fr 1.25fr; gap: .35rem; }
+  .effort-list.no-prior .effort-row { grid-template-columns: 1fr 1fr 1.25fr; }
+  .effort-row i { display: none; }
+  .effort-custom label { flex-direction: column; align-items: start; }
+}
+@media (max-width: 390px) {
+  .ride-report .report-top { grid-template-columns: 1.4fr 1fr; }
+  .report-top dd { font-size: .97rem; }
+  .effort-head { overflow-wrap: anywhere; }
+  .effort-tiles { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .effort-row, .effort-row .effort-result small { font-size: .7rem; }
+  .effort-custom { gap: .5rem; }
+  .effort-custom label { max-width: 8rem; }
+  .effort-custom button { padding-inline: .6rem; }
+}

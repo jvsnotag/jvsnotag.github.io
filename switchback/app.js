@@ -188,8 +188,15 @@
     render();
     if(devicesReady && (planChanged || activityChanged)) window.RideDevices.refreshFolder();
   }
-  function modalHead(kicker,title) {
-    return '<div class="dialog-head"><div><div class="eyebrow">'+escape(kicker)+'</div><h2 id="dialog-title">'+escape(title)+'</h2></div><button class="icon-button" type="button" data-close aria-label="Close dialog">'+icon("x")+'</button></div>';
+  function modalHead(kicker,title,workoutType) {
+    // Keep the power prescription together when a narrow title wraps.
+    const name=workoutType?escape(title).replace(/ · (\d+(?:[–-]\d+)? W)$/,' <span>$1</span>'):escape(title);
+    const heading='<h2 id="dialog-title">'+name+'</h2>';
+    const content=workoutType?'<div class="ride-heading"><span class="focus-type" data-type="'+escape(workoutType)+'">'+
+      escape(typeNames[workoutType]||workoutType)+'</span>'+heading+'</div><p class="ride-subtitle">'+
+      kicker.map(item=>'<span>'+escape(item)+'</span>').join(" ")+'</p>':
+      '<div class="eyebrow">'+escape(kicker)+'</div>'+heading;
+    return '<div class="dialog-head"><div>'+content+'</div><button class="icon-button" type="button" data-close aria-label="Close dialog">'+icon("x")+'</button></div>';
   }
   function notice(text) { return '<p class="notice" role="status">'+escape(text)+'</p>'; }
   function sum(rows,get) { return rows.reduce((total,row) => total+(Number(get(row))||0),0); }
@@ -1210,15 +1217,14 @@
   async function showRecording(a) {
     const profile=window.RideProfile, root=$("#dialog-content [data-ride-profile]");
     if (!profile || !root) return;
+    const oldest=P.addDays(a.date,-30);
+    const weight=api.reportWellness().filter(w=>w.date>=oldest && w.date<=a.date && w.weightKg>0)
+      .sort((a,b)=>b.date.localeCompare(a.date))[0]?.weightKg;
+    const context={weightKg:weight,ftp:state.settings.ftp,activities:recordsForView()};
     const local=profile.recorded(a);
-    if (local.length) return profile.mount(root,local);
-    const summary=profile.summary(a,a.detail);
-    const unavailable='<p class="muted">No recorded power or heart rate samples. Open Analyze activity to use a recording file.</p>';
-    if (!memberSession() || accounts.isDemo() || locked || importedFor(a)) {
-      root.innerHTML=summary || unavailable;
-      return;
-    }
-    root.innerHTML=summary+'<p role="status" class="muted">Loading ride recording…</p>';
+    const load=!local.length && memberSession() && !accounts.isDemo() && !locked && !importedFor(a);
+    window.RideReport.mount(root,a,a.detail,local,context,load);
+    if (!load) return;
     const generation=sessionGeneration, controller=new AbortController();
     profileRequest=controller;
     let detail;
@@ -1230,11 +1236,8 @@
     if (controller.signal.aborted || generation!==sessionGeneration || !root.isConnected || !$("#dialog").open) return;
     profileRequest=undefined;
     const models=profile.recorded(a,detail);
-    if (!models.length) {
-      root.innerHTML=profile.summary(a,detail) || unavailable;
-      return;
-    }
-    profile.mount(root,models);
+    window.RideReport.mount(root,a,detail || a.detail,models,context);
+    if (!models.length) return;
     // Replace the visible summary thumbnail without writing sensor data to the board.
     for (const card of grid.querySelectorAll("[data-activity]")) {
       if (card.dataset.activity!==String(a.id)) continue;
@@ -1247,37 +1250,28 @@
     const row=recordsForView().find(x=>String(x.id)===id) || riderReports.rides?.find(x=>String(x.id)===id);
     if (!row) return;
     const a=window.RideAdaptive.withPowerLoad(row,state.settings.ftp);
-    const metrics=[["Duration",duration(a.minutes)]];
-    if (known(a.km)) metrics.push(["Distance",number(a.km*0.621371,1)+" mi"]);
-    if (known(a.tss)) metrics.push(["Training stress",number(a.tss,1)+" TSS"]);
-    if (known(a.kcal)) metrics.push(["Energy",number(a.kcal)+" kcal"]);
-    if (known(a.np)) metrics.push(["Normalized power",number(a.np)+" W"]);
+    const metrics=[];
     const matches=plannedMatches();
-    const average=a.avgPower ?? a.avgWatts;
-    if (average>0) metrics.push(["Average power",number(average)+" W"]);
-    if (a.avgHR>0) metrics.push(["Average heart rate",number(a.avgHR)+" bpm"]);
-    if (a.cadence>0) metrics.push(["Cadence",number(a.cadence)+" rpm"]);
-    if (a.tssSource) metrics.push(["Stress source",a.tssSource]);
     const planned=state.workouts.find(w => matches.get(w.id)?.id === a.id);
     const recordedStart=planned && window.RideAdaptive.recordedRideStart(a);
     if (planned) metrics.unshift(["Matched planned ride",planned.title],
       ["Scheduled start",weekday(planned.date)+" · "+timeLabel(planned.plannedRide.startTime)+" "+P.clock.label(riderZone())],
       ["Recorded start",weekday(recordedStart.date)+" · "+timeLabel(recordedStart.time)+" "+P.clock.label(riderZone())]);
     const review=reviewableRide(a) ? rideReview(a,planned) : null;
-    modal(modalHead("Recorded activity",a.title)+'<div class="dialog-body"><p class="muted">'+weekday(recordedStart?.date || a.date)+'</p>'+
-      '<div data-ride-profile></div><div class="ride-metrics">'+metricRows(metrics)+'</div>'+
+    modal(modalHead("Recorded activity · "+weekday(recordedStart?.date || a.date),a.title)+'<div class="dialog-body">'+
+      '<div data-ride-profile class="ride-report"></div>'+(metrics.length?'<div class="ride-metrics">'+metricRows(metrics)+'</div>':"")+
       '<div class="dialog-actions"><button type="button" class="button primary" data-analyze="'+escape(a.id)+'">Analyze activity</button></div>'+
       (review?.html || "")+'</div>');
     showRecording(a);
     review?.bind();
   }
   function metricRows(rows) { return rows.map(([k,v])=>'<div class="info-row"><span>'+escape(k)+'</span><strong>'+escape(v)+'</strong></div>').join(""); }
-  function moveForm(w) {
+  function moveForm(w,submit="") {
     const plan=workoutPlan(w);
     const start=plan?.startDate>today ? plan.startDate : today;
     const end=plan?.eventDate;
     return '<form id="move-session" data-id="'+escape(w.id)+'"><label class="field">Move to a different day<input type="date" name="target" required min="'+start+'"'+
-      (end ? ' max="'+end+'"' : '')+' value="'+w.date+'"></label></form>';
+      (end ? ' max="'+end+'"' : '')+' value="'+w.date+'"></label>'+submit+'</form>';
   }
   function outdoorWorkoutSteps(workout) {
     if (workout.rideMode!=="outdoor" || !workout.structure) return "";
@@ -1345,14 +1339,17 @@
       if (edit) $("#planned-edit").onclick=()=>plannedRideEditor(w);
       return;
     }
-    const metrics=w.type==="rest"?[]:[["Planned duration",duration(w.minutes)],["Estimated stress",number(P.stress(w),1)+" TSS"]];
+    const model=window.RideProfile?.targets(w,state.settings.ftp);
+    const metrics=w.type==="rest"?[]:[[model?"Duration":"Planned duration",duration(w.minutes)]];
     const rideFormats={indoor:"Indoor workout", outdoor:"Outdoor workout", solo:"Solo ride", group:"Group ride", "zwift-race":"Zwift race"};
-    if (w.rideMode && w.type!=="rest") metrics.push(["Ride format",rideFormats[w.rideMode] || w.rideMode]);
+    const format=rideFormats[w.rideMode] || w.rideMode;
+    if (model) metrics.push(["Peak target",model.ftp?number(model.peak*model.ftp/100)+" W":number(model.peak,1)+"% FTP"]);
+    if (w.type!=="rest") metrics.push([model?"Est. stress":"Estimated stress",number(P.stress(w),1)+" TSS"]);
+    if (!model && format && w.type!=="rest") metrics.push(["Ride format",format]);
     if(w.ifactor>0 && w.type!=="race" && w.type!=="strength") {
-      if(state.settings.ftp>0) metrics.push(["Estimated normalized power",number(w.ifactor*state.settings.ftp)+" W · IF "+number(w.ifactor,2)]);
+      if(state.settings.ftp>0) metrics.push([model?"Est. normalized power":"Estimated normalized power",number(w.ifactor*state.settings.ftp)+" W"+(model?"":" · IF "+number(w.ifactor,2))]);
       else metrics.push(["Intensity factor",number(w.ifactor,2)]);
     }
-    const model=window.RideProfile?.targets(w,state.settings.ftp);
     const tag=replaced(w)?"Replaced by recorded ride":w.fixed||w.type==="race"?"Fixed event":w.done?"Completed":w.phase||"Scheduled session";
     const unlock=w.pinned && canMove(w)?'<button type="button" class="button" data-unpin="'+escape(id)+'">Allow automatic changes</button>':"";
     const alternate=canMove(w) && !w.fixed && !w.pinned && ["endurance","recovery","tempo","threshold","vo2"].includes(w.type)?'<button type="button" class="button" data-alternate="'+escape(id)+'">Find an alternate</button>':"";
@@ -1374,14 +1371,21 @@
     const download=(devicesReady || (hosted && boardLoaded)) && window.RideDevices.canDownload(id)
       ? '<button type="button" class="button" data-zwift-download="'+escape(id)+'">Download .zwo</button>' : '';
     const movable=canEdit() && !editEvent && canMove(w);
-    const move=movable ? moveForm(w) : !canEdit() || editEvent ? "" : notice(
+    const move=movable ? moveForm(w,model?moveButton:"") : !canEdit() || editEvent ? "" : notice(
       w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout.");
-    modal(modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+
-      (model?'<div data-ride-profile></div><div class="ride-metrics">'+metricRows(metrics)+'</div>':metricRows(metrics))+
-      '<p class="session-notes">'+escape(w.notes||"")+'</p>'+
-      adaptationDetails(w)+(model?"":outdoorWorkoutSteps(w))+review+move+'<div class="dialog-actions">'+
-      editWorkout+garminFile+download+alternate+unlock+editEvent+deleteRideAction(w)+(movable?moveButton:"")+'</div></div>');
-    if (model) window.RideProfile.mount($("#dialog-content [data-ride-profile]"),[model]);
+    const notes='<p class="session-notes">'+escape(w.notes||"")+'</p>';
+    const subtitle=[tag,weekday(w.date),format,model?.ftp && w.ifactor>0?"Intensity factor "+number(w.ifactor,2):""].filter(Boolean);
+    const preview=model?
+      modalHead(subtitle,w.title,w.type)+'<div class="dialog-body ride-plan"><div data-ride-profile></div>'+
+      '<div class="ride-metrics">'+metricRows(metrics)+'</div><section class="ride-structure"><h3>Workout structure</h3>'+notes+'</section>':
+      modalHead(tag,w.title)+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+notes;
+    modal(preview+adaptationDetails(w)+(model?"":outdoorWorkoutSteps(w))+review+move+'<div class="dialog-actions">'+
+      editWorkout+garminFile+download+alternate+unlock+editEvent+deleteRideAction(w)+(movable && !model?moveButton:"")+'</div></div>');
+    if (model) {
+      const profile=$("#dialog-content [data-ride-profile]");
+      window.RideProfile.mount(profile,[model]);
+      $("#dialog-content .ride-structure").append(profile.querySelector(".ride-steps"));
+    }
     $("#replace-recorded-workout")?.addEventListener("submit", event => {
       event.preventDefault();
       if (setFollowUp(w.id,"replace",[event.currentTarget.elements.recording.value])) close();

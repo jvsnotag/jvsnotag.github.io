@@ -26,7 +26,7 @@
   const pedalChannels=new Set(['left_balance','left_pedal_smoothness','right_pedal_smoothness',
     'left_torque_effectiveness','right_torque_effectiveness']);
   function validReading(k,v) {
-    return finite(v) && (v>=0 || signedChannels.has(k)) &&
+    return finite(v) && (k!=='watts' || validPower(v)) && (v>=0 || signedChannels.has(k)) &&
       (v>0 || k!=='heartrate' && k!=='respiration') && (sensors[k]?.[1]!=='%' || k==='grade_smooth' || v<=100);
   }
   function displayValue(key,value) {
@@ -63,8 +63,9 @@
 
   // Exact time-weighted means for piecewise-constant recordings. The maximum
   // lies at a window with either edge on a signal boundary.
-  function rollingPeaks(parts, windows = durations) {
-    const peaks = {}, runs = [];
+  function rollingWindows(parts, windows, peaks={}) {
+    if (!windows.length || !parts.length) return peaks;
+    const runs = [];
     for (const part of parts) {
       if (!runs.length || runs.at(-1).at(-1).b !== part.a) runs.push([]);
       runs.at(-1).push(part);
@@ -72,19 +73,20 @@
     for (const run of runs) {
       const first = run[0].a, last = run.at(-1).b;
       const starts = run.map(p=>p.a).concat(last), sums = [0];
-      for (const {a,b,v} of run) sums.push(sums.at(-1)+(b-a)*v);
+      let longest=0;
+      for (const {a,b,v} of run) {
+        longest=Math.max(longest,b-a);
+        sums.push(sums.at(-1)+(b-a)*v);
+      }
       for (const seconds of windows) {
         if (last-first < seconds || !positive(seconds)) continue;
         // Do not label a sample average of longer duration as a shorter peak.
-        if (run.some(p=>p.b-p.a>seconds)) {
+        if (longest>seconds) {
           const supported=run.filter(p=>p.b-p.a<=seconds);
-          if (supported.length) {
-            const partial=rollingPeaks(supported,[seconds])[seconds];
-            if (finite(partial)) peaks[seconds]=Math.max(peaks[seconds]||0,partial);
-          }
+          if (supported.length) rollingWindows(supported,[seconds],peaks);
           continue;
         }
-        let best = peaks[seconds] ?? 0;
+        let best=peaks[seconds]?.mean ?? -Infinity, start=peaks[seconds]?.start;
         for (const anchorStart of [true,false]) {
           let j=0;
           for (let i=0; i<starts.length; i++) {
@@ -93,13 +95,72 @@
             if (target > last) break;
             while (j+1<starts.length && starts[j+1]<=target) j++;
             const integral = sums[j] + (run[j]?.v || 0)*(target-starts[j]);
-            best = Math.max(best,Math.abs(integral-sums[i])/seconds);
+            const mean=Math.abs(integral-sums[i])/seconds;
+            const at=anchorStart?starts[i]:target;
+            if (mean>best || (mean===best && at<start)) {best=mean;start=at;}
           }
         }
-        peaks[seconds] = best;
+        if (finite(best)) peaks[seconds]={mean:best,start};
       }
     }
     return peaks;
+  }
+  function rollingPeaks(parts, windows=durations) {
+    return Object.fromEntries(Object.entries(rollingWindows(parts,windows)).map(([s,p])=>[s,p.mean]));
+  }
+
+  const sessionWindows=[...durations,45,90,480,720,900,2700,14400,21600,28800,36000,43200];
+  // Exclude the FIT unsigned 16-bit missing-value marker.
+  const validPower=v=>finite(v) && v>=0 && v<65535;
+  // Pass the chart's precomputed watts segments to reuse its exact gap boundaries.
+  // When supplied, requested is the entire list of durations, in whole seconds.
+  function sessionEfforts(row, detail=row?.detail, wattsParts, requested) {
+    const streams=detail?.streams || row?.streams;
+    const parts=Array.isArray(wattsParts)?wattsParts:segments(streams,'watts');
+    const sources=[row,detail];
+    // A final sample has no duration but can still set an instantaneous maximum.
+    let maxPower=null;
+    const observe=value=>{
+      if (validPower(value) && (maxPower===null || value>maxPower)) maxPower=value;
+    };
+    for (const source of sources) observe(source?.maxPower);
+    if (Array.isArray(streams?.time) && Array.isArray(streams.watts)) {
+      let previous=-1;
+      for (let i=0;i<streams.time.length;i++) {
+        const t=streams.time[i];
+        if (!finite(t) || t<0 || t<=previous) continue;
+        previous=t;
+        if (streams.moving?.[i]!==false && streams.moving?.[i]!==0) observe(streams.watts[i]);
+      }
+    } else for (const p of parts) observe(p.v);
+
+    const limit=7*86400;
+    const validSeconds=s=>Number.isInteger(s) && s>0 && s<=limit;
+    const reported=new Map();
+    // Stored minutes may have been rounded by the importer. Use the timer when
+    // available and allow one second of rounding only for minute-based values.
+    const cap=[row?.timerSeconds,detail?.timerSeconds,
+      ...sources.map(s=>positive(s?.minutes)?s.minutes*60+1:null),
+      row?.movingSeconds,detail?.movingSeconds,row?.elapsedSeconds,detail?.elapsedSeconds].find(positive) ?? limit;
+    for (const source of sources) {
+      const peaks=source?.powerPeaks;
+      if (!peaks || typeof peaks!=='object' || Array.isArray(peaks)) continue;
+      for (const [key,watts] of Object.entries(peaks)) {
+        const seconds=Number(key);
+        if (String(seconds)===key && validSeconds(seconds) && seconds<=cap && validPower(watts) && watts>0)
+          reported.set(seconds,watts);
+      }
+    }
+    const choices=requested ?? [...sessionWindows,...reported.keys()];
+    const windows=Array.isArray(choices)?[...new Set(choices.filter(validSeconds))].sort((a,b)=>a-b):[];
+    const measured=rollingWindows(parts.filter(p=>validPower(p.v)),windows);
+    const efforts=[];
+    for (const seconds of windows) {
+      const best=measured[seconds];
+      if (best) efforts.push({seconds,watts:best.mean,start:best.start});
+      else if (reported.has(seconds)) efforts.push({seconds,watts:reported.get(seconds),start:null});
+    }
+    return {maxPower,efforts};
   }
 
   function histogram(parts, step) {
@@ -873,5 +934,6 @@
     }).join('');
     globalThis.SwitchbackCharts?.bind(container);
   }
-  return {render,renderCompare,recordingMetrics,summarizeRecording,sampleExport,segments,trace,rollingPeaks,histogram,efficiency,routeFingerprint,sameRoute};
+  return {render,renderCompare,recordingMetrics,summarizeRecording,sampleExport,segments,trace,sensorStats,zoneCaps,timeInZones,
+    rollingPeaks,sessionEfforts,histogram,efficiency,routeFingerprint,sameRoute};
 });
