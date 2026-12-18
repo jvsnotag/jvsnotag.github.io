@@ -13,6 +13,10 @@
 .cy-page :is(select,input) {min-width:0;max-width:100%;height:2.6rem;min-height:2.6rem;border:1px solid var(--line);border-radius:var(--radius-control);background-color:var(--surface);font-weight:550;color:var(--ink);font-size:.89rem;padding:.42rem .65rem}
 .cy-page select {padding-right:2rem}
 .cy-page .button {min-height:2.6rem}
+.cy-custom:not([hidden]) {display:flex;align-items:end;gap:.5rem;margin:0}
+.cy-custom [data-cy-weeks] {width:6.2rem}
+.cy-trend-filters .button {white-space:nowrap}
+.cy-page #cy-week-error {font-weight:600;color:var(--ink)}
 .cy-highlights,.cy-pair {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.85rem}
 .cy-card {min-width:0;padding:clamp(1rem,2vw,1.5rem);border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--elevation-1)}
 .cy-stat {display:grid;gap:.2rem;text-align:left;padding:.95rem 1.1rem;align-content:start;overflow-wrap:anywhere}
@@ -38,6 +42,27 @@
 .cy-bars span.is-current {background:color-mix(in srgb,var(--primary-container) 50%,transparent)}
 .cy-bars span.is-current i+i {background:var(--brand-amber)}
 .cy-ticks {grid-column:2;display:flex;justify-content:space-between;color:var(--muted);font-size:.79rem}
+.cy-trend-figure {--plot-height:clamp(10rem,21vw,15rem);grid-template-rows:auto auto}
+.cy-trend-figure .cy-axis,.cy-trend-figure .cy-bars {height:var(--plot-height)}
+.cy-viewport {overflow-x:auto;min-width:0;scrollbar-width:thin}
+.cy-viewport:focus-within {outline:2px solid var(--pine);outline-offset:2px}
+.cy-viewport .cy-bars {min-width:calc(var(--weeks) * 9px);position:relative;touch-action:auto;outline:0}
+.cy-viewport .cy-bars > span,.cy-viewport .cy-bars:before {
+  position:absolute;top:0;bottom:0;width:calc(100% / var(--weeks));padding-inline:0
+}
+.cy-viewport .cy-bars:before {content:"";left:var(--selected);background:color-mix(in srgb,var(--primary-container) 50%,transparent)}
+.cy-viewport .cy-bars span.is-current {background:none}
+.cy-viewport .cy-bars[aria-valuemax="1"]:before {display:none}
+.cy-viewport .cy-bars[aria-valuemax="1"] i {max-width:7rem}
+.cy-viewport .cy-bars[aria-valuemax="1"] i+i {background:var(--cy-fill)}
+.cy-trend-figure .cy-ticks {--edge:2em;position:relative;height:1.25rem;white-space:nowrap}
+.cy-trend-figure .cy-years {--edge:3.85em}
+.cy-trend-figure .cy-ticks span {position:absolute;left:clamp(var(--edge),var(--tick),100% - var(--edge));transform:translateX(-50%)}
+.cy-step {display:flex;align-items:center;justify-content:center;gap:.6rem;margin-top:.25rem;font-size:.83rem;color:var(--muted)}
+.cy-step button {font:inherit;font-size:1.35rem;line-height:1;width:2.5rem;height:2.5rem;color:var(--pine);border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface)}
+.cy-step button:enabled:hover {background:var(--soft)}
+.cy-step button:disabled {opacity:.5;cursor:default}
+.cy-step span {text-align:center;min-width:8rem}
 .cy-reading,.cy-rides [data-cy-week-list]>div,.cy-records>div {display:flex;justify-content:space-between;align-items:center;gap:.65rem 1rem}
 .cy-reading {margin-top:1rem;background:var(--soft);border-radius:var(--radius-control);padding:.7rem 1rem;font-size:.92rem}
 .cy-reading>div:last-child,.cy-records>div>div:last-child {text-align:right;flex-shrink:0}
@@ -87,6 +112,13 @@
   .cy-page,[data-cy-body] {gap:.8rem}
   .cy-highlights,.cy-filters {gap:.55rem}
   .cy-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);width:100%}
+  .cy-trend-filters .cy-custom {grid-column:1/-1;grid-row:2}
+  .cy-custom label,.cy-custom button {flex:1}
+  .cy-custom [data-cy-weeks] {width:100%}
+  .cy-trend-filters select {width:100%}
+  .cy-trend-figure {--plot-height:10rem}
+  .cy-viewport .cy-bars {min-width:calc(var(--weeks) * 16px)}
+  .cy-step button {width:2.75rem;height:2.75rem}
   .cy-stat {padding:.75rem}
   .cy-stat strong {font-size:1.15rem}
   .cy-page .button,.cy-page :is(select,input) {font-size:.85rem;min-height:2.75rem}
@@ -96,7 +128,6 @@
   .cy-reading>div:last-child {text-align:left}
   .cy-figure {grid-template-columns:3.55rem minmax(0,1fr);gap:.4rem}
   .cy-axis,.cy-ticks {font-size:.69rem}
-  .cy-ticks span:nth-child(even):not(:last-child) {display:none}
   .cy-bars:has(span:nth-child(26)) span {padding:0}
   .cy-bars:has(span:nth-child(26)) i {border-radius:0}
   .cy-summary dd {font-size:1rem}
