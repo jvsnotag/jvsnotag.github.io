@@ -1,0 +1,11 @@
+svg[data-inspect] {cursor:crosshair;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;}
+svg[data-inspect]:focus-visible {outline:2px solid var(--brand-amber);outline-offset:2px;border-radius:.4rem;}
+.sb-crosshair {pointer-events:none;}
+svg[data-inspect] .sb-crosshair line {stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke;}
+svg[data-inspect] .sb-crosshair circle {fill:var(--ink);stroke:var(--surface);stroke-width:1.5;vector-effect:non-scaling-stroke;}
+.sb-readout {min-width:0;max-width:100%;font-size:.86rem;font-weight:600;line-height:1.5;letter-spacing:0;
+  font-variant-numeric:tabular-nums;color:var(--ink);background:var(--soft);border-radius:.5rem;
+  padding:.55rem .75rem;margin:.45rem 0;overflow-wrap:anywhere;}
+@media (max-width:600px) {
+  .sb-readout {font-size:.81rem;padding:.5rem .6rem;}
+}

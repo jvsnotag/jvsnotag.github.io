@@ -525,13 +525,14 @@
       return (consecutive ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
     }).join(' ');
     const ticks = [minY,(maxY + minY) / 2,maxY].map(value => `<line x1="50" x2="546" y1="${fmtY(value)}" y2="${fmtY(value)}"/><text x="40" y="${fmtY(value) + 4}" text-anchor="end">${number.format(value)}</text>`).join('');
-    const points = pos.map(([x,y],i) => `<circle cx="${x}" cy="${y}" r="${pos.length > 35 ? 2 : 3.9}" fill="#27664e" stroke="#fff" stroke-width="1"><title>${esc(dateLabel(weights[i].date))}, ${number.format(values[i])} lb</title></circle>`).join('');
+    const samples = pos.map(([x,y],i)=>({x,y,label:dateLabel(weights[i].date,true)+" · "+number.format(values[i])+" lb"}));
+    const points = pos.map(([x,y],i) => `<circle cx="${x}" cy="${y}" r="${pos.length > 35 ? 2 : 3.9}" fill="#27664e" stroke="#fff" stroke-width="1"></circle>`).join('');
     const axisDate = new Date(first).getUTCFullYear() === new Date(end).getUTCFullYear() ? shortDate : fullDate;
     const axis = first === end ? `<text x="298" y="128" text-anchor="middle">${esc(fullDate.format(end))}</text>` :
       `<text x="53" y="128">${esc(axisDate.format(first))}</text><text text-anchor="end" x="545" y="128">${esc(axisDate.format(end))}</text>`;
     return `<div class="sl-chart-summary"><div><strong>${number.format(average)} <small>lb</small></strong><span>7-day average</span></div>
       <p>${week.length} of 7 days recorded<br>through ${esc(dateLabel(latest.date,true))}</p></div>
-      <svg viewBox="0 0 562 135" role="img" aria-label="Body weight in pounds" aria-describedby="sl-weight-coverage" class="sl-weight-svg">
+      <svg viewBox="0 0 562 135" role="img" aria-label="Body weight in pounds" aria-describedby="sl-weight-coverage" class="sl-weight-svg" data-inspect data-points="${esc(JSON.stringify(samples))}" data-top="19" data-bottom="104">
       <g class="sl-grid-lines">${ticks}</g><path d="${line}" fill="none" stroke="#27664e" stroke-width="2"/>${points}${axis}</svg>`;
   }
 
@@ -592,6 +593,7 @@
       root.querySelector('#sl-weight-coverage').textContent = count + (weights.length === 1 ? ' weigh-in' : ' weigh-ins') +
         (shown.length ? ' · ' + recordedSpan(shown[0].date, shown.at(-1).date) : '');
       root.querySelector('.sl-chart').innerHTML = weightChart(shown, weightPeriod);
+      window.SwitchbackCharts?.bind(root.querySelector(".sl-chart"));
     }
     picker.onchange = () => { weightPeriod = picker.value; drawWeight(); };
     drawWeight();

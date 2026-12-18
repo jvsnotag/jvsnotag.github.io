@@ -155,3 +155,16 @@
   .rt-label b {font-size:.95rem;}
   .rt-label small {font-size:.68rem;}
 }
+
+.ra-groups {columns:18rem 3;column-gap:2rem;margin:1rem 0 .5rem;}
+.ra-groups section {break-inside:avoid;padding:0 0 1.25rem;overflow-wrap:anywhere;}
+.ra-groups h4 {color:var(--pine);font-size:.94rem;margin:0 0 .45rem;}
+.ra-groups dl {margin:0;font-size:.85rem;line-height:1.35;}
+.ra-groups dl>div {display:flex;gap:.35rem 1rem;justify-content:space-between;align-items:baseline;padding:.35rem 0;}
+.ra-groups dl>div+div {border-top:1px solid var(--line);}
+.ra-groups dt {color:var(--muted);}
+.ra-groups dd {margin:0;max-width:55%;text-align:right;font-weight:650;font-variant-numeric:tabular-nums;}
+@media(max-width:480px) {
+  .ra-groups dl {font-size:.82rem;}
+  .ra-groups dl>div {gap:.5rem;}
+}

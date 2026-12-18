@@ -5,8 +5,10 @@
   const ranges = [[28,"4 weeks"],[182,"6 months"],[365,"1 year"],[0,"All time"]];
   const preferences = {power:0, health:28, fitness:90, fitStart:"", fitThrough:"", fitInspect:"", stressGrouping:"daily", fitnessDays:42, fatigueDays:7, loadLines:"both", formBands:true, fitAdvanced:false, lookahead:7, loadView:"fitness", unit:"W"};
   const guide = "https://support.trainerroad.com/hc/trainerroad-support/articles/33888909138459-power-rankings-and-rider-types-explained";
-  const dateText = d => new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(P.stamp(d));
-  const fmt = (v,d=0) => v.toLocaleString("en-US",{maximumFractionDigits:d});
+  const fullDay = new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+  const dateText = d => fullDay.format(P.stamp(d));
+  const formats = [0,1,2].map(maximumFractionDigits=>new Intl.NumberFormat("en-US",{maximumFractionDigits}));
+  const fmt = (v,d=0) => formats[d].format(v);
   const esc = value => String(value ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const panel = (title,body,id) => '<section class="sl-box rp-card"'+(id?' id="'+id+'" tabindex="-1"':'')+'><h2>'+esc(title)+'</h2>'+body+'</section>';
   const empty = message => '<p class="rp-empty">'+esc(message)+'</p>';
@@ -33,11 +35,16 @@
       return '<line x1="'+left+'" x2="'+right+'" y1="'+Y(y)+'" y2="'+Y(y)+'"/><text text-anchor="end" x="'+(left-8)+'" y="'+(Y(y)+4)+'">'+fmt(y,decimals)+'</text>';
     }).join("");
     const xLabels=xTicks.map(([x,s],i)=>'<text x="'+X(x)+'" y="201" text-anchor="'+(xTicks.length===1?'middle':i===0?'start':i===xTicks.length-1?'end':'middle')+'">'+esc(s)+'</text>').join("");
+    const samples=[];
     const plots=series.map((s,i)=>{
       const path=s.points.map((p,j)=>(!j || p.x - s.points[j-1].x > gap || p.break ? "M":"L")+X(p.x).toFixed(2)+" "+Y(p.y).toFixed(2)).join(" ");
-      return '<g class="rp-series rp-s'+i+'"><path d="'+path+'"/>'+s.points.map(p=>'<circle cx="'+X(p.x)+'" cy="'+Y(p.y)+'" r="'+(s.points.length>80?2:3.8)+'"><title>'+esc(p.tip)+'</title></circle>').join("")+'</g>';
+      return '<g class="rp-series rp-s'+i+'"><path d="'+path+'"/>'+s.points.map(p=>{
+        const x=+X(p.x).toFixed(2),y=+Y(p.y).toFixed(2);
+        samples.push({x,y,label:(series.length>1?s.name+" · ":"")+p.tip});
+        return '<circle cx="'+x+'" cy="'+y+'" r="'+(s.points.length>80?2:3.8)+'"/>';
+      }).join("")+'</g>';
     }).join("");
-    return '<figure class="rp-plot"><figcaption>'+esc(unit)+'</figcaption><svg viewBox="0 0 '+width+' 210" role="img" aria-label="'+esc(name+' in '+unit)+'"><g class="rp-grid">'+grid+xLabels+'</g>'+plots+'</svg>'+
+    return '<figure class="rp-plot"><figcaption>'+esc(unit)+'</figcaption><svg viewBox="0 0 '+width+' 210" role="img" aria-label="'+esc(name+' in '+unit)+'" data-inspect data-top="'+top+'" data-bottom="'+bottom+'" data-points="'+esc(JSON.stringify(samples))+'"><g class="rp-grid">'+grid+xLabels+'</g>'+plots+'</svg>'+
       (series.length>1?'<div class="rp-legend">'+series.map((s,i)=>'<span class="rp-l'+i+'">'+esc(s.name)+'</span>').join("")+'</div>':'')+'</figure>';
   }
   const firstDay = (rows,today,days) => days ? P.offset(today,1-days) : rows.reduce((a,r)=>r.date<a?r.date:a,today);
@@ -59,6 +66,7 @@
           return panel(title,trend(readings,api.today,days,r=>r[key]/scale,title,unit,d)+'<p class="rp-caption">'+note+readings.length+' recorded days in this period</p>',"health-"+key);
         }).join("")+'</div>';
       bindRange(root,"health",draw);
+      window.SwitchbackCharts?.bind(root);
     };
     draw();
   }
@@ -116,6 +124,7 @@
         '<details class="sl-box rp-card"><summary>How Switchback estimates your profile</summary><p>Only timed cycling peaks enter the curve. Switchback divides 5 sec, 1 min, 5 min, 20 min, 1 hr and 2 hr watts by 3.5, 1.7, 1.18, 1, 0.91 and 0.80 respectively, then indexes them to your median. These are Switchback reference ratios. The indices measure the shape of your own curve.</p><p>Sprint, surge, sustained and two-hour indices suggest specialties. The climbing estimate also uses measured 5 min and 20 min W/kg against model anchors of 4.8 and 4.0. A leading score below 110 or a lead under three points gives All-Rounder. Pro parallels describe racing style. TrainerRoad athlete percentiles are unavailable here.</p>'+
         '<p>'+esc(reports.demo?'You are viewing synthetic demo rides.':reports.complete?'Garmin history scan complete.':'Garmin records appear as account sync scans available history.')+'</p></details>'+typeGuide(api)+'</div>';
       bindRange(root,"power",draw);
+      window.SwitchbackCharts?.bind(root);
       root.querySelector('[data-units]').onchange=event=>{preferences.unit=event.target.value;draw();root.querySelector('[data-units]').focus();};
     };
     draw();
@@ -167,18 +176,25 @@
     }
     const grid = ticks.map(t=>'<line class="fit-grid" x1="0" x2="100" y1="'+y(t)+'" y2="'+y(t)+'"/>').join("");
     const split=boundary>0?'<line class="fit-split" x1="'+x(boundary-1)+'" x2="'+x(boundary-1)+'" y1="0" y2="100"/>':'';
+    const fields=isForm?["form"]:loadLines==="both"?["fitness","fatigue"]:[loadLines];
+    const markers=fields.map(key=>'<i class="fit-dot key-'+key+'" data-fit-dot="'+key+'"></i>').join("");
     return '<div class="fit-plot'+(isForm?' fit-form-plot':'')+'"><div class="fit-axis" aria-hidden="true">'+ticks.map(t=>'<span style="top:'+y(t)+'%">'+t+'</span>').join("")+'</div>'+
-      '<div class="fit-canvas" data-fit-canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="'+(isForm?'Form over time with load balance bands':(loadLines==='both'?'Fitness and fatigue':loadLines==='fitness'?'Fitness':'Fatigue')+' in daily load points')+'">'+bands+grid+
-      (isForm?path("form"):(loadLines!=="fatigue"?path("fitness"):"")+(loadLines!=="fitness"?path("fatigue"):""))+split+'</svg><i class="fit-cursor" aria-hidden="true"></i></div></div>';
+      '<div class="fit-canvas" data-fit-canvas data-low="'+low+'" data-high="'+high+'"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="'+(isForm?'Form over time with load balance bands':(loadLines==='both'?'Fitness and fatigue':loadLines==='fitness'?'Fitness':'Fatigue')+' in daily load points')+'">'+bands+grid+
+      fields.map(path).join("")+split+'</svg><i class="fit-cursor" aria-hidden="true">'+markers+'</i></div></div>';
   }
-  function fitnessValues(day) {
-    return '<div class="fit-values">'+[["Fitness",fmt(day.fitness,1),preferences.fitnessDays+"-day load"],["Fatigue",fmt(day.fatigue,1),preferences.fatigueDays+"-day load"],
+  function inspectionLabel(day) {
+    return dateText(day.date)+" · "+(day.projected?"Projected":"Recorded")+" · "+fmt(day.load,1)+" TSS";
+  }
+  function fitnessValues(day,period) {
+    const context='<div class="fit-context"><strong>'+inspectionLabel(day)+'</strong>'+
+      (period?'<span>'+period+'</span>':'<span>Hover or tap to inspect a day</span>')+'</div>';
+    if (preferences.loadView==="stress") return context;
+    return context+'<div class="fit-values">'+[["Fitness",fmt(day.fitness,1),preferences.fitnessDays+"-day load"],["Fatigue",fmt(day.fatigue,1),preferences.fatigueDays+"-day load"],
       ["Form",signed(day.form,1),P.formBand(day.form).name]].map(([name,value,note])=>
       '<div><span class="fit-key key-'+name.toLowerCase()+'">'+name+'</span><strong>'+value+'</strong><small>'+note+'</small></div>').join("")+'</div>';
   }
-  function dailyStressPlot(days) {
+  function stressGroups(days) {
     const groups=[];
-    const step=100/days.length;
     for (const [index, day] of days.entries()) {
       const key = preferences.stressGrouping==="monthly" ? day.date.slice(0,7) : preferences.stressGrouping==="weekly" ?
         P.offset(day.date,-((new Date(P.stamp(day.date)).getUTCDay()+6)%7)) : day.date;
@@ -188,6 +204,10 @@
         last.count++;
       } else groups.push({key,projected:day.projected,load:day.load,index,count:1});
     }
+    return groups;
+  }
+  function dailyStressPlot(days,groups) {
+    const step=100/days.length;
     const high=Math.max(10,Math.ceil(groups.reduce((max,g)=>Math.max(max,g.load),0)/10)*10);
     const paths=["",""];
     for (const group of groups) {
@@ -259,14 +279,24 @@
     if (!day) return header+pane+empty("Import a recorded activity to see fitness history. A scheduled ride in the forecast window can also start a projection.")+'</div>';
     const projected=days.some(d=>d.projected);
     const legend=fitness && preferences.formBands?'<ul class="fit-band-legend" aria-label="Form zones">'+P.formBands.map(b=>'<li><i class="tone-'+b.tone+'"></i>'+esc(b.name)+'</li>').join("")+'</ul>':'';
-    const tickCount=span>=180?5:3;
+    const tickCount=days.length>=180?5:3;
     const dates=[...new Set(Array.from({length:tickCount},(_,i)=>Math.round((days.length-1)*i/(tickCount-1))))].map(i=>
-      '<span>'+esc(axisDate(days[i].date,span>=365))+'</span>').join("");
+      '<span>'+esc(axisDate(days[i].date,days.length>=365))+'</span>').join("");
+    const groups=fitness?[]:stressGroups(days);
+    // Use the exact buckets rendered, including partial and forecast periods.
+    model.periods=new Array(days.length);
+    if (preferences.stressGrouping!=="daily") {
+      for (const {index,count,load} of groups) {
+        const dates=shortDay(days[index].date)+(count>1?" – "+shortDay(days[index+count-1].date):"");
+        model.periods.fill(dates+" · "+fmt(load,1)+" TSS total",index,index+count);
+      }
+    }
     const stressGroup='<label class="rp-control">Stress totals by <select data-fit-group>'+
       options([["daily","Day"],["weekly","Calendar week"],["monthly","Calendar month"]],preferences.stressGrouping)+'</select></label>';
     return header+pane+
+      '<div class="fit-readout" data-fit-values>'+fitnessValues(day,model.periods[current])+'</div>'+
       '<div class="fit-figures">'+(fitness?'<h3>Training load <small>points per day</small></h3>'+fitnessPlot(days,false)+
-      '<h3>Form <small>fitness minus fatigue</small></h3>'+fitnessPlot(days,true):'<div class="fit-stress-heading"><h3>Training stress <small>TSS</small></h3>'+stressGroup+'</div>'+dailyStressPlot(days))+
+      '<h3>Form <small>fitness minus fatigue</small></h3>'+fitnessPlot(days,true):'<div class="fit-stress-heading"><h3>Training stress <small>TSS</small></h3>'+stressGroup+'</div>'+dailyStressPlot(days,groups))+
       '<div class="fit-dates">'+dates+'</div>'+legend+
       (!fitness && preferences.stressGrouping!=="daily" ? '<p class="rp-caption">Bars total the days shown in each calendar period. The cursor still shows the selected day.</p>' : '')+'</div>'+
       (projected?'<p class="rp-caption fit-outlook">'+(fitness?'Dashed lines show projected load':'Lighter bars show projected stress')+' through '+esc(shortDay(days.at(-1).date))+'.'+(!days.some(d=>!d.projected)?' Projection starts from zero because this account has no recorded training load.':'')+'</p>':'')+
@@ -275,7 +305,6 @@
       '<div class="fit-time-tools"><label class="rp-control">Date <input type="date" data-fit-date-input min="'+days[0].date+'" max="'+days.at(-1).date+'" value="'+day.date+'"></label>'+
       '<button type="button" class="button" data-fit-step="-1" aria-label="Previous day">−1 day</button><button type="button" class="button" data-fit-step="1" aria-label="Next day">+1 day</button>'+
       '<button type="button" class="button" data-fit-zoom="7">Zoom to 7 days</button><button type="button" class="button" data-fit-zoom="30">Zoom to 30 days</button></div>'+
-      '<div class="fit-readout" data-fit-values>'+(fitness?fitnessValues(day):'')+'</div>'+
       '<div class="fit-day-info" data-fit-sessions>'+dayReadout(day,model)+'</div></section>'+
       '<details class="fit-method fit-data"><summary>Daily values and export</summary><button type="button" class="button fit-data-export" data-fit-export>Export daily CSV</button>'+
       '<div class="fit-data-scroll"><table><thead><tr><th scope="col">Date</th><th scope="col">Source</th><th scope="col">TSS</th><th scope="col">Fitness</th><th scope="col">Fatigue</th><th scope="col">Form</th><th scope="col">7-day TSS</th><th scope="col">28-day TSS</th><th scope="col">7-day fitness change</th></tr></thead><tbody>'+
@@ -379,7 +408,13 @@
     const updateSteps=()=>{stepButtons[0].disabled=current===0;stepButtons[1].disabled=current===days.length-1;};
     const canvases = section.querySelectorAll("[data-fit-canvas]");
     let current=Number(range.value);
-    section.classList.toggle("fit-day-selected",days[current].date===preferences.fitInspect);
+    const dots=[];
+    for (const canvas of canvases) {
+      const low=Number(canvas.dataset.low), high=Number(canvas.dataset.high);
+      for (const dot of canvas.querySelectorAll("[data-fit-dot]")) {
+        dots.push(day=>{dot.style.top=(96-92*(day[dot.dataset.fitDot]-low)/(high-low))+"%";});
+      }
+    }
     updateSteps();
     const table=section.querySelector(".fit-data-scroll tbody");
     const pageButtons=[...section.querySelectorAll("[data-fit-table-page]")];
@@ -398,20 +433,50 @@
     tablePage();
     for (const button of pageButtons) button.onclick=()=>{page+=Number(button.dataset.fitTablePage);tablePage();};
     const cursor=index=>preferences.loadView==="stress"?(index+.5)*100/days.length:days.length===1?50:100*index/(days.length-1);
-    section.style.setProperty("--cursor",cursor(current)+"%");
+    const readout=section.querySelector("[data-fit-values]");
+    const sessions=section.querySelector("[data-fit-sessions]");
+    const dayOutput=section.querySelector("[data-fit-date]");
+    const fitness=preferences.loadView==="fitness";
+    // The two load plots share a cursor and one keyboard stop.
+    const plot=canvases[0];
+    if (plot) {
+      plot.tabIndex=0;
+      plot.setAttribute("role","slider");
+      plot.setAttribute("aria-label",fitness?"Inspect training load and form":"Inspect training stress");
+      plot.setAttribute("aria-valuemin","0");
+      plot.setAttribute("aria-valuemax",days.length-1);
+      plot.onkeydown=event=>{
+        const next={ArrowLeft:current-1,ArrowDown:current-1,ArrowRight:current+1,ArrowUp:current+1,
+          Home:0,End:days.length-1,PageDown:current-7,PageUp:current+7}[event.key];
+        if (!Number.isInteger(next)) return;
+        event.preventDefault();
+        select(Math.max(0,Math.min(days.length-1,next)));
+      };
+    }
+    function moveCursor(index) {
+      const day=days[index];
+      section.style.setProperty("--cursor",cursor(index)+"%");
+      for (const move of dots) move(day);
+      const description=inspectionLabel(day)+(fitness?
+        ", fitness "+fmt(day.fitness,1)+", fatigue "+fmt(day.fatigue,1)+", form "+signed(day.form,1):
+        model.periods[index]?", "+model.periods[index]:"");
+      range.setAttribute("aria-valuetext",description);
+      plot.setAttribute("aria-valuenow",index);
+      plot.setAttribute("aria-valuetext",description);
+    }
+    if (canvases.length) moveCursor(current);
     function select(index) {
-      section.classList.add("fit-day-selected");
+      if (index===current) return;
       current=index;
       const day=days[index];
       preferences.fitInspect=day.date;
       dateInput.value=day.date;
       updateSteps();
       range.value=index;
-      range.setAttribute("aria-valuetext",dateText(day.date)+(day.projected?" projected":" recorded")+", "+fmt(day.load,1)+" TSS");
-      section.querySelector("[data-fit-values]").innerHTML=preferences.loadView==="fitness"?fitnessValues(day):"";
-      section.querySelector("[data-fit-sessions]").innerHTML=dayReadout(day,model);
-      section.querySelector("[data-fit-date]").textContent=shortDay(day.date);
-      section.style.setProperty("--cursor",cursor(index)+"%");
+      moveCursor(index);
+      readout.innerHTML=fitnessValues(day,model.periods[index]);
+      sessions.innerHTML=dayReadout(day,model);
+      dayOutput.textContent=shortDay(day.date);
     }
     range.oninput=()=>select(Number(range.value));
     dateInput.onchange=()=>{
@@ -429,8 +494,13 @@
     for (const canvas of canvases) {
       const inspect=event=>{
         const bounds=canvas.getBoundingClientRect();
+        if (!bounds.width) return;
         const fraction=Math.max(0,Math.min(1,(event.clientX-bounds.left)/bounds.width));
-        select(preferences.loadView==="stress"?Math.min(days.length-1,Math.floor(fraction*days.length)):Math.round(fraction*(days.length-1)));
+        select(fitness?Math.round(fraction*(days.length-1)):Math.min(days.length-1,Math.floor(fraction*days.length)));
+      };
+      // A tap generates a click. Ignore touch moves so vertical scrolling never changes the day.
+      canvas.onpointermove=event=>{
+        if (event.pointerType!=="touch" && event.isPrimary!==false) inspect(event);
       };
       canvas.onclick=inspect;
     }
@@ -655,12 +725,13 @@
     const peak=Math.max(1,...days.map(d=>d.minutes));
     const bars=days.map(d=>{
       const day=new Intl.DateTimeFormat("en-US",{weekday:"short",timeZone:"UTC"}).format(P.stamp(d.date));
-      const label=day+" · "+api.duration(d.minutes);
-      return '<li aria-label="'+esc(label)+'" title="'+esc(label)+'"><span><i style="height:'+Math.round(d.minutes/peak*100)+'%"></i></span><small aria-hidden="true">'+esc(day)+'</small></li>';
+      const label=day+", "+shortDay(d.date)+" · "+api.duration(d.minutes);
+      return '<li><button type="button" aria-label="'+esc(label)+'" aria-pressed="'+(d.date===today)+'"><span><i style="height:'+Math.round(d.minutes/peak*100)+'%"></i></span><small>'+esc(day)+'</small></button></li>';
     }).join("");
     const bikeCard='<article class="sl-box home-card"><h3>Cycling · last 7 days</h3><strong class="home-feature">'+distance+' <small>mi</small></strong>'+
       '<p>'+cycling.length+(cycling.length===1?' ride':' rides')+' · '+esc(api.duration(minutes))+(kmRows.length<cycling.length?' · partial distance':'')+'</p>'+
-      '<ul class="home-bars" aria-label="Daily cycling time">'+bars+'</ul>'+sectionLink("activities","activity-list","View activity log")+'</article>';
+      '<ul class="home-bars" aria-label="Daily cycling time">'+bars+'</ul><small data-home-reading>Today · '+esc(api.duration(days.at(-1).minutes))+'</small>'+
+      sectionLink("activities","activity-list","View activity log")+'</article>';
 
     const readings=wellness.filter(r=>r.date<=today);
     function tile(label,value,note,tab,section) {
@@ -696,6 +767,17 @@
       '</section><section class="home-glance" aria-label="Rider metrics">'+glance+'</section>'+
       '<div class="home-bottom"><section class="sl-box home-card"><h2>Recent activities</h2>'+
       (recentList || '<p>Your recorded activities will appear here.</p>')+link("activities","Open activity log")+'</section>'+eventCard+'</div></div>';
+    const buttons=root.querySelectorAll?.(".home-bars button") || [];
+    const reading=root.querySelector("[data-home-reading]");
+    for (const button of buttons) {
+      const inspect=()=>{
+        if (button.getAttribute("aria-pressed")==="true") return;
+        for (const b of buttons) b.setAttribute("aria-pressed",b===button);
+        reading.textContent=button.getAttribute("aria-label");
+      };
+      button.onpointerenter=event=>{if (event.pointerType!=="touch") inspect();};
+      button.onfocus=button.onclick=inspect;
+    }
   }
 
   function render(view,root,state,activities,reports,api) {

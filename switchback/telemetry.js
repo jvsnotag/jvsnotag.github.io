@@ -31,6 +31,22 @@
     // A day or distance alone cannot distinguish two separate rides.
     return closeDuration && sameName ? 1 : 0;
   }
+  // Keep the zone durations and thresholds from one recording together.
+  // The same workout can have five Garmin HR zones and seven Intervals.icu zones.
+  function mergeZones(row,original,other,preferPowerZones=false) {
+    for (const prefix of ["hr","power"]) {
+      const totals=prefix+"ZoneSeconds", limits=prefix+"ZoneLimits";
+      const hasTimes=source=>Object.entries(source[totals] || {}).some(([k,v])=>/^[1-9]$/.test(k) && Number.isFinite(v) && v>0);
+      const primary=hasTimes(original), secondary=hasTimes(other);
+      if (!primary && !secondary) continue;
+      const useProvider=secondary && (!primary || (prefix==="power" && preferPowerZones) ||
+        (!original[limits]?.length && other[limits]?.length));
+      const source=useProvider?other:original;
+      row[totals]=source[totals];
+      if (source[limits]?.length) row[limits]=source[limits];
+      else delete row[limits];
+    }
+  }
   function mergeActivities(rows = [], supplements = [], {matchedOnly=false,preferPowerZones=false} = {}) {
     if (!supplements.length) return rows.slice();
     const result = rows.map(row => ({...row})), used = new Set(), matched = new Set();
@@ -60,10 +76,7 @@
         for (const key of ["powerPeaks","hrPeaks","paceBestTimes"]) {
           if (original[key] || other[key]) row[key] = {...other[key],...original[key]};
         }
-        if (preferPowerZones && Object.entries(other.powerZoneSeconds || {}).some(([key,value])=>/^[1-9]$/.test(key) && value>0)) {
-          row.powerZoneSeconds = other.powerZoneSeconds;
-          row.powerZoneLimits = other.powerZoneLimits;
-        }
+        mergeZones(row,original,other,preferPowerZones);
         result[i] = row;
         used.add(i); matched.add(other);
       }
@@ -71,5 +84,5 @@
     if (!matchedOnly) for (const other of supplements) if (!matched.has(other)) result.push(other);
     return result;
   }
-  return {mergeActivities};
+  return {mergeActivities,mergeZones};
 });

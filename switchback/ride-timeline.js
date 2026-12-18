@@ -70,15 +70,14 @@
   }
 
   function mount(root,m,helpers) {
-    const {trace,trackPoint,clock,esc,num,sensors,csv}=helpers;
+    const {trace,trackPoint,clock,esc,num,sensors,displayValue,csv}=helpers;
     const parts=m.parts, groups=m.ranges;
     const segments=groups.filter(r=>r.kind==="segment"), intervals=groups.filter(r=>r.kind==="interval");
     const zoom=m.zoom, lo=zoom?.start??0, hi=zoom?.end??m.end, span=hi-lo;
     const x=t=>percent(t,lo,hi);
     const kinds=[["segment","Segments",segments],["interval","Intervals",intervals]].filter(([, ,items])=>items.length);
-    const series={watts:sensors.watts,power30:["30s power","W"],...sensors,
-      velocity_smooth:["Speed","mph"],altitude:["Elevation","ft"]};
-    const format=(k,v)=>k==="velocity_smooth"?num(v/1.609344,1):num(k==="altitude"?v/.3048:v);
+    const series={watts:sensors.watts,power30:["30s power","W"],...sensors};
+    const format=(k,v)=>num(displayValue(k,v),k==="velocity_smooth"?1:0);
     const lanes=Object.keys(series).filter(k=>parts[k]?.length);
     const show=v=>v.starred?"★ "+v.name:v.name;
     const summary=(start,end)=>{

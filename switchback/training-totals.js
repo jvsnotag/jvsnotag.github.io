@@ -348,8 +348,8 @@
       }
       inspect(Math.max(0,anchors.indexOf(isPower ? 300 : 1000)));
       slider.oninput=()=>inspect(Number(slider.value));
-      svg.onpointermove=e=>{
-        if(e.pointerType==='touch') return;
+      svg.onclick=svg.onpointermove=e=>{
+        if(e.type==='pointermove' && (e.isPrimary===false || e.pointerType==='touch')) return;
         const matrix=svg.getScreenCTM(); if(!matrix) return;
         const plotX=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()).x;
         let nearest=0;

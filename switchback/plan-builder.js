@@ -574,14 +574,18 @@
         '"><span class="annual-bars">'+series.map(([s])=>'<i class="annual-'+s+'" style="height:'+((p[s][metric] || 0)*100/maximum).toFixed(2)+'%"></i>').join("")+
         '</span><span class="annual-phase-band" title="'+esc(p.phase)+'"></span><span class="annual-column-label">'+esc(label(p))+'</span>'+
         (p.events.length ? '<b class="annual-race-mark" aria-label="Goal event">'+esc(p.events.map(e=>e.priority).sort()[0])+'</b>' : '')+'</button>').join("");
-      const activePhase=[...current.phases.keys()].join(" · ");
+      function detail(p) {
+        const events=p.events.map(e=>'<li><b>'+esc(e.priority)+'</b> '+esc(e.name)+' · '+esc(display(e.date))+'</li>').join("");
+        return '<div><strong>'+esc(display(p.start)+' – '+display(p.end))+'</strong><small>'+esc([...p.phases.keys()].join(" · "))+'</small></div>'+
+          '<dl>'+series.map(([s,n])=>'<div><dt>'+n+'</dt><dd>'+esc(value(p[s][metric]))+'</dd></div>').join("")+'</dl>'+
+          (events?'<ul class="annual-events">'+events+'</ul>':'');
+      }
       const optionsList=(pairs,sel)=>pairs.map(([key,name])=>'<option value="'+key+'"'+(key===sel?' selected':'')+'>'+name+'</option>').join("");
       const speed=planSpeed(plan,state.activities,planner.clock.zone(state.settings));
       const info=metric==="km" ? (speed ? 'Scheduled distance uses '+(Math.round(speed*10)/10)+' km/h. Recorded distance comes from your rides.' :
         'Enter a planning speed in Edit targets to see distance estimates. A dash means distance is unavailable.') :
         metric==="load" ? 'TSS uses recorded load where available and a training-load estimate otherwise.' : '';
       const calendarLink=options.preview ? '' : '<a href="#calendar" data-nav="calendar" data-plan-week="'+current.start+'">Open calendar week</a>';
-      const events=current.events.map(e=>'<li><b>'+esc(e.priority)+'</b> '+esc(e.name)+' · '+esc(display(e.date))+'</li>').join("");
       host.innerHTML='<div class="annual-head"><h3>Season targets</h3><div class="annual-controls"><label>Metric<select data-annual-metric>'+
         optionsList(Object.entries(measureNames),metric)+'</select></label>'+
         (categories.size>1 ? '<label>Sport<select data-annual-sport>'+optionsList([["all","All sports"],...Object.entries(sportNames).filter(([key])=>categories.has(key)),...(categories.has("other") ? [["other","Other"]] : [])],sport)+'</select></label>' : '')+
@@ -590,13 +594,31 @@
         '<div class="annual-legend">'+series.map(([s,n])=>'<span><i class="annual-'+s+'"></i>'+n+'</span>').join("")+'</div>'+
         '<div class="annual-axis" aria-hidden="true">'+esc(value(maximum))+'</div><div class="annual-scroll" role="group" aria-label="Training targets by '+group+
         '"><div class="annual-chart" style="--periods:'+periods.length+'">'+bars+'</div></div>'+
-        '<div class="annual-detail" aria-live="polite"><div><strong>'+esc(display(current.start)+' – '+display(current.end))+'</strong><small>'+
-        esc(activePhase)+'</small></div><dl>'+series.map(([s,n])=>'<div><dt>'+n+'</dt><dd>'+esc(value(current[s][metric]))+'</dd></div>').join("")+'</dl>'+
-        (events?'<ul class="annual-events">'+events+'</ul>':'')+'</div>'+
+        '<div class="annual-detail" aria-live="polite">'+detail(current)+'</div>'+
         '<div class="annual-footer">'+calendarLink+(!options.preview && api.canEdit() && plan.eventDate>=today ? '<button type="button" class="builder-link" data-plan-mode="edit" data-plan-step="targets" data-plan-id="'+esc(plan.id)+'">Edit targets</button>' : '')+'</div>'+
         (info ? '<p class="builder-hint">'+info+'</p>' : '');
       const selectedBar=host.querySelector('.annual-column[aria-pressed="true"]'), scroll=host.querySelector(".annual-scroll");
       if (scroll && selectedBar) scroll.scrollLeft=Math.max(0,selectedBar.offsetLeft-scroll.offsetLeft-scroll.clientWidth/2+selectedBar.offsetWidth/2);
+      const readout=host.querySelector(".annual-detail");
+      function preview(p) {
+        readout.innerHTML=detail(p);
+        const link=host.querySelector(".annual-footer [data-plan-week]");
+        if (link) link.dataset.planWeek=p.start;
+      }
+      for (const bar of host.querySelectorAll("[data-period-index]")) {
+        const period=periods[Number(bar.dataset.periodIndex)];
+        bar.onpointerenter=e=>{if(e.pointerType!=="touch") preview(period);};
+        bar.onfocus=()=>preview(period);
+        bar.onblur=()=>preview(current);
+        bar.onkeydown=e=>{
+          if (!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+          const ix=Number(bar.dataset.periodIndex);
+          const next=e.key==="Home"?0:e.key==="End"?periods.length-1:ix+(e.key==="ArrowLeft"? -1:1);
+          e.preventDefault();
+          host.querySelector('[data-period-index="'+next+'"]')?.focus();
+        };
+      }
+      if(scroll) scroll.onpointerleave=()=>preview(current);
       if (moveFocus) host.querySelector(moveFocus)?.focus({preventScroll:true});
       host.onchange=e=>{
         if (e.target.matches("[data-annual-metric]")) {metric=e.target.value;show("[data-annual-metric]");}

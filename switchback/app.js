@@ -25,8 +25,10 @@
     ["help-start","help"], ["help-connections","help"], ["help-planning","help"], ["help-about","help"]
   ]);
   const analysisViews = new Set(["activities","compare","totals","best-efforts"]);
+  const cyclingViews = new Set(["cycling","cycling-profile","plan-progress"]);
   const dataViews = new Set(["home","power","health",...analysisViews]);
   const pagePaths = {admin:"admin",calendar:"calendar",workouts:"workouts",plans:"training-plans",account:"account",settings:"settings",
+    cycling:"cycling","cycling-profile":"cycling-profile","plan-progress":"plan-progress",
     home:"overview",activities:"activities",compare:"compare",totals:"totals","best-efforts":"best-efforts",power:"power",readiness:"readiness",health:"health",help:"help"};
   const pageTitles = {admin:"Admin",calendar:"Training calendar",readiness:"Readiness",workouts:"Workouts",plans:"Training Plans",account:"Account",settings:"Settings",help:"Help"};
   const pages = new Map(Object.entries(pagePaths).map(([page,path])=>[path,page]));
@@ -948,7 +950,7 @@
     const waiting = hosted && !boardLoaded;
     const calendar = view==="calendar";
     const workouts = view==="workouts";
-    const data = dataViews.has(view);
+    const data = dataViews.has(view), cycling=cyclingViews.has(view);
     const editing = canEdit();
     const syncVisible=memberSession() && (calendar || (workouts && manualSource==="zwift"));
     const demo=accounts?.isDemo();
@@ -965,16 +967,16 @@
     $("#rider-preferences").hidden=waiting || adminOnly;
     $("#calendar-actions").hidden=!calendar || waiting;
     $("#calendar-add-actions").hidden=!calendar || !editing;
-    document.querySelectorAll(".main-nav [data-nav], #data-nav [data-nav]").forEach(control=>{
+    document.querySelectorAll(".main-nav [data-nav], #data-nav [data-nav], #cycling-nav [data-nav]").forEach(control=>{
       if (adminOnly && control.closest(".main-nav")) control.hidden=!["settings","admin"].includes(control.dataset.nav);
-      const active=control.dataset.workspace==="data" ? data : control.dataset.nav===view;
+      const active=control.dataset.workspace==="data" ? data : control.dataset.workspace==="cycling" ? cycling : control.dataset.nav===view;
       control.classList.toggle("active",active);
       if (active) control.setAttribute("aria-current","page");
       else control.removeAttribute("aria-current");
     });
     const reportNames={power:"Power Rankings",health:"Health"};
     $("#reports-label").textContent=reportNames[view] || "More reports";
-    $("#page-title").textContent=data ? "Training Data" : pageTitles[view];
+    $("#page-title").textContent=data ? "Training Data" : cycling ? "Cycling" : pageTitles[view];
     const event=calendar ? goalEvent() : null;
     const subtitle=$("#page-subtitle");
     const calendarPlan=calendar && !waiting ? window.RidePlanBuilder.currentPlan(state,today) : null;
@@ -1002,7 +1004,8 @@
       syncSettingsForm(settingsForm,editing);
     }
     $("#data-nav").hidden=waiting || !data;
-    $("#secondary-view").hidden=waiting || (!data && view!=="readiness");
+    $("#cycling-nav").hidden=waiting || !cycling;
+    $("#secondary-view").hidden=waiting || (!data && !cycling && view!=="readiness");
     $("#help-view").hidden=view!=="help";
     if (view==="help") renderHelp();
     if (view==="settings" && !waiting && !adminOnly) window.RideCalendarWeather?.settings($("#weather-preferences"));
@@ -1024,6 +1027,12 @@
       drawCalendar(matches,recordedStarts,activities,forecast);
       window.RideSmartTraining?.render(today,selected,matches,forecast.days[selected]);
       sizeCalendar();
+    }
+    else if (cycling) {
+      const report = view==="cycling" ? window.SwitchbackCycling : view==="plan-progress" ? window.SwitchbackProgress : window.CyclingProfile;
+      const mount=document.createElement("div");
+      $("#secondary-view").replaceChildren(mount);
+      report.render(mount,{...state,activities:recordsForView()},api);
     }
     else if (analysisViews.has(view)) window.RideLogs.render(view,$("#secondary-view"),{...state, activities:recordsForView()},api);
     else if (view === "health") window.RideLogs.render(view,$("#secondary-view"),state,api);
@@ -1650,7 +1659,7 @@
     }
   }
   const noTelemetry = () => ({status:"unconnected",activities:[],streams:{},intervals:[]});
-  const api={openActivity,saveActivityMetadata,importRecording,reportActivities:recordsForView,reportBundle:()=>riderReports,
+  const api={openActivity,plannedMatches,saveActivityMetadata,importRecording,reportActivities:recordsForView,reportBundle:()=>riderReports,
     activityDetail:(activity,signal)=>{
       const imported=importedFor(activity);
       if (imported && signedIn()) return Promise.resolve(imported.detail);
