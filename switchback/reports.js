@@ -682,7 +682,9 @@
     const model={today,first,through:preferences.fitThrough && preferences.fitThrough<=today ? preferences.fitThrough : today,ftp,forecast:forecast.days,activities,recorded,scheduled,duration:api.duration,pending:forecast.days[today]?.plannedLoad || 0};
     root.innerHTML='<div class="sl-page"><article class="sl-box rp-card ready-overview" id="readiness-status" tabindex="-1"><div class="rp-hero" data-status-tone="'+statusTone(status.label)+'"><span class="rp-kicker">Training status · Switchback estimate</span><h2>'+esc(status.label)+'</h2><p>'+esc(status.reason)+'</p></div>'+
       '<div><h3>Today’s workout</h3>'+workoutGuidance(summary)+'</div>'+statusEvidence(status,api,expanded)+'</article>'+
-      panel("Today’s recovery factors",'<div class="rp-factors">'+recoveryFactors(signals,api)+'</div>')+
+      panel("Today’s recovery factors",'<div class="rp-factors">'+recoveryFactors(signals,api)+'</div>'+
+        '<div class="rp-section-head"><a class="home-link" data-nav="health" href="#health">Compare recovery and rides</a>'+
+        '<a class="home-link" data-nav="cycling-load" href="#cycling-load">View cycling load</a></div>')+
       '<section class="sl-box rp-card fit-card" id="readiness-load" tabindex="-1" aria-label="Fitness and daily stress">'+fitnessMarkup(model)+'</section></div>';
     const section=root.querySelector("#readiness-load");
     bindFitness(section,model);

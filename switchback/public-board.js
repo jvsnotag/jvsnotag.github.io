@@ -379,6 +379,29 @@
     }
     return result;
   }
+  function garminReadings(entries) {
+    if (!Array.isArray(entries) || entries.length>3650) bad("Garmin history");
+    const limits={acute:100000,chronic:100000,ratio:100,lowAerobic:100000,highAerobic:100000,
+      anaerobic:100000,aerobicEndurance:100,aerobicCapacity:100,anaerobicCapacity:100};
+    const seen=new Set();
+    return entries.map(row=>{
+      if (!object(row) || seen.has(row.date)) bad("Garmin reading");
+      const result={date:date(row.date)};
+      seen.add(row.date);
+      for (const [key,value] of Object.entries(row)) {
+        if (key==="date") continue;
+        if (key==="status" || key==="focus") {
+          if (!safeLabel(value,64) || /[\x00-\x1f\x7f]/.test(value)) bad("Garmin label");
+          result[key]=value.trim();
+        } else {
+          if (!Object.hasOwn(limits,key) || !Number.isFinite(value) || value<0 || value>limits[key]) bad("Garmin metric");
+          result[key]=value;
+        }
+      }
+      if (Object.keys(result).length===1) bad("empty Garmin reading");
+      return result;
+    }).sort((a,b)=>compare(a.date,b.date));
+  }
   function activityMetadata(entries) {
     if (!Array.isArray(entries) || entries.length>15000) bad("activity edits");
     const limits={title:160,sport:64,subtype:64,gear:100,tags:240,description:2000};
@@ -424,6 +447,7 @@
       settings.timeZone=state.settings.timeZone;
       settings.timeZoneMode=state.settings.timeZoneMode;
     }
+    if (state.settings?.garminReadings != null) settings.garminReadings=garminReadings(state.settings.garminReadings);
     if (state.settings?.activityMetadata != null) settings.activityMetadata=activityMetadata(state.settings.activityMetadata);
     if (state.settings?.rideReviews != null) {
       settings.rideReviews=library.reviews(state.settings.rideReviews);
@@ -609,5 +633,5 @@
     }
     return {init,refresh,enqueueSave,save,resolve,discard,status:()=>({...status})};
   }
-  return {create,isHosted,fromState,toState,validateDocument,activityMetadata,planSettings,seasonPlans,planWorkoutFields,workoutLibrary,workoutStructure};
+  return {create,isHosted,fromState,toState,validateDocument,activityMetadata,garminReadings,planSettings,seasonPlans,planWorkoutFields,workoutLibrary,workoutStructure};
 });

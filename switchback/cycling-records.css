@@ -1,0 +1,16 @@
+.cr-page .cy-stat {cursor:pointer;color:var(--ink)}
+.cr-page [data-cr-list] button {display:flex;align-items:center;justify-content:space-between;gap:.8rem;width:100%;padding:.8rem .2rem;text-align:left;font:inherit;font-weight:600;color:var(--pine);background:transparent;border:0;border-top:1px solid var(--line);cursor:pointer}
+.cr-page [data-cr-list] {margin-top:.9rem}
+.cr-page [data-cr-list] button:hover {background:var(--soft)}
+.cr-page [data-cr-list] b {white-space:nowrap;color:var(--ink)}
+.cr-page [data-cr-list] span {overflow-wrap:anywhere}
+.cr-page [data-cr-list] small {display:block;font-weight:400}
+.cr-plot {margin:1rem 0}
+.cr-plot svg {width:100%;height:10rem;display:block}
+@media (min-width:786px) and (max-width:1280px) {
+  #cycling-nav:not([hidden]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #cycling-nav a {justify-content:center}
+}
+@media (max-width:785px) {
+  #cycling-nav a {white-space:normal;min-width:0}
+}

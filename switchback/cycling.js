@@ -59,7 +59,10 @@
     ['vigorousMinutes','Vigorous intensity','min','sum',0,null,true],
     ['waterEstimated','Estimated sweat loss','ml','sum',0,null,true],
     ['waterConsumed','Fluid consumed','ml','sum',0,null,true],
-    ['caloriesConsumed','Energy consumed','kcal','sum',0,null,true]
+    ['caloriesConsumed','Energy consumed','kcal','sum',0,null,true],
+    ['coastingMinutes','Coasting time','min','sum',1,r=>valid(r.coastingSeconds)?r.coastingSeconds/60:null,true],
+    ['max20','Best 20-minute power','W','max',0,r=>positive(r.minutes)&&r.minutes*60+1<1200?null:r.powerPeaks?.[1200]],
+    ['ftp','Recorded FTP','W','max',0]
   ].map(([key,name,unit,mode,precision,read,zero])=>({key,name,unit,mode,precision,read:read || (r=>r[key]),valid:zero?valid:positive}));
   const byKey=Object.fromEntries(metrics.map(m=>[m.key,m]));
   const modes={sum:'Total',count:'Total',weighted:'Time-weighted average',average:'Ride average',max:'Highest reading'};
@@ -190,7 +193,7 @@
         '<ul>'+mix.map((g,i)=>'<li><span><i class="cy-tone'+i+'"></i>'+g.name+'</span><b>'+g.count+'</b><small>'+number(100*g.count/current.rows.length)+'%</small></li>').join('')+'</ul></section>';
     }
     function personal() {
-      return '<section class="cy-card cy-records"><h3>Personal records</h3><p>Best single rides in the selected period</p>'+data.records.map(({title,metric,value,row})=>
+      return '<section class="cy-card cy-records"><h3>Personal records</h3><p>Best single rides in the selected period · <a class="cy-link" href="#cycling-records" data-nav="cycling-records">Explore records</a></p>'+data.records.map(({title,metric,value,row})=>
         '<div><div><span>'+title+'</span>'+rideLink(row)+'</div><div><b>'+formatted(metric,value)+'</b><small>'+label(row.date)+'</small></div></div>').join('')+'</section>';
     }
     function details() {

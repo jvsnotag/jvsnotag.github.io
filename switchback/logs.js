@@ -585,7 +585,7 @@
   }
 
   function historyRows(rows, api) {
-    if (!rows.length) return '<div class="sl-chart-empty"><b>No recovery records yet</b><p>Sync a supported wearable or import a health CSV.</p></div>';
+    if (!rows.length) return '<div class="sl-chart-empty"><b>No weight, resting heart rate, HRV or sleep duration recorded</b><p>Sync a supported wearable or import a health CSV.</p></div>';
     return `<div class="sl-scroll"><table class="sl-table"><thead><tr><th scope="col">Date</th><th scope="col">Weight</th><th scope="col">Resting HR</th><th scope="col">HRV</th><th scope="col">Sleep</th></tr></thead>
       <tbody>${rows.map(row => `<tr><td>${esc(dateLabel(row.date))}</td><td>${available(row.weightKg) && row.weightKg > 0 ? number.format(row.weightKg * lbsPerKg) + ' lb' : '—'}</td>
         <td>${available(row.restingHR) && row.restingHR > 0 ? integer.format(row.restingHR) + ' bpm' : '—'}</td><td>${available(row.hrv) && row.hrv > 0 ? number.format(row.hrv) + ' ms' : '—'}</td>
@@ -593,7 +593,8 @@
   }
 
   function renderHealth(root,state,api) {
-    const wellness = (api.reportWellness?.() || state.wellness || []).filter(row => Number.isFinite(dateValue(row.date)) &&
+    const readings = api.reportWellness?.() || state.wellness || [];
+    const wellness = readings.filter(row => Number.isFinite(dateValue(row.date)) &&
       (available(row.sleepMinutes) || [row.weightKg,row.restingHR,row.hrv].some(value => available(value) && value > 0)))
       .sort((a,b) => b.date.localeCompare(a.date));
     const weights = weightReadings(wellness);
@@ -601,13 +602,16 @@
     const targets = Object.hasOwn(state.nutrition || {}, 'weightGoalLb') ? state.nutrition : state.settings;
     const goal = targets?.weightGoalLb;
     root.innerHTML = `<div class="sl-page"><div class="sl-kpis">${healthMeasures(wellness,api)}</div>
+      <section class="sl-box sl-recovery" data-sl-recovery hidden></section>
       <section class="sl-box"><div class="sl-box-head"><div><h2>Weight trend</h2><p id="sl-weight-coverage" aria-live="polite"></p></div>
       <label class="sl-weight-range"><span class="sl-sr">Weight history date range</span><select id="sl-weight-period">${[['90','Last 90 days'],['365','Last 365 days'],['','All dates']].map(([value,label]) =>
         `<option value="${value}"${value === weightPeriod ? ' selected' : ''}>${label}</option>`).join('')}</select></label></div>
-      <div class="sl-chart"></div>${weightGoalControl(goal,api.canEdit())}</section>
+      <div class="sl-chart" data-weight-chart></div>${weightGoalControl(goal,api.canEdit())}</section>
       <div data-health-trends></div>
       <section class="sl-box"><div class="sl-box-head"><div><h2>Measurement history</h2><p>${wellness.length} recorded ${wellness.length === 1 ? 'day' : 'days'}${wellness.length ? ' · ' + esc(recordedSpan(wellness.at(-1).date,wellness[0].date)) : ''}</p></div></div>
       ${historyRows(wellness, api)}</section></div>`;
+    window.RideRecovery?.render(root.querySelector('[data-sl-recovery]'), readings, api.today,
+      () => collected({...state,activities:api.reportActivities?.() || state.activities}), (start,end) => fetchSummaries(api,start,end));
     window.RideReports.healthTrends(root.querySelector('[data-health-trends]'),wellness,api);
     const picker = root.querySelector('#sl-weight-period');
     function drawWeight() {
@@ -615,8 +619,9 @@
       const count = shown.length === weights.length ? String(shown.length) : shown.length + ' of ' + weights.length;
       root.querySelector('#sl-weight-coverage').textContent = count + (weights.length === 1 ? ' weigh-in' : ' weigh-ins') +
         (shown.length ? ' · ' + recordedSpan(shown[0].date, shown.at(-1).date) : '');
-      root.querySelector('.sl-chart').innerHTML = weightChart(shown, weightPeriod);
-      window.SwitchbackCharts?.bind(root.querySelector(".sl-chart"));
+      const chart = root.querySelector('[data-weight-chart]');
+      chart.innerHTML = weightChart(shown, weightPeriod);
+      window.SwitchbackCharts?.bind(chart);
     }
     picker.onchange = () => { weightPeriod = picker.value; drawWeight(); };
     drawWeight();

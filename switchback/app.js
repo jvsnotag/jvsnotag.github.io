@@ -27,7 +27,8 @@
   const analysisViews = new Set(["activities","compare","totals","best-efforts"]);
   const cyclingReports = {
     cycling:"SwitchbackCycling", "cycling-profile":"CyclingProfile", "plan-progress":"SwitchbackProgress",
-    season:"RideSeason", equipment:"RideEquipment", "ride-data":"CyclingData"
+    season:"RideSeason", equipment:"RideEquipment", "ride-data":"CyclingData",
+    "weekly-stats":"RideWeeks", "cycling-load":"RideCyclingLoad", "cycling-records":"RideCyclingRecords"
   };
   const cyclingViews = new Set(Object.keys(cyclingReports));
   const dataViews = new Set(["home","power","health",...analysisViews]);
@@ -1713,8 +1714,25 @@
       return false;
     }
   }
+  // Garmin's displayed scores are a rider's reference, never a planner input.
+  function saveGarminReading(day,reading) {
+    if (!canEdit() || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day>today) return false;
+    const before=state.settings.garminReadings;
+    try {
+      const rows=(before || []).filter(row=>row.date!==day);
+      if (reading!==null) rows.push({...reading,date:day});
+      if (rows.length) state.settings.garminReadings=window.RidePublicBoard.garminReadings(rows);
+      else delete state.settings.garminReadings;
+      if (hosted?savePublic():persist(false)) return true;
+    } catch (error) {
+      notify(error.message);
+    }
+    if (before===undefined) delete state.settings.garminReadings;
+    else state.settings.garminReadings=before;
+    return false;
+  }
   const noTelemetry = () => ({status:"unconnected",activities:[],streams:{},intervals:[]});
-  const api={openActivity,plannedMatches,saveActivityMetadata,importRecording,garminFor,requestGarminRide,reportActivities:recordsForView,reportBundle:()=>riderReports,
+  const api={openActivity,plannedMatches,saveActivityMetadata,saveGarminReading,importRecording,garminFor,requestGarminRide,reportActivities:recordsForView,reportBundle:()=>riderReports,
     activityDetail:(activity,signal)=>{
       const imported=importedFor(activity);
       if (imported && signedIn()) return Promise.resolve(imported.detail);

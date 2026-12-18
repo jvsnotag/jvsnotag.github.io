@@ -5,7 +5,9 @@
   else root.CyclingProfile=factory(root.RidePerformance);
 })(globalThis,function(P) {
   'use strict';
-  const peaks=[[5,'Sprint'],[60,'Short power'],[300,'Five-minute power'],[1200,'Sustained power'],[3600,'Hour power'],[7200,'Endurance']];
+  const spans=[1,2,5,10,15,20,30,60,120,180,300,600,1200,1800,2700,3600,5400,7200,10800,14400,18000];
+  const anchors={5:'Sprint',60:'Anaerobic',300:'Aerobic',1200:'Sustained',3600:'Hour power',7200:'Endurance'};
+  const abilities=[[5,'Sprint'],[60,'Anaerobic'],[300,'Aerobic'],[3600,'Endurance']];
   const fields={
     ftp:['Recorded FTP','W','The threshold stored with each ride. A change can reflect a settings update.'],
     eftp:['Estimated FTP','W','Rolling power estimate from Intervals.icu. This does not change your workout targets.'],
@@ -13,7 +15,9 @@
     criticalPower:['Critical power','W','Rolling estimate supplied by Intervals.icu.'],
     thresholdHR:['Threshold HR','bpm','The heart rate threshold stored with your rides.'],
     powerHRZ2:['Z2 power / HR','W/bpm','Power per heartbeat in zone 2, as reported by Intervals.icu. Compare rides in similar conditions.'],
-    hrr:['HR recovery','bpm','Reported fall in heart rate after an effort. Check the recovery duration on the ride before comparing.']
+    hrr:['HR recovery','bpm','Reported fall in heart rate after an effort. Check the recovery duration on the ride before comparing.'],
+    best20:['Best 20-minute power','W','Highest recorded 20-minute average on each day with a qualifying ride.'],
+    rollingWPrime:['Rolling W′','kJ','Estimated work capacity above critical power, supplied by Intervals.icu.']
   };
   const num=(v,d=0)=>Number.isFinite(v)?v.toLocaleString('en-US',{maximumFractionDigits:d}):'—';
   const date=d=>new Date(P.stamp(d)).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
@@ -34,23 +38,58 @@
     }
     return {seconds,counts,total,count};
   }
+  function timedPeak(ride,seconds) {
+    const watts=ride.powerPeaks?.[seconds];
+    if(!Number.isSafeInteger(seconds)||seconds<1||!P.positive(watts)) return;
+    if(P.positive(ride.minutes)&&seconds>ride.minutes*60+1) return;
+    return watts;
+  }
+  // Compare each effort with the threshold on that ride. Today's working
+  // FTP could differ from the rider's recorded threshold at the time.
+  function thresholdEffort(rides) {
+    let best=null,covered=0;
+    for(const ride of rides) {
+      if(!P.isCycling(ride)||!P.positive(ride.ftp)) continue;
+      let supplied=false;
+      for(const key of Object.keys(ride.powerPeaks||{})) {
+        const seconds=Number(key),watts=timedPeak(ride,seconds);
+        if(!watts) continue;
+        supplied=true;
+        if(watts<ride.ftp||best&&seconds<=best.seconds) continue;
+        best={seconds,watts,ftp:ride.ftp,id:ride.id,title:ride.title,date:ride.date};
+      }
+      if(supplied) covered++;
+    }
+    return {best,covered};
+  }
   function profile(rows,wellness,today,days,unit='W') {
     const start=P.offset(today,1-days),prior=P.offset(start,-days);
     const rides=rows.filter(r=>P.isCycling(r)&&r.date>=prior&&r.date<=today)
       .sort((a,b)=>a.date.localeCompare(b.date)||String(a.startLocal||a.startTime||'').localeCompare(String(b.startLocal||b.startTime||'')));
     const now=rides.filter(r=>r.date>=start),before=rides.filter(r=>r.date<start);
-    const current=P.powerCurve(now,wellness,unit,peaks.map(([s])=>s));
-    const previous=P.powerCurve(before,wellness,unit,peaks.map(([s])=>s));
-    const history={};
+    const current=P.powerCurve(now,wellness,unit,spans);
+    const previous=P.powerCurve(before,wellness,unit,spans);
+    const ability={current:unit==='W'?current:P.powerCurve(now,wellness,'W',spans),
+      previous:unit==='W'?previous:P.powerCurve(before,wellness,'W',spans)};
+    const threshold={current:thresholdEffort(now),previous:thresholdEffort(before)};
+    const history={},best20Rides=new Map();
     for (const key of Object.keys(fields)) {
       const daily=new Map();
       if(key==='vo2') for(const w of wellness) {
         if(w.date>=prior && w.date<=today && P.positive(w.vo2)) daily.set(w.date,w.vo2);
       }
-      for(const r of rides) if(P.positive(r[key])) daily.set(r.date,r[key]);
+      for(const r of rides) {
+        if(key==='best20') {
+          const value=timedPeak(r,1200);
+          if(value>(daily.get(r.date)||0)) {
+            daily.set(r.date,value);
+            best20Rides.set(r.date,r);
+          }
+        } else if(P.positive(r[key])) daily.set(r.date,key==='rollingWPrime'?r[key]/1000:r[key]);
+      }
       if (daily.size) history[key]=[...daily].sort(([a],[b])=>a.localeCompare(b));
     }
-    return {current,previous,now,before,start,prior,today,history};
+    return {current,previous,now,before,start,prior,today,history,best20Rides,ability,threshold};
   }
   function graph(data,key) {
     const rows=data.history[key];
@@ -61,7 +100,10 @@
     const left=74,right=706,top=18,bottom=162;
     const X=d=>left+(right-left)*(P.stamp(d)-P.stamp(data.prior))/(P.stamp(data.today)-P.stamp(data.prior));
     const Y=v=>bottom-(v-min+margin)*(bottom-top)/(max-min+2*margin);
-    const pts=rows.map(([d,v])=>({x:X(d),y:Y(v),label:date(d)+' · '+name+' '+num(v,digits)+' '+unit}));
+    const pts=rows.map(([d,v])=>{
+      const title=key==='best20'&&data.best20Rides.get(d)?.title;
+      return {x:X(d),y:Y(v),label:date(d)+' · '+name+' '+num(v,digits)+' '+unit+(title?' · '+title:'')};
+    });
     const path=pts.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)).join(' ');
     const grid=[0,.5,1].map(f=>{
       const v=max+margin-f*(max-min+2*margin),y=Y(v);
@@ -72,7 +114,7 @@
       '<path d="'+path+'" fill="none" stroke="var(--pine)" stroke-width="2" vector-effect="non-scaling-stroke"/>'+
       pts.map(p=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="'+(pts.length<40?3:1.7)+'" fill="var(--pine)"/>').join('')+
       [[data.prior,'start'],[data.start,'middle'],[data.today,'end']].map(([d,a])=>'<text x="'+X(d)+'" y="193" text-anchor="'+a+'">'+date(d).replace(/, (\d{4})$/, '<tspan class="cp-year">, $1</tspan>')+'</text>').join('')+
-      '</svg><p>'+note+' Shading marks the previous period. Points show the last available value each day.</p>';
+      '</svg><p>'+note+' Shading marks the previous period.'+(key==='best20'?'':' Points show the last available value each day.')+'</p>';
   }
   function zoneChart(data,sensor) {
     const isPower=sensor==='powerZoneSeconds';
@@ -91,23 +133,62 @@
       '<div class="cp-zone cp-head"><span></span><span>Share of time</span><span>Current</span><span>Previous</span></div>'+lines+
       '<p>Zones follow the recording device or provider. Limits can vary between rides.'+(isPower?' Overlapping sweet spot time is excluded.':'')+'</p>';
   }
-  function peakTable(data,unit) {
+  function abilityPanel(data) {
+    if(!abilities.some(([s])=>data.ability.current[s])) return '';
+    const items=abilities.map(([seconds,name])=>{
+      const current=data.ability.current[seconds],prior=data.ability.previous[seconds];
+      const label='<span>'+name+' · '+P.label(seconds)+'</span>';
+      if(!current) return '<div>'+label+'<small>No timed effort</small></div>';
+      const change=prior?current.watts-prior.watts:null;
+      const delta=change===null?'No prior effort':(change>0?'+':'')+num(change,1)+' W vs. prior';
+      return '<button type="button" data-cp-ride="'+esc(current.id)+'" title="'+esc(current.title)+'">'+label+
+        '<strong>'+num(current.watts)+' W</strong><small>'+(current.wkg?num(current.wkg,2)+' W/kg':'Weight unavailable')+
+        '</small><small>'+delta+'</small><b>'+date(current.date)+' ›</b></button>';
+    }).join('');
+    return '<section class="cy-card"><h3>Cycling ability</h3>'+
+      '<p>Switchback compares your best watts at four durations. Select a result to open the ride.</p>'+
+      '<div class="cp-abilities">'+items+'</div>'+
+      '<p>W/kg uses the weight on that ride or a weigh-in from the previous 30 days. Each comparison uses the same duration in the previous period.</p></section>';
+  }
+  function thresholdPanel(data) {
+    const row=(group,title)=>{
+      const {best,covered}=group;
+      if(!best) return '<div><b>'+title+'</b><small>'+(covered?'No peak met FTP':'Missing FTP or timed power')+'</small></div>';
+      const span=best.seconds%60===0&&best.seconds%3600!==0?num(best.seconds/60)+' min':
+        best.seconds%3600===0?num(best.seconds/3600)+' hr':num(best.seconds)+' sec';
+      return '<button type="button" data-cp-ride="'+esc(best.id)+'" title="'+esc(best.title)+'"><b>'+title+'</b>'+
+        '<strong>'+span+'</strong><small>'+num(best.watts,1)+' W · FTP '+num(best.ftp,1)+' W</small><b>'+date(best.date)+' ›</b></button>';
+    };
+    const {current,previous}=data.threshold;
+    if(!current.covered&&!previous.covered) return '';
+    return '<section class="cy-card"><h3>Longest effort at FTP or above</h3>'+
+      '<p>The longest recorded duration with average power at least as high as the FTP saved on that ride.</p>'+
+      '<div class="cp-abilities cp-threshold">'+row(current,'Current')+row(previous,'Previous')+'</div>'+
+      '<p>'+current.covered+' of '+data.now.length+' current rides and '+previous.covered+' of '+data.before.length+
+      ' previous rides included both readings. Your actual limit may be longer because only the recorded durations were checked.</p></section>';
+  }
+  function peakTable(data,unit,expanded) {
     const fmt=record=>record?num(record.value,unit==='W'?0:2)+' '+unit:'—';
-    const rows=peaks.map(([seconds,name])=>{
+    const present=spans.filter(s=>data.current[s]||data.previous[s]);
+    const main=present.filter(s=>anchors[s]);
+    const toggle=present.length>8&&main.length>=3;
+    const rows=(toggle&&!expanded?main:present).map(seconds=>{
       const cur=data.current[seconds],prev=data.previous[seconds];
-      if(!cur && !prev) return '';
+      const name=anchors[seconds];
       const gain=cur&&prev?(cur.value/prev.value-1)*100:null;
       const delta=gain===null?'—':(gain>=.05?'+':'')+num(Math.abs(gain)<.05?0:gain,1)+'%';
       const cell=record=>record?'<button type="button" class="cp-record" data-cp-ride="'+esc(record.id)+'" title="'+esc(record.title)+'"><strong>'+fmt(record)+'</strong><small>'+date(record.date)+'</small></button>':'—';
-      return '<div class="cp-effort"><div><b>'+P.label(seconds)+'</b><small>'+name+'</small></div><div>'+cell(cur)+'</div><div>'+cell(prev)+'</div><span>'+delta+'</span></div>';
+      return '<div class="cp-effort"><div><b>'+(seconds===5400?'90 min':P.label(seconds))+'</b>'+(name?'<small>'+name+'</small>':'')+'</div><div>'+cell(cur)+'</div><div>'+cell(prev)+'</div><span>'+delta+'</span></div>';
     }).join('');
-    return rows?'<div class="cp-effort cp-head"><span>Duration</span><span>Current</span><span>Previous</span><span>Change</span></div>'+rows+
+    return rows?(toggle?'<button type="button" class="cy-link cp-expand" data-cp-expand aria-expanded="'+expanded+'">'+
+      (expanded?'Show key durations':'Show all '+present.length+' durations')+'</button>':'')+
+      '<div class="cp-effort cp-head"><span>Duration</span><span>Current</span><span>Previous</span><span>Change</span></div>'+rows+
       '<p>Choose a power value to open its source ride. Changes reflect your best recorded efforts in each period.'+(unit==='W/kg'?' W/kg requires weight on the ride or in the preceding 30 days.':'')+'</p>':
       '<p>'+(unit==='W/kg'?'No matching weight readings. Select watts to see absolute power.':'This comparison needs timed power efforts. A ride average alone cannot supply them.')+'</p>';
   }
   function render(root,state,api) {
     const today=api.today,base=state.activities,wellness=api.reportWellness?.()||state.wellness||[];
-    let days=42,key='',unit='W',sensor='',rows=base,request;
+    let days=42,key='',unit='W',sensor='',rows=base,request,expanded=false;
     root.innerHTML='<div class="cy-page cp-page"><header class="cy-top"><div><h2>Training profile</h2><p data-cp-range></p></div>'+
       '<div class="cy-filters"><label>Compare periods<select data-cp-days>'+[28,42,84,180].map(n=>'<option value="'+n+'"'+(n===days?' selected':'')+'>'+n+' days</option>').join('')+'</select></label></div></header>'+
       '<p class="cy-notice" role="status"></p><div class="cp-report"></div></div>';
@@ -120,14 +201,14 @@
       const activeSensor=sensor || ([...data.now,...data.before].some(r=>r.powerZoneSeconds) ? 'powerZoneSeconds' : 'hrZoneSeconds');
       const last=key?data.history[key].at(-1):null;
       const working=P.positive(state.settings?.ftp)?'Working FTP · '+num(state.settings.ftp)+' W':'Set working FTP';
-      body.innerHTML='<section class="cy-card"><header class="cy-top"><div><h3>Performance history</h3>'+
+      body.innerHTML=abilityPanel(data)+'<section class="cy-card"><header class="cy-top"><div><h3>Performance history</h3>'+
         (last?'<p>Latest · <strong>'+num(last[1],key==='powerHRZ2'?2:1)+' '+fields[key][1]+'</strong> on '+date(last[0])+'</p>':'')+'</div>'+
         (keys.length?'<select aria-label="Performance metric" data-cp-metric>'+keys.map(k=>'<option value="'+k+'"'+(key===k?' selected':'')+'>'+fields[k][0]+'</option>').join('')+'</select>':'')+'</header>'+
         graph(data,key)+'<a class="cp-link" href="#settings" data-nav="settings">'+working+'</a></section>'+
         '<div class="cp-columns"><section class="cy-card"><header class="cy-top"><h3>Power by duration</h3><select data-cp-unit aria-label="Power unit"><option>W</option><option'+(unit==='W/kg'?' selected':'')+'>W/kg</option></select></header>'+
-        peakTable(data,unit)+'<a class="cp-link" href="#best-efforts" data-nav="best-efforts">All best efforts</a></section>'+
-        '<section class="cy-card"><header class="cy-top"><h3>Intensity distribution</h3><select data-cp-zone aria-label="Zone type"><option value="powerZoneSeconds">Power</option><option value="hrZoneSeconds"'+(activeSensor==='hrZoneSeconds'?' selected':'')+'>Heart rate</option></select></header>'+
-        zoneChart(data,activeSensor)+'<a class="cp-link" href="#totals" data-nav="totals">Totals &amp; zones</a></section></div>';
+        peakTable(data,unit,expanded)+'<a class="cp-link" href="#best-efforts" data-nav="best-efforts">All best efforts</a></section>'+
+        '<div class="cp-secondary">'+thresholdPanel(data)+'<section class="cy-card"><header class="cy-top"><h3>Intensity distribution</h3><select data-cp-zone aria-label="Zone type"><option value="powerZoneSeconds">Power</option><option value="hrZoneSeconds"'+(activeSensor==='hrZoneSeconds'?' selected':'')+'>Heart rate</option></select></header>'+
+        zoneChart(data,activeSensor)+'<a class="cp-link" href="#totals" data-nav="totals">Totals &amp; zones</a></section></div></div>';
       globalThis.SwitchbackCharts?.bind(body);
     }
     async function fetchRows() {
@@ -160,10 +241,15 @@
       shell.querySelector('[aria-label="'+el.getAttribute('aria-label')+'"]')?.focus({preventScroll:true});
     };
     shell.onclick=e=>{
+      if(e.target.closest('[data-cp-expand]')) {
+        expanded=!expanded;paint();
+        shell.querySelector('[data-cp-expand]')?.focus({preventScroll:true});
+        return;
+      }
       const b=e.target.closest('[data-cp-ride]');
       if (b) api.openActivity(b.dataset.cpRide,rows.find(r=>String(r.id)===b.dataset.cpRide));
     };
     fetchRows();
   }
-  return {profile,zoneTotals,render};
+  return {profile,zoneTotals,thresholdEffort,render};
 });
