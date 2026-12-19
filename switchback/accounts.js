@@ -4,12 +4,13 @@
   const storageKey = "switchback.rider.session.v1";
   const demoAccounts = new Set(["test"]);
   const demoKey = "switchback.demo.board.v1";
+  const previewKey = "switchback.demo.preview.v1";
   function supportMessage(error) {
     return error.message+(error.requestId ? " Support reference: "+error.requestId : "");
   }
 
-  function create({modal, modalHead, close, refreshBoard, demoToday, onSessionEnd = () => {}}) {
-    const configured = root.SwitchbackAccountConfig?.api;
+  function create({modal, modalHead, close, refreshBoard, demoToday, onSessionEnd = () => {}, allowAccounts = true}) {
+    const configured = allowAccounts && root.SwitchbackAccountConfig?.api;
     const endpoint = configured && new URL(configured);
     const base = endpoint?.protocol === "https:" ? endpoint.href.replace(/\/$/, "") : null;
     let token = "";
@@ -20,16 +21,26 @@
     const telemetryCache = new Map();
     let telemetryEpoch = 0;
     function clearTelemetry() { telemetryCache.clear(); telemetryEpoch++; }
-    try { token = root.sessionStorage.getItem(storageKey) || ""; } catch {}
+    // Preview sessions never hold account credentials. A real session always takes priority.
+    let preview = false;
+    try {
+      if (allowAccounts) token = root.sessionStorage.getItem(storageKey) || "";
+      preview = !token && Boolean(root.sessionStorage.getItem(previewKey));
+    } catch {}
 
     function clearSession() {
       token = username = role = "";
       mustChangePassword=false;
       clearTelemetry();
-      try { root.sessionStorage.removeItem(storageKey); root.sessionStorage.removeItem(demoKey); } catch {}
+      try {
+        if (!preview) { root.sessionStorage.removeItem(storageKey); root.sessionStorage.removeItem(demoKey); }
+        root.sessionStorage.removeItem(previewKey);
+      } catch {}
+      preview = false;
       onSessionEnd();
     }
     async function request(path, {method = "GET", body, authenticated = true, signal} = {}) {
+      if (preview) throw new Error("Exit the demo to use your rider account.");
       if (!base) throw new Error("Rider sign-in is awaiting service setup.");
       if (authenticated && !token) throw new Error("Sign in to view your rider account.");
       const headers = {Accept:"application/json"};
@@ -80,6 +91,11 @@
       return result.username === "notag" ? result.role === "owner-viewer" : result.role === "member";
     }
     async function restore() {
+      if (preview) {
+        username = "test";
+        role = "demo";
+        return;
+      }
       if (!token) return;
       const result = await request("me");
       if (!validAccount(result))
@@ -89,7 +105,7 @@
       mustChangePassword = result.mustChangePassword === true;
     }
     async function logout() {
-      const revoke=request("logout",{method:"POST"});
+      const revoke=preview ? null : request("logout",{method:"POST"});
       clearSession();
       try { await revoke; }
       finally { root.location.reload(); }
@@ -441,14 +457,23 @@
       }
       return demoSeed;
     }
-    function readDemo() {
-      const saved = JSON.parse(root.sessionStorage.getItem(demoKey) || "null");
-      if (saved?.board) return saved;
+    function seedDemo(key) {
       const date = demoToday();
       const {state} = getDemoSeed(date);
       const initial = {date,board:root.RidePublicBoard.fromState(state),revision:0};
-      root.sessionStorage.setItem(demoKey,JSON.stringify(initial));
+      root.sessionStorage.setItem(key,JSON.stringify(initial));
       return initial;
+    }
+    function startDemo() {
+      if (token || preview || root.sessionStorage.getItem(storageKey)) return false;
+      seedDemo(previewKey);
+      preview = true;
+      return true;
+    }
+    function readDemo() {
+      const key = preview ? previewKey : demoKey;
+      const saved = JSON.parse(root.sessionStorage.getItem(key) || "null");
+      return saved?.board ? saved : seedDemo(key);
     }
     const community = {
       list(before, query, mine) {
@@ -464,9 +489,9 @@
       },
       unshare(id) { return request("community/workouts",{method:"POST",body:{unshare:id}}); }
     };
-    return {community, renderAdmin, canAdmin, isDedicatedAdmin:()=>role === "admin", restore, logout, openLogin, openMember, activitySummaries, activityDetail, garminRide, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>Boolean(token), username:()=>username, isDemo:()=>demoAccounts.has(username),
+    return {community, renderAdmin, canAdmin, isDedicatedAdmin:()=>role === "admin", restore, logout, startDemo, openLogin, openMember, activitySummaries, activityDetail, garminRide, manual:action=>request("manual/"+action,{method:"POST"}), hasSession:()=>preview || Boolean(token), username:()=>username, isDemo:()=>preview || demoAccounts.has(username),
       async readEditableBoard() {
-        const result = await request("editable-board");
+        const result = preview ? null : await request("editable-board");
         if (!demoAccounts.has(username)) return result;
         const {date,board,revision} = readDemo();
         return {board,revision,reports:date ? getDemoSeed(date).reports : undefined};
@@ -474,8 +499,8 @@
       async writeBoard(revision,board) {
         if (!demoAccounts.has(username)) return request("editable-board",{method:"PUT",body:{revision,board}});
         const current = readDemo();
-        if (!token || revision !== current.revision) throw Object.assign(new Error("The demo calendar changed."),{status:409});
-        root.sessionStorage.setItem(demoKey,JSON.stringify({...current,board,revision:revision+1}));
+        if ((!token && !preview) || revision !== current.revision) throw Object.assign(new Error("The demo calendar changed."),{status:409});
+        root.sessionStorage.setItem(preview ? previewKey : demoKey,JSON.stringify({...current,board,revision:revision+1}));
         return {revision:revision+1};
       }};
   }

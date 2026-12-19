@@ -44,6 +44,9 @@
     attached.add(svg);
     const readout=document.createElement('div');
     readout.className='sb-readout';
+    const reading=document.createElement('span');
+    reading.className='sb-reading';
+    readout.append(reading);
     svg.after(readout);
     const layer=document.createElementNS(NS,'g');
     layer.setAttribute('class','sb-crosshair');
@@ -55,15 +58,45 @@
     svg.setAttribute('aria-valuemax',String(groups.length));
     const top=Number(svg.dataset.top)||0,bottom=Number(svg.dataset.bottom)||svg.viewBox.baseVal.height;
     let current=-1;
+    // The slider remains the single tab stop. Touch users can step through
+    // individual readings even when multiple samples share a screen pixel.
+    function stepButton(label,delta) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.tabIndex=-1;
+      button.setAttribute('aria-label',label);
+      button.title=label+(delta<0?' (←)':' (→)');
+      button.addEventListener('click',()=>{
+        show(current+delta);
+        svg.focus({preventScroll:true});
+      });
+      return button;
+    }
+    let previous,position,next;
+    if (groups.length>1) {
+      const controls=document.createElement('span');
+      controls.className='sb-steps';
+      previous=stepButton('Previous point',-1);
+      next=stepButton('Next point',1);
+      position=document.createElement('span');
+      position.setAttribute('aria-hidden','true');
+      controls.append(previous,position,next);
+      readout.append(controls);
+    }
     function show(index) {
       index=Math.max(0,Math.min(groups.length-1,index));
       if (index===current) return;
       current=index;
       const points=groups[index];
       const label=points.map(p=>p.label).join('   ·   ');
-      readout.textContent=label;
+      reading.textContent=label;
+      if (position) {
+        previous.disabled=index===0;
+        next.disabled=index===groups.length-1;
+        position.textContent=(index+1)+' of '+groups.length;
+      }
       svg.setAttribute('aria-valuenow',String(index+1));
-      svg.setAttribute('aria-valuetext',label);
+      svg.setAttribute('aria-valuetext',position?label+', '+position.textContent:label);
       layer.replaceChildren();
       if(!scatter){
         const line=document.createElementNS(NS,'line');

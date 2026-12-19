@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="./smart-training.css?v=8985f034d9957592">
   <link rel="stylesheet" href="./accounts.css?v=794221b32f6de0ba">
   <link rel="stylesheet" href="./help.css?v=78584faed08f61ae">
-  <link rel="stylesheet" href="./palette.css?v=39b52ca9f759bc92">
+  <link rel="stylesheet" href="./palette.css?v=596bc0b0085c4972">
   <script defer src="./planner.js?v=db37d312abc1040d"></script>
   <script defer src="./workout-library.js?v=f86c5360c19b92fd"></script>
   <script defer src="./adaptive.js?v=cab658ddacb9e37a"></script>
@@ -30,8 +30,8 @@
   <script defer src="./smart-training.js?v=0665c7e436f43d1c"></script>
   <script defer src="./data.js?v=fbe7e3b9d00a2321"></script>
   <link rel="stylesheet" href="./reports.css?v=cfb7c3b16562f8c5">
-  <link rel="stylesheet" href="./chart-inspector.css?v=6dc539a0d8ad8492">
-  <script defer src="./chart-inspector.js?v=509a584327d7b675"></script>
+  <link rel="stylesheet" href="./chart-inspector.css?v=d9d85dd3e09e9c09">
+  <script defer src="./chart-inspector.js?v=cb88e599917ff0ca"></script>
   <script defer src="./performance.js?v=a460c3b4fb46dd23"></script>
   <script defer src="./reports.js?v=71230d0793a75c15"></script>
   <link rel="stylesheet" href="./ride-analysis.css?v=8e9b4f617c86bee5">
@@ -71,7 +71,7 @@
   <script defer src="./demo.js?v=c9ff566945b453b0"></script>
   <script defer src="./account-config.js?v=196088ef30de8b81"></script>
   <script defer src="./public-board.js?v=fefa28d32aa3bada"></script>
-  <script defer src="./accounts.js?v=db479c6dc5fd6d74"></script>
+  <script defer src="./accounts.js?v=ce997e157a207fbc"></script>
   <script defer src="./workout-studio.js?v=b203490995fb4346"></script>
   <script defer src="./ride-profile.js?v=ee0296ce51f523c5"></script>
   <script defer src="./workout-why.js?v=aef8fcbccf0695b8"></script>
@@ -79,7 +79,7 @@
   <script defer src="./workout-workspace.js?v=6f3c01ee81e7307b"></script>
   <script defer src="./calendar-weather.js?v=830f95a5af77e773"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=2411c5404e94ecc3"></script>
+  <script defer src="./app.js?v=f52414de10c8053b"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -123,15 +123,28 @@
     </header>
     <main class="landing-main">
       <div class="landing-copy">
-        <h1 class="landing-title">Welcome to Switchback</h1>
-        <p class="landing-intro">What’s on for this week? Build a workout, make room for a group ride, or start a plan for your next big ride.</p>
-        <button type="button" id="landing-signin" class="button primary landing-action">Sign in</button>
-        <button type="button" id="landing-signout" class="button" hidden>Sign out</button>
-        <p class="landing-demo">Want a look around first? Sign in with <strong>test</strong> as both your username and password.</p>
+        <h1 class="landing-title">Your week <span>on the bike.</span></h1>
+        <p class="landing-intro">Plan rides around your schedule, build interval workouts, and see how your training and recovery fit together.</p>
+        <div class="landing-actions">
+          <button type="button" id="landing-signin" class="button primary landing-action">Sign in</button>
+          <button type="button" id="landing-explore" class="button landing-action" aria-describedby="landing-demo-note">Explore demo <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+          <button type="button" id="landing-signout" class="button landing-action" hidden>Sign out</button>
+        </div>
+        <p class="landing-demo" id="landing-demo-note">Demo changes stay in this tab and clear when you exit.</p>
         <p id="landing-status" role="status" aria-live="polite" hidden></p>
         <noscript>Enable JavaScript to sign in to Switchback.</noscript>
       </div>
-      <div class="landing-art" aria-hidden="true"></div>
+      <figure class="landing-art">
+        <figcaption>
+          <span class="sample-label"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>Sample workout</span>
+          <strong>Tempo intervals</strong>
+          <span>55 min <span aria-hidden="true">·</span> 3 × 8 min at tempo</span>
+        </figcaption>
+        <svg class="sample-profile" viewBox="0 0 550 64" preserveAspectRatio="none" aria-hidden="true">
+          <path fill="currentColor" d="M0 48 136 28V64H0ZM220 41H248V64H220ZM330 41H358V64H330ZM440 28 550 49V64H440Z"/>
+          <path fill="var(--brand-amber)" d="M140 2H218V64H140ZM250 2H328V64H250ZM360 2H438V64H360Z"/>
+        </svg>
+      </figure>
     </main>
   </div>
   <div id="app-shell" hidden>
@@ -142,7 +155,7 @@
         <svg viewBox="0 0 52 32" width="42" height="28" aria-hidden="true"><use href="#brand-mark"/></svg>
         <span>Switchback</span>
       </a>
-      <button type="button" class="menu-toggle" id="workspace-menu" aria-expanded="false" aria-controls="workspace-nav">Menu</button>
+      <button type="button" class="menu-toggle" id="workspace-menu" aria-expanded="false" aria-controls="workspace-nav"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Menu</button>
     </div>
     <nav class="main-nav" id="workspace-nav" aria-label="Workspace">
       <a href="#calendar" data-nav="calendar" class="active" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>Calendar</a>
@@ -151,7 +164,9 @@
       <a href="#workouts" data-nav="workouts"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>Workouts</a>
       <a href="#training-plans" data-nav="plans"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>Training Plans</a>
       <a href="#overview" data-nav="home" data-workspace="data"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Training Data</a>
+      <div id="calendar-selection" hidden></div>
       <div class="sidebar-utilities">
+        <button type="button" id="demo-exit" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H4v16h6m6-13 5 5-5 5M9 12h12"/></svg>Exit demo</button>
         <a href="#settings" data-nav="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
         <a id="admin-link" href="#admin" data-nav="admin" hidden><svg class="icon" aria-hidden="true"><use href="#i-admin"/></svg>Admin</a>
         <a href="#help" data-nav="help"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg>Help</a>
@@ -216,6 +231,7 @@
           <span class="legend-item" data-type="recovery">Recovery</span>
           <span class="legend-item" data-type="rest">Rest</span>
         </div>
+        <span id="calendar-keyboard" hidden>Use arrow keys to move between dates and Enter to select a day.</span>
         <div class="calendar-scroll" tabindex="0" aria-label="Training calendar days">
           <div class="calendar-grid" id="calendar-grid"></div>
         </div>
@@ -404,7 +420,7 @@
           <li>For a single ride, open <strong>Workouts</strong>. Pick a session from the library, try <strong>Recommended</strong>, or build your own.</li>
           <li>In <strong>Settings → Working FTP</strong>, enter your functional threshold power if you know it. Switchback uses it to show targets in watts. You can set it later.</li>
         </ol>
-        <p>Try <strong>test / test</strong> for a demo with sample rides and a 150 W FTP. Demo changes clear when you sign out.</p>
+        <p>Choose <strong>Explore demo</strong> on the welcome screen to try sample rides with a 150 W FTP. <strong>Exit demo</strong> clears your sample calendar.</p>
         <h3>Where to find things</h3>
         <dl class="help-tabs">
           <dt>Calendar</dt><dd>Use the arrows to change months or select the month heading to jump to a date. The left column shows weekly time and training stress (TSS). Select a week number for the full week or its chart icon for <strong>Power zones</strong>. On busy days, select the session count to see every ride. Select a date for <strong>Workout adjustments</strong> below the calendar. On small screens, the day’s rides and full weekly totals appear below the dates.</dd>
