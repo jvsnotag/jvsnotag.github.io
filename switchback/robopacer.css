@@ -25,3 +25,15 @@
 .pacer-compare { margin:1rem 0; }
 .pacer-compare dt { color:var(--muted); font-size:.875rem; }
 .pacer-compare dd { margin:.2rem 0 .8rem; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:.65rem; }
+.pacer .field select { width:100%; min-width:0; }
+#pacer-route:empty { margin:0; }
+#pacer-routing { margin-block:.8rem; }
+#pacer-pattern h3 { font-size:1rem; margin-bottom:.25rem; }
+.pacer-sequence { margin:0; padding:0; }
+.pacer-sequence li {
+  display:grid; grid-template-columns:minmax(4.5rem,22%) 1fr; align-items:baseline;
+  border-bottom:1px solid var(--line); gap:.75rem; padding:.625rem 0;
+}
+.pacer-sequence span { display:block; color:var(--muted); font-size:.9rem; }
+.pacer-sequence strong { color:var(--pine); }
+.pacer-sequence li div { min-width:0; }

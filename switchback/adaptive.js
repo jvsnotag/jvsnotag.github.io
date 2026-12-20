@@ -417,8 +417,9 @@
 
   // An optional way to ride an existing aerobic target. Only explicitly named
   // pacer sessions qualify. Neither the route nor a future schedule is inferred.
-  function pacerMatch(recentRides, day, minutes, ftp, targetIF, fatigueDates) {
-    if (!positive(ftp) || !positive(minutes) || !positive(targetIF) || targetIF < .55 || targetIF > .75) return null;
+  function pacerMatch(recentRides, day, minutes, ftp, targetIF, fatigueDates, {block=false,accept}={}) {
+    if (!positive(ftp) || !positive(minutes) || !positive(targetIF) ||
+        targetIF < (block ? .40 : .55) || targetIF > (block ? .94 : .75)) return null;
     const groups = new Map();
     const label = /^(?:zwift\s*[-–—:]?\s*(?:robo\s*pacer|pacer|pace\s*partner)|robo\s*pacer)(?:\s+(?:group\s+)?ride)?(?:\s+with\s+|\s*[:–—-]\s*|\s+)([a-z]{2,16})(?:\s*\(\d+(?:\.\d+)?\s*w\/kg\))?(?:\s+(?:on|in)\s+.+)?$/i;
     for (const ride of recentRides) {
@@ -428,6 +429,7 @@
       const match = label.exec(String(ride.title || "").trim());
       if (!match || /^(?:ride|group|with|on|in|test|free|solo|session|workout)$/i.test(match[1])) continue;
       const name = match[1][0].toUpperCase() + match[1].slice(1).toLowerCase();
+      if (accept && !accept(name)) continue;
       if (!groups.has(name)) groups.set(name, new Map());
       const dates = groups.get(name);
       // Split recordings must not turn one day into several independent rides.
@@ -440,7 +442,12 @@
       const center = median(rides.map(r => r.np));
       // Check consistency against the full sample before discarding rides
       // outside the target. Otherwise an erratic group can look steady.
-      const steady = rides.filter(r => r.effort < .8 && Math.abs(r.np / ftp - targetIF) <= .06 &&
+      // A whole-ride NP can hide surges. To recommend a timed work or easy
+      // block we also need repeatable, closely matching average power.
+      const steady = rides.filter(r => (block ?
+        positive(r.avgPower) && r.np <= r.avgPower*1.06 && r.avgPower <= r.np*1.02 &&
+          Math.abs(r.avgPower/ftp-targetIF)<=.035 && r.effort<=targetIF+.06 :
+        r.effort < .8) && Math.abs(r.np / ftp - targetIF) <= .06 &&
         Math.abs(r.np - center) <= .035 * ftp);
       const longCount = steady.filter(r => r.minutes >= .9 * minutes).length;
       if (steady.length < 3 || longCount < 2 || steady.length * 2 <= rides.length) continue;
@@ -1231,11 +1238,16 @@
           if (explanations && trigger && (changed || level==="normal")) {
             const previous=history.lastDay===day-1;
             // A same-dose replan keeps the existing row, not the temporary copy.
-            const pacer = day-start<=6 && !race && !window && !flags.length && !returning && !w.followUp &&
-              ["normal","extend"].includes(level) && result.type==="endurance" &&
-              (!result.rideMode || result.rideMode==="indoor") && !/taper|race prep/i.test(w.phase || "") &&
-              (!result.structure || result.structure.templateId==="generated-endurance") ?
-              pacerMatch(recentRides,day,result.minutes,ftp,result.ifactor,fatigueDates) : null;
+            const eligible=day-start<=6 && !race && !window && !flags.length && !returning && !w.followUp &&
+              ["normal","extend"].includes(level) && (!result.rideMode || result.rideMode==="indoor") &&
+              !/taper|race prep/i.test(w.phase || "");
+            // Only interactive previews request a block analysis. Supply an
+            // aggregate lookup, never the activity list or a saved plan field.
+            const match=(minutes,target,criteria)=>pacerMatch(recentRides,day,minutes,ftp,target,fatigueDates,criteria);
+            const pacing=eligible && typeof options.pacerAdvisor==="function" ? options.pacerAdvisor(result,ftp,match) : null;
+            const pacer = pacing ? (pacing.mode==="steady" ? pacing.match : null) :
+              eligible && result.type==="endurance" && (!result.structure || result.structure.templateId==="generated-endurance") ?
+              match(result.minutes,result.ifactor) : null;
             let weekComparison;
             if (baseline && day===currentWeek+6 && planned.length===1 &&
                 !actuals.some(isRecordedRide) && result.type==="endurance") {
@@ -1244,6 +1256,7 @@
             }
             explanations.set(output[i],{
               ...(pacer ? {pacer} : {}),
+              ...(pacing ? {pacing} : {}),
               ...(weekComparison ? {weekComparison} : {}),
               intenseDays:packed ? recentIntensity : 0,
               trigger,level,multiplier,cutoff:cap(history.chronic*2,85,125)*multiplier,

@@ -24,14 +24,12 @@
   <link rel="stylesheet" href="./palette.css?v=596bc0b0085c4972">
   <script defer src="./planner.js?v=1196ba30eb96ca44"></script>
   <script defer src="./workout-library.js?v=f86c5360c19b92fd"></script>
-  <script defer src="./adaptive.js?v=776baad057eb4e6b"></script>
-  <script defer src="./robopacer.js?v=419cb2a4cb7f25e7"></script>
-  <script defer src="./robopacer-dialog.js?v=6c4f805eb88de2d6"></script>
-  <link rel="stylesheet" href="./robopacer.css?v=191b467aff31a1e6">
+  <script defer src="./adaptive.js?v=b6a362c37a7bce33"></script>
+  <link rel="stylesheet" href="./robopacer.css?v=83194bbe29cd654f">
   <script defer src="./time-away.js?v=c0e7c76cdc49a3aa"></script>
   <link rel="stylesheet" href="./time-away.css?v=da2caaf3675560ef">
   <script defer src="./plan-builder.js?v=93cc1cdb0bf5e022"></script>
-  <script defer src="./workout-tools.js?v=ed5440d7146ae44a"></script>
+  <script defer src="./workout-tools.js?v=c761256b70d6ebd7"></script>
   <script defer src="./smart-training.js?v=0665c7e436f43d1c"></script>
   <script defer src="./data.js?v=fbe7e3b9d00a2321"></script>
   <link rel="stylesheet" href="./reports.css?v=cfb7c3b16562f8c5">
@@ -79,12 +77,15 @@
   <script defer src="./accounts.js?v=ce997e157a207fbc"></script>
   <script defer src="./workout-studio.js?v=3bd62e9a306a55a3"></script>
   <script defer src="./ride-profile.js?v=ee0296ce51f523c5"></script>
+  <script defer src="./robopacer-rotation.js?v=fae47cff7d755025"></script>
+  <script defer src="./robopacer.js?v=fdad5eb4dcc6ba59"></script>
+  <script defer src="./robopacer-dialog.js?v=d652eba332a9ff2e"></script>
   <script defer src="./workout-why.js?v=c5090bdcd1a53ef6"></script>
   <script defer src="./ride-report.js?v=e01f2f68ca49a48d"></script>
   <script defer src="./workout-workspace.js?v=a20e6ec89752a15c"></script>
   <script defer src="./calendar-weather.js?v=830f95a5af77e773"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=d58b20775b10288a"></script>
+  <script defer src="./app.js?v=4c775e4ef4a7b22e"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -429,7 +430,8 @@
         <p>Choose <strong>Explore demo</strong> on the welcome screen to try sample rides with a 150 W FTP. <strong>Exit demo</strong> clears your sample calendar.</p>
         <h3>Where to find things</h3>
         <dl class="help-tabs">
-          <dt>Ride with a RoboPacer</dt><dd>Open an indoor endurance workout in the next seven days or select its date in <strong>Workouts → Recommended → Review suggestion</strong>. Choose <strong>Review RoboPacer ride</strong> to replace the workout. Switchback looks for at least three consistent rides with a named Zwift pacer on different days in the past six weeks, including two of similar length. You’ll see the group pace and your own expected watts separately. Check the route in Zwift before joining.</dd>
+          <dt>Ride with a RoboPacer</dt><dd>Open an indoor workout in the next seven days. Switchback checks the power blocks against your rides with each Zwift group. A match needs three consistent rides on different days in the last six weeks, including two long enough for the effort. Choose <strong>Review RoboPacer ride</strong> to replace a steady endurance ride. You can also review an alternative from <strong>Workouts → Recommended → Review suggestion</strong> for a scheduled ride.</dd>
+          <dt>Switch groups for intervals</dt><dd>When you see <strong>View pacing guide</strong>, enter your local start time. Check the listed groups in Zwift. Start in Free Ride in the same world as the pacers and use Teleport to switch. If there’s no easy match, spin on your own between efforts. The guide keeps the original workout on your calendar. Follow that workout directly for short repeats, precise power changes or groups in different worlds.</dd>
           <dt>Save or undo a pacer ride</dt><dd>Set your local start time and total minutes. Include any free ride at the start and record everything as one ride. Preview the change in training stress and save. The ride stays at that time and the next sync removes the old structured workout. To switch back, open the timed ride and choose <strong>Restore workout</strong> before you ride. A matching recording replaces the estimate.</dd>
           <dt>Calendar</dt><dd>Use the arrows to change months or select the month heading to jump to a date. The left column shows weekly time and training stress (TSS). Select a week number for the full week or its chart icon for <strong>Power zones</strong>. On busy days, select the session count to see every ride. Select a date for <strong>Workout adjustments</strong> below the calendar. On small screens, the day’s rides and full weekly totals appear below the dates.</dd>
           <dt>Readiness</dt><dd>Open <strong>Why this status?</strong> for the load, cycling VO₂ max, recovery signals, and rules behind the estimate. Use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>

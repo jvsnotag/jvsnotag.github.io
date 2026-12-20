@@ -207,9 +207,9 @@
         const why=!blocked && window.RideWorkoutWhy?.render(workout,{preview:shown,ftp:getState().settings.ftp});
         if (why) el('why').innerHTML=why;
         else el('why').textContent=blocked ? "" : [shown.focusReason,shown.durationNote,shown.progressNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(' ');
-        if (!blocked && previous && canEdit() && openPacer && workout.type==="endurance" &&
+        if (!blocked && previous && canEdit() && openPacer && workout.type===previous.type &&
             workout.rideMode!=="outdoor" && workout.minutes>=20 && el("dose").value==="1" &&
-            ["auto","endurance"].includes(el("focus").value)) {
+            ["auto",previous.structure?.focus || previous.type].includes(el("focus").value)) {
           const option=pacerOption?.(previous,workout.minutes);
           if (option) {
             alternative.innerHTML=option;

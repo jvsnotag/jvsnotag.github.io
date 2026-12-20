@@ -110,6 +110,7 @@
     if (live) workoutEvidence=new WeakMap();
     return window.RideAdaptive.replan(workouts,{
       explanations:live ? workoutEvidence : undefined,
+      pacerAdvisor:live ? window.RideRoboPacer?.assess : undefined,
       ...window.RideAdaptive.defaults, plan:state.settings.plan, plans:state.settings.plans,
       weeklyHours:state.settings.plans?.length ? undefined : state.settings.plan?.weeklyHours,
       ...state.settings.adaptive, ...options,
@@ -440,8 +441,11 @@
         ["Est. normalized power",w.ifactor>0 && state.settings.ftp>0 && t!=="strength" ?
           number(w.ifactor*state.settings.ftp)+" W" : null]
       ]);
-      const pacer=workoutEvidence.get(w)?.pacer;
-      const note = [pacer && "Zwift option · "+pacer.name+".",w.notes,w.adaptive?.reason].filter(Boolean).join(" ");
+      const evidence=workoutEvidence.get(w);
+      const advice=evidence?.pacing && window.RideRoboPacer.recommendation(state,w,today,evidence);
+      const hint=advice?.mode==="steady" ? "Zwift option · "+advice.name+"." :
+        advice?.mode==="guide" ? "Zwift pacing · "+advice.groups.map(g=>g.name).join(" / ")+"." : "";
+      const note = [hint,w.notes,w.adaptive?.reason].filter(Boolean).join(" ");
       return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+
         '" data-type="'+t+'" draggable="'+movable+'"><span class="week-workout-heading"><span class="workout-title">'+
         escape(label)+'</span><span class="workout-meta">'+escape([recorded,rideTypeLabel(w),t!=="rest"?difficulty(w):"",status].filter(Boolean).join(" · "))+
@@ -1419,7 +1423,7 @@
   function pacerOption(w,minutes) {
     if (!w || !canEdit() || !window.RidePacerDialog) return "";
     const evidence=workoutEvidence.get(w);
-    const p=evidence?.pacer && window.RideRoboPacer.offer(state,w,today,evidence);
+    const p=evidence?.pacing && window.RideRoboPacer.recommendation(state,w,today,evidence,minutes);
     return window.RidePacerDialog.option(p,w,api,minutes);
   }
   function openPacer(w,options) {
@@ -1491,7 +1495,8 @@
       modalHead(tag,workoutTitle(w))+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+why+notes;
     modal(preview+adaptationDetails(w,why)+(model?"":outdoorWorkoutSteps(w))+review+move+'<div class="dialog-actions">'+
       editWorkout+garminFile+download+alternate+unlock+editEvent+deleteRideAction(w)+(movable && !model?moveButton:"")+'</div></div>');
-    if (alternative) $("#pacer-offer").onclick=()=>openPacer(w);
+    const pacerButton=$("#dialog #pacer-offer, #dialog #pacer-guide");
+    if (pacerButton) pacerButton.onclick=()=>openPacer(w);
     if (model) {
       const profile=$("#dialog-content [data-ride-profile]");
       window.RideProfile.mount(profile,[model]);
