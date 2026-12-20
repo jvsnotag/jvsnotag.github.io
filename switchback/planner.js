@@ -279,5 +279,5 @@
     return {workouts:revised, changes};
   }
 
-  return {clock, addDays, stress, targetSettings, generatePlan, canReschedule, reschedule, rideTypes};
+  return {clock, defaultRecoveryCut:42, addDays, stress, targetSettings, generatePlan, canReschedule, reschedule, rideTypes};
 });

@@ -288,6 +288,12 @@ body:has(dialog[open]) { overflow: hidden; }
 input, textarea, select { max-width: 100%; border: 1px solid #bdccbc; border-radius: 6px; padding: 7px 9px; background-color: white; color: var(--ink); }
 input[type="checkbox"] { accent-color: var(--pine); }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+#planned-ride-form #group-ride-effort { display: flex; flex-wrap: wrap; gap: .5rem; }
+#planned-ride-form #group-ride-effort .button { min-height: 44px; flex: 1 1 auto; }
+#planned-ride-form #group-ride-effort [aria-pressed="true"] {
+  background: var(--primary-container); color: var(--on-primary-container); border-color: var(--primary-button);
+}
+#planned-ride-form #ride-estimate { margin-top: .25rem; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .info-row { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .notice { padding: 9px 11px; border: 1px solid #d2ddc8; border-radius: 7px; color: #385136; background: #f0f6eb; font-size: .88rem; }
 .toast { position: fixed; z-index: 10; left: 50%; bottom: max(18px,env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 10px; width: max-content; max-width: min(600px, calc(100% - 28px)); padding: 10px 15px; border: 1px solid #54735c; border-radius: 9px; background: #223e2d; color: #f8faef; box-shadow: 0 6px 22px #172b2526; font-size: .9rem; }

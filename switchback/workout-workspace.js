@@ -164,14 +164,38 @@
     }
     return '<div class="workout-library-list">'+found.slice(page*size,(page+1)*size).map(item=>card(item,lib)).join("")+'</div>'+pageNav(found.length);
   }
+  // Only borrow an unambiguous calendar duration. A moved workout, a custom
+  // template or a quality day should never imply extra time for a new recipe.
+  function plannedDuration(state,date) {
+    const rows=state.workouts.filter(w=>w.date===date);
+    if (rows.length!==1) return null;
+    const w=rows[0], base=w.adaptive?.base || w;
+    const original=/^(?:builder|plan)-(\d{4}-\d{2}-\d{2})(?:-\d+)?$/.exec(w.id)?.[1];
+    if (original!==date || w.fixed || w.plannedRide || w.done || w.pinned || w.followUp || w.estimated===false ||
+        !["endurance","recovery"].includes(w.type) || base.type!==w.type || !(w.ifactor>0 && w.ifactor<=.75) ||
+        (w.adaptive && w.adaptive.level!=="extend") ||
+        (base.structure && base.structure.templateId!=="generated-"+w.type) ||
+        !Number.isInteger(w.minutes) || w.minutes<20 || w.minutes>360) return null;
+    const adaptive=window.RideAdaptive, zone=window.RidePlanner.clock.zone(state.settings);
+    if (state.activities.some(a=>adaptive.isRecordedRide(a) && adaptive.recordedDay(a,zone)===date)) return null;
+    const plan=adaptive.planForDate(adaptive.seasonPlans(state.settings),date);
+    const available=adaptive.dayAvailability(plan,date);
+    const minutes=Math.min(w.minutes,w.maxMinutes ?? Infinity,available?.minutes ?? Infinity);
+    return minutes>=20 ? minutes : null;
+  }
   function adaptiveRide() {
     const {state,api,node}=ctx;
     const date=node.querySelector("#suggestion-date"),duration=node.querySelector("#suggestion-duration");
+    const focus=node.querySelector("#suggestion-focus").value;
+    if (!ctx.durationSet) {
+      const minutes=focus==="auto" && date.value && date.validity.valid ? plannedDuration(state,date.value) : null;
+      duration.value=String(minutes ?? 60);
+    }
     setCount("");
     if (!date.value || !date.validity.valid || !duration.value || !duration.validity.valid) {
       return '<p class="workout-empty">Choose today or a future date and 20 to 360 available minutes.</p>';
     }
-    const focus=node.querySelector("#suggestion-focus").value,requested=Number(duration.value);
+    const requested=Number(duration.value);
     try {
       const result=window.RideWorkoutTools.preview(state,{date:date.value,today:api.today,focus,minutes:requested,difficulty:1,structured:true},window.RideAdaptive);
       const {workout,evidence,day}=result;
@@ -311,10 +335,14 @@
       node.querySelector("#suggestion-focus").innerHTML='<option value="auto">Based on my training</option>'+focusOptions;
       node.querySelector("#workout-request").addEventListener("submit",event=>{
         event.preventDefault();
+        if (ctx?.node!==node) return;
         const status=node.querySelector("#workout-request-status");
         try {
           const {minutes,focus}=window.RideWorkoutLibrary.request(event.currentTarget.elements.request.value);
-          if (minutes) node.querySelector("#suggestion-duration").value=minutes;
+          if (minutes) {
+            ctx.durationSet=true;
+            node.querySelector("#suggestion-duration").value=minutes;
+          }
           if (focus) node.querySelector("#suggestion-focus").value=focus;
           status.textContent="Review your time and focus below.";
           draw();
@@ -325,29 +353,36 @@
       communityForm.elements.scope.addEventListener("change",()=>loadCommunity());
       node.addEventListener("click",click);
       node.addEventListener("input",e=>{
-        if (!e.target.closest("#workout-filters,#adaptive-controls")) return;
+        if (ctx?.node!==node || !e.target.closest("#workout-filters,#adaptive-controls")) return;
+        if (e.target===node.querySelector("#suggestion-duration")) ctx.durationSet=true;
         page=0;draw();
       });
     }
     const riderChanged=ctx?.api.communityRider!==api.communityRider;
     if (riderChanged) { community=null; node.querySelector("#community-filters").reset(); }
-    ctx={node,state,api,model};
+    const returning=ctx?.node===node && !riderChanged;
+    if (ctx && riderChanged) resetSuggestions(node);
+    const selectedChanged=returning && ctx.api.defaultDate!==api.defaultDate;
+    ctx={node,state,api,model,durationSet:returning && ctx.durationSet};
     const date=node.querySelector("#suggestion-date");
     date.min=api.today;
-    if (!date.value || date.value<api.today) date.value=api.defaultDate;
+    if (selectedChanged || !date.value || date.value<api.today) date.value=api.defaultDate;
     if (riderChanged && tab==="community" && api.community) loadCommunity(); else draw();
+  }
+  function resetSuggestions(node) {
+    node.querySelector("#workout-request").reset();
+    node.querySelector("#workout-request-status").textContent="";
+    node.querySelector("#suggestion-date").value="";
+    node.querySelector("#suggestion-duration").value="60";
+    node.querySelector("#suggestion-focus").value="auto";
   }
   function reset() {
     if (ctx) {
       resetFilters();
-      ctx.node.querySelector("#workout-request").reset();
+      resetSuggestions(ctx.node);
       ctx.node.querySelector("#community-filters").reset();
-      ctx.node.querySelector("#workout-request-status").textContent="";
       ctx.node.querySelector("#workout-results").textContent="";
       ctx.node.querySelector("#workout-result-count").textContent="";
-      ctx.node.querySelector("#suggestion-date").value="";
-      ctx.node.querySelector("#suggestion-duration").value="60";
-      ctx.node.querySelector("#suggestion-focus").value="auto";
     }
     tab="library";page=0;ctx=null;libraryCache=null;community=null;
   }

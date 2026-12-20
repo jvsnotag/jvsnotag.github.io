@@ -55,7 +55,7 @@
     return "Estimated stress is "+round(Math.abs(to-from))+" TSS "+change+" ("+percent+"%)."+
       (kept && consistent.count>next.count ? " Fewer repeats keep the same work interval length and power." : "")+
       (w.ifactor>0 && base.ifactor>0 && base.ifactor!==w.ifactor ?
-        " The intensity factor went from "+base.ifactor+" to "+w.ifactor+"." : "");
+        " The intensity factor went from "+Number(base.ifactor.toFixed(3))+" to "+Number(w.ifactor.toFixed(3))+"." : "");
   }
 
   function stressMath(w) {
@@ -100,6 +100,28 @@
   const point=value=>num(value)+" load points";
   const splitLoad=(total,recorded)=>num(recorded)+" recorded + "+num(total-recorded)+" planned = "+point(total);
   const days=n=>n+(n===1?" day":" days");
+  function rideTime(minutes) {
+    const m=Math.round(minutes),h=Math.floor(m/60);
+    return h ? h+"h"+(m%60 ? " "+m%60+"m" : "") : m+" min";
+  }
+  function weekEvidence(week,w,add) {
+    const {minutes,load,plannedMinutes,plannedLoad,baseline,next}=week;
+    const change=(value,usual)=>{
+      const delta=Math.round((value/usual-1)*100);
+      return delta ? Math.abs(delta)+"% "+(delta<0?"less":"more") : "unchanged";
+    };
+    const total=(m,t)=>rideTime(m)+" · "+Math.round(t)+" TSS";
+    const withRide=minutes+w.minutes,stress=load+planner.stress(w);
+    add("Cycling so far",total(minutes,load)+" recorded this week. The previous four weeks averaged "+
+      total(baseline.minutes,baseline.load)+". Totals include estimated stress.");
+    add("With this ride",total(withRide,stress)+" if this is your only remaining ride. Riding time is "+
+      change(withRide,baseline.minutes)+" and stress is "+change(stress,baseline.load)+" compared with that average.");
+    if (plannedMinutes) add("Still scheduled",total(plannedMinutes,plannedLoad)+
+      " is also on your calendar. Completing everything brings the week to "+total(withRide+plannedMinutes,stress+plannedLoad)+".");
+    if (next) add("The following day",next.kind==="rest" ? "Rest is scheduled. Add a planned ride if you intend to join a group." :
+      (next.kind==="easy" ? "Easy ride" : "Fixed ride")+" · "+total(next.minutes,next.load)+
+      (next.ifactor>0 ? " at "+num(next.ifactor)+" IF." : "."));
+  }
   function contributions(parts=[]) {
     if (!parts.length || (parts.length===1 && ["recorded","planned"].includes(parts[0].source))) return "";
     return parts.map(p=>{
@@ -136,6 +158,19 @@
       if (detail) add("Load sources",detail);
     };
     const averages=()=>"The "+(e.projected?"projected ":"")+"7-day and 42-day weighted averages are "+num(e.acute)+" and "+num(e.chronic)+" points/day.";
+    if (e.pacer) {
+      const p=e.pacer;
+      add("Pacer history",p.count+" rides with "+p.name+" in the last 42 days had a median normalized power of "+
+        round(p.medianNP)+" W ("+round(p.minNP)+"–"+round(p.maxNP)+" W). "+
+        (p.avgPower ? "Median average power was "+round(p.avgPower)+" W. " : "")+
+        p.longCount+" lasted at least "+round(w.minutes*.9)+" min. Check availability and pace in Zwift.");
+    }
+    if (e.weekComparison) weekEvidence(e.weekComparison,w,add);
+    if (t.kind==="intensity" || (e.intenseDays && t.kind==="normal" && w.type==="endurance")) {
+      add("Hard riding",e.intenseDays+" of the previous 7 days included a ride of at least 35 min at an estimated intensity factor of 0.82 or higher. "+
+        (t.kind==="intensity" ? "At 3 days, Switchback replaces the next flexible intervals with easy riding." :
+          "At 3 days, Switchback stops adding extra endurance minutes."));
+    }
     switch (t.kind) {
       case "previous":
         prior();
@@ -173,6 +208,14 @@
             "That is "+num(s.value/s.baseline*100)+"% of baseline, "+(below?"below":"above")+" the "+
             round(s.threshold*100)+"% limit ("+num(s.threshold*s.baseline)+unit+").");
         }
+        break;
+      case "afterIntensity":
+        add("Interval spacing",t.count+" hard riding days in 7 reduced the previous session from "+
+          round(t.original)+" to "+round(t.revised)+" TSS. The next endurance ride keeps its 60 min ceiling.");
+        break;
+      case "longBeforeHard":
+        add("Next day",point(t.load)+" in fixed rides. "+demandingSession(t.session)+
+          " Endurance sessions over 90 min are shortened before a hard commitment.");
         break;
       case "sameDay": case "tomorrow": {
         add(t.kind==="sameDay"?"Already scheduled":"Next day", (t.kind==="sameDay" ?
@@ -230,6 +273,9 @@
         break;
     }
     const size=e.sizing;
+    if (size.rollover) add("Recovery across New Year","The standard "+size.rollover+
+      "% reduction applies to the original "+base.minutes+" min, rounded down to 5-minute blocks. "+
+      "With all limits applied, this leaves "+w.minutes+" min at "+round(100*w.ifactor)+"% FTP.");
     if (size.kind==="easy" || size.kind==="reduce") {
       const fraction=base.minutes*size.portion;
       add("Duration rule",round(base.minutes)+" min × "+round(size.portion*100)+"% = "+num(fraction)+" min. "+
@@ -272,9 +318,12 @@
     if (!Object.hasOwn(purpose,focus) || !(base.minutes>0)) return null;
     const slot=generated && builder.explainSlot(w,plan);
     const choice=preview?.focusReason || slot?.choice;
-    const summary=change?.reason || choice || purpose[focus];
+    const live=evidence || preview?.liveEvidence;
+    const pacer=!w.pinned && live?.level===(change?.level || "normal") && live?.pacer;
+    const summary=(pacer ? "Zwift option · "+pacer.name+" for "+rideTime(w.minutes)+". " : "")+
+      (change?.reason || choice || purpose[focus]);
     const rows=[];
-    const checks=trainingEvidence(evidence || preview?.liveEvidence,w);
+    const checks=trainingEvidence(live,w);
     function add(label,value) {
       if (value && value!==summary) rows.push([label,value]);
     }

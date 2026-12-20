@@ -11,7 +11,7 @@
   <title>Switchback</title>
   <meta name="description" content="Plan your rides, track training, and review your readiness with Switchback.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%20-7%2052%2048%22%3E%3Cpath%20fill%3D%22%23fa7921%22%20d%3D%22M5.1%2029%2022%203l19.5%2026Z%22/%3E%3Cpath%20fill%3D%22%23fe9920%22%20d%3D%22M19%2018%2022%203l19.5%2026H10.2Z%22/%3E%3Cpath%20fill%3D%22%23b9a44c%22%20d%3D%22M0%2029%2014%2014l13%2015Z%22/%3E%3Cpath%20fill%3D%22%23566e3d%22%20d%3D%22M21%2029%2036%2010l16%2019Z%22/%3E%3Cpath%20fill%3D%22%230c4767%22%20d%3D%22M36%2010%2052%2029H43Z%22/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css?v=f5b64b25edbd1793">
+  <link rel="stylesheet" href="./style.css?v=57f5aa9e6d28be67">
   <link rel="stylesheet" href="./logs.css?v=6d2035448aabc59b">
   <link rel="stylesheet" href="./devices.css?v=32762431720c6330">
   <link rel="stylesheet" href="./adaptive-calendar.css?v=3dc5b2b9c36c2786">
@@ -22,10 +22,10 @@
   <link rel="stylesheet" href="./accounts.css?v=794221b32f6de0ba">
   <link rel="stylesheet" href="./help.css?v=78584faed08f61ae">
   <link rel="stylesheet" href="./palette.css?v=596bc0b0085c4972">
-  <script defer src="./planner.js?v=db37d312abc1040d"></script>
+  <script defer src="./planner.js?v=21e8289fe56ec880"></script>
   <script defer src="./workout-library.js?v=f86c5360c19b92fd"></script>
-  <script defer src="./adaptive.js?v=cab658ddacb9e37a"></script>
-  <script defer src="./plan-builder.js?v=e115dafb06eb9504"></script>
+  <script defer src="./adaptive.js?v=7e5a37bdc92b718d"></script>
+  <script defer src="./plan-builder.js?v=a214352921bbef21"></script>
   <script defer src="./workout-tools.js?v=f51a4c681dd8bf03"></script>
   <script defer src="./smart-training.js?v=0665c7e436f43d1c"></script>
   <script defer src="./data.js?v=fbe7e3b9d00a2321"></script>
@@ -74,12 +74,12 @@
   <script defer src="./accounts.js?v=ce997e157a207fbc"></script>
   <script defer src="./workout-studio.js?v=b203490995fb4346"></script>
   <script defer src="./ride-profile.js?v=ee0296ce51f523c5"></script>
-  <script defer src="./workout-why.js?v=aef8fcbccf0695b8"></script>
+  <script defer src="./workout-why.js?v=5c62883ab0f60013"></script>
   <script defer src="./ride-report.js?v=e01f2f68ca49a48d"></script>
-  <script defer src="./workout-workspace.js?v=6f3c01ee81e7307b"></script>
+  <script defer src="./workout-workspace.js?v=2d39b28aabdd2916"></script>
   <script defer src="./calendar-weather.js?v=830f95a5af77e773"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=f52414de10c8053b"></script>
+  <script defer src="./app.js?v=a48889788be77827"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -426,6 +426,8 @@
           <dt>Calendar</dt><dd>Use the arrows to change months or select the month heading to jump to a date. The left column shows weekly time and training stress (TSS). Select a week number for the full week or its chart icon for <strong>Power zones</strong>. On busy days, select the session count to see every ride. Select a date for <strong>Workout adjustments</strong> below the calendar. On small screens, the day’s rides and full weekly totals appear below the dates.</dd>
           <dt>Readiness</dt><dd>Open <strong>Why this status?</strong> for the load, cycling VO₂ max, recovery signals, and rules behind the estimate. Use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
           <dt>Why this workout?</dt><dd>Open a generated ride in Calendar, Training Plans or Workouts and expand <strong>Why this workout?</strong> to see how your training goal, available time and power targets shaped the ride. In a plan preview, you can follow the weekly time budget down to individual intervals. For an adjusted ride, open <strong>Why this changed</strong> to compare the original and new duration and estimated training stress (TSS). When the current forecast has the numbers, it shows which limit you crossed and how that affected your ride. Earlier versions in <strong>Workout history</strong> may have only the saved reason and targets.</dd>
+          <dt>Zwift and group rides</dt><dd>For a banded meetup, choose <strong>Group ride → Ride easy</strong> if you plan to spin gently. Preview the estimated watts and TSS or set your own intensity. If the group ride takes the place of intervals, select that workout under <strong>Other training that day</strong>. For endurance rides, Switchback can suggest a Zwift pacer from at least three recent rides with similar power. Check the current schedule in Zwift.</dd>
+          <dt>Short weeks with hard rides</dt><dd>When three of the past seven days each include at least 35 minutes in one ride at an estimated intensity factor of 0.82 or more, adaptive rides can ease upcoming intervals and pause endurance extensions. Open Sunday’s endurance ride for a comparison of time and stress against the previous four weeks when enough cycling history is available.</dd>
           <dt>Ride graphs</dt><dd>Open a workout in Calendar or Training Plans. Wider blocks last longer. Taller blocks mean harder efforts. When you’ve set your FTP, each target shows both watts and a percentage of FTP. Arrows inside a ramp show how power changes from start to finish. For short sprints, use the arrows below the graph to step through the workout. You can also tap or hover over a block or open <strong>Workout steps</strong> to see every target. On recorded rides, gaps indicate missing readings or pauses.</dd>
           <dt>Completed rides</dt><dd>Open a recorded ride to see power, heart rate and cadence when available. Tap the chart to see your reading at that moment. <strong>Max power</strong> is a single peak. <strong>Best average power</strong> is the highest average you held for a whole interval, such as 5 seconds or 20 minutes. Choose an effort to highlight it, or open <strong>All durations</strong> to check a custom number of seconds. If only totals synced, you may see saved bests or a zone breakdown. Choose <strong>Analyze activity</strong> to explore the route and intervals or import a recording file.</dd>
           <dt>Workouts</dt><dd>Filter the library by focus or duration, check a recommendation, or build your own session with ramps and interval repeats. Under <strong>My workouts</strong>, choose <strong>Share</strong> to publish a workout to signed-in riders. Browse <strong>Community</strong> to preview a shared workout or save your own copy.</dd>

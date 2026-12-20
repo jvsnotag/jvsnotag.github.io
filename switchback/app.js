@@ -440,7 +440,8 @@
         ["Est. normalized power",w.ifactor>0 && state.settings.ftp>0 && t!=="strength" ?
           number(w.ifactor*state.settings.ftp)+" W" : null]
       ]);
-      const note = [w.notes,w.adaptive?.reason].filter(Boolean).join(" ");
+      const pacer=workoutEvidence.get(w)?.pacer;
+      const note = [pacer && "Zwift option · "+pacer.name+".",w.notes,w.adaptive?.reason].filter(Boolean).join(" ");
       return '<button class="workout'+(w.done?' is-done':'')+'" type="button" data-workout="'+escape(w.id)+
         '" data-type="'+t+'" draggable="'+movable+'"><span class="week-workout-heading"><span class="workout-title">'+
         escape(label)+'</span><span class="workout-meta">'+escape([recorded,rideTypeLabel(w),t!=="rest"?difficulty(w):"",status].filter(Boolean).join(" · "))+
@@ -1650,6 +1651,7 @@
       groups.get(preset.group).push('<option value="'+key+'">'+escape(preset.label)+'</option>');
     }
     const options=[...groups].map(([group,items])=>'<optgroup label="'+escape(group)+'">'+items.join("")+'</optgroup>').join("");
+    const easy=P.rideTypes.recovery.factor, standard=P.rideTypes.groupRide.factor;
     modal(modalHead("Training calendar", existing ? "Edit planned ride" : "Plan a ride")+
       '<form id="planned-ride-form" class="dialog-body"><p class="muted">This ride stays on your calendar. Its estimated load helps Switchback adjust the workouts around it.</p>'+
       '<label class="field">Ride name<input name="rideTitle" maxlength="120" required></label>'+
@@ -1658,7 +1660,11 @@
       '<label class="field">Duration (minutes)<input type="number" name="minutes" min="1" max="1440" step="1" required></label>'+
       '<label class="field">Ride type<select name="rideKind" required><option value="">Choose ride type</option>'+options+'</select></label>'+
       '<label class="field">Estimated intensity (IF)<input name="factor" type="number" min="0.01" max="3" step="0.01" required aria-describedby="factor-help"></label></div>'+
-      '<p class="muted" id="factor-help">Estimate for the whole ride, including recoveries. Adjust it to preview the training load.</p>'+
+      '<div class="field"><small class="muted" id="factor-help"></small>'+
+      '<div id="group-ride-effort" role="group" aria-label="Group ride effort presets" hidden>'+
+      '<button class="button" type="button" id="group-easy">Ride easy · '+easy.toFixed(2)+' IF</button>'+
+      '<button class="button" type="button" id="group-standard">Standard · '+standard.toFixed(2)+' IF</button></div>'+
+      '<div id="ride-estimate" role="status" aria-atomic="true"></div></div>'+
       (!existing?'<label class="field">Repeat weekly<select name="repeat"><option value="1">Just this ride</option><option value="4">4 weeks</option><option value="8">8 weeks</option><option value="12">12 weeks</option></select></label>':'')+
       '<label class="field" id="planned-replace-field">Other training that day<select name="replaceId"></select></label>'+
       '<p id="ride-error" role="status"></p><div class="dialog-actions"><button type="button" class="button" data-close>Cancel</button>'+
@@ -1670,9 +1676,37 @@
     fields.minutes.value=draft?.minutes ?? 60;
     fields.rideKind.value=draft?.plannedRide?.kind || draft?.type || "";
     fields.factor.value=draft?.ifactor ?? P.rideTypes[fields.rideKind.value]?.factor ?? "";
+    const easyButton=$("#group-easy"), standardButton=$("#group-standard");
+    function updateEstimate() {
+      const kind=fields.rideKind.value, group=kind==="groupRide";
+      const minutes=Number(fields.minutes.value), ifactor=Number(fields.factor.value), ftp=state.settings.ftp;
+      $("#group-ride-effort").hidden=!group;
+      $("#factor-help").textContent=group ?
+        "Banded meetup? Choose Ride easy if you plan to spin gently, or enter your own intensity." :
+        "Estimate your effort for the whole ride, including recoveries.";
+      easyButton.setAttribute("aria-pressed",String(ifactor===easy));
+      standardButton.setAttribute("aria-pressed",String(ifactor===standard));
+      const estimate=$("#ride-estimate");
+      if (!kind || !fields.minutes.validity.valid || !fields.factor.validity.valid) {
+        estimate.textContent="";
+        return;
+      }
+      const load=P.stress({type:P.rideTypes[kind].zone,minutes,ifactor});
+      estimate.textContent="Estimated "+ifactor.toFixed(2)+" IF · "+
+        (ftp>0 ? number(ftp*ifactor)+" W normalized power · " : "")+number(load,1)+" TSS";
+    }
+    function setEffort(factor) {
+      fields.factor.value=factor;
+      updateEstimate();
+    }
     fields.rideKind.addEventListener("change",()=>{
-      fields.factor.value=P.rideTypes[fields.rideKind.value]?.factor ?? "";
+      setEffort(P.rideTypes[fields.rideKind.value]?.factor ?? "");
     });
+    easyButton.onclick=()=>setEffort(easy);
+    standardButton.onclick=()=>setEffort(standard);
+    fields.factor.addEventListener("input",updateEstimate);
+    fields.minutes.addEventListener("input",updateEstimate);
+    updateEstimate();
     function refreshReplacements() {
       const replaceable=replaceableSessions(fields.rideDate.value);
       fields.replaceId.innerHTML='<option value="">Keep scheduled workouts</option>'+replaceable.map(w =>

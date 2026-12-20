@@ -236,7 +236,7 @@
   const macroPhase=(date,plan,events)=>phaseChoice(date,plan,events)[0];
 
   function cycleScale(phase,index,settings={}) {
-    if (phase==="Recovery") return 1-(settings.recoveryCut ?? 42)/100;
+    if (phase==="Recovery") return 1-(settings.recoveryCut ?? planner.defaultRecoveryCut)/100;
     if (phase==="Taper") return .60;
     if (settings.recoveryEvery===undefined && settings.buildStep===undefined) return [.84,.92,1,.84][index%4];
     const length=settings.recoveryEvery ?? 4;
@@ -944,7 +944,7 @@
       return '<details class="builder-breaks builder-targets"'+(options.step==="targets" || added.length ? ' open':'')+'><summary>Season targets and recovery weeks</summary>'+
         '<div><div class="target-fields">'+input("Recovery every (weeks)",limit("recoveryEvery",settings.recoveryEvery ?? 4,2,8))+
         input("Build step (% of weekly budget)",limit("buildStep",settings.buildStep ?? 8,0,20,"any"))+
-        input("Recovery volume reduction (%)",limit("recoveryCut",settings.recoveryCut ?? 42,10,70,"any"))+
+        input("Recovery volume reduction (%)",limit("recoveryCut",settings.recoveryCut ?? planner.defaultRecoveryCut,10,70,"any"))+
         input("Planning speed (km/h)",limit("speedKmh",settings.speedKmh,3,80,"any"))+'</div>'+
         '<p class="builder-hint">Build weeks step up to your weekly time budget. Distance estimates use your planning speed or the previous 90 days of cycling before the plan.</p>'+
         rows+'<button type="button" class="button" data-add-target>Add custom week</button>'+
@@ -966,7 +966,7 @@
 
     function readTargets(form) {
       const settings={};
-      for (const [key,defaultValue] of [["recoveryEvery",4],["buildStep",8],["recoveryCut",42],["speedKmh",null]]) {
+      for (const [key,defaultValue] of [["recoveryEvery",4],["buildStep",8],["recoveryCut",planner.defaultRecoveryCut],["speedKmh",null]]) {
         const field=form.elements[key];
         if (field.value!=="" && Number(field.value)!==defaultValue) settings[key]=Number(field.value);
       }
