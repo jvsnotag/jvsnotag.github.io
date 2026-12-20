@@ -114,13 +114,17 @@
     if (workoutId && !previous) throw new Error("The selected workout moved. Reopen it on the calendar.");
     const plan = adaptive.planForDate(adaptive.seasonPlans(state.settings || {}),date);
     const availability = adaptive.dayAvailability(plan,date);
+    const evidence = weekEvidence(state.activities,date,today,state.settings?.ftp,adaptive);
+    if (availability?.timeOff || occupying.some(adaptive.isAwayMarker)) {
+      const blocked="This date is reserved for time off. Choose another date or edit the break.";
+      const workout={type:"rest",date,minutes:0,title:"Time away"};
+      return {workout,previous,workouts:state.workouts,blocked,evidence,changedElsewhere:[]};
+    }
     const protectedDay = previous && (previous.fixed || previous.done || previous.pinned || previous.estimated===false ||
       previous.followUp?.choice==='replace' || previous.type === 'race' || previous.type==='strength');
     const blocked = !structured && occupying.length>1 ? "This date already has multiple sessions." : protectedDay ? "This date has a protected session." :
       state.activities.some(a=>a.date===date && adaptive.isRecordedRide(a)) ? "This date already has a recorded ride." :
-      availability?.timeOff ? "Your plan reserves this date for time off." :
       previous?.type==='rest' || (!previous && availability?.minutes===0) ? "Your plan reserves this date for rest." : "";
-    const evidence = weekEvidence(state.activities,date,today,state.settings?.ftp,adaptive);
     const phase = previous?.phase || state.workouts.filter(w=>w.date>=dayOffset(date,-6) && w.date<=date && w.phase)
       .sort((a,b)=>b.date.localeCompare(a.date))[0]?.phase || "";
     const decisionRows=[];
@@ -196,8 +200,8 @@
         el('title').textContent=library.displayTitle(workout);
         el('metrics').textContent=`${workout.minutes} min · ${stress} estimated TSS`;
         el('notes').textContent=workout.notes || '';
-        const why=window.RideWorkoutWhy?.render(workout,{preview:shown,ftp:getState().settings.ftp});
-        if (why && !blocked) el('why').innerHTML=why;
+        const why=!blocked && window.RideWorkoutWhy?.render(workout,{preview:shown,ftp:getState().settings.ftp});
+        if (why) el('why').innerHTML=why;
         else el('why').textContent=blocked ? "" : [shown.focusReason,shown.durationNote,shown.progressNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(' ');
         el('week').textContent=`${evidence.count} recorded ${evidence.count===1?'activity':'activities'} and ${evidence.load} estimated load points in the seven days through ${evidence.end}.`;
         const other = changedElsewhere.length;

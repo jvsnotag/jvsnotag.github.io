@@ -652,7 +652,12 @@
       '<span>'+(planned?"Planned":"Recorded")+'</span><strong>'+duration(time)+'</strong>'+
       '<span>'+(!planned && totals.estimated?"≈":"")+number(stress)+' TSS</span>' : '—')+'</div>';
   }
-  function listSchedule(start,end,activities,recordedStarts,matches) {
+  function calendarRows() {
+    const {isAwayMarker,isPaused}=window.RideAdaptive;
+    const away=new Set(state.workouts.filter(isAwayMarker).map(w=>w.date));
+    return state.workouts.filter(w=>!isPaused(w) && (w.type!=="rest" || !away.has(w.date) || isAwayMarker(w)));
+  }
+  function listSchedule(start,end,activities,recordedStarts,matches,rows) {
     const days=new Map();
     function add(date,card) {
       if (date<start || date>end) return;
@@ -678,7 +683,7 @@
       place(stamp?.date || a.date,stamp?.time,a.minutes,
         actualCard(a,match?.plan,stamp?.time || "",false));
     }
-    for (const w of state.workouts) {
+    for (const w of rows) {
       if (matches.has(w.id) || replaced(w)) continue;
       place(w.date,w.plannedRide?.startTime,w.minutes,planCard(w,false,matches));
     }
@@ -749,10 +754,10 @@
     $("#calendar-period-label").textContent=mode==="week" ?
       startLabel+' – '+fmt(end,{month:"short",day:"numeric",year:"numeric"}) : fmt(selected,{month:"long",year:"numeric"});
     const days=Array.from({length:7},(_,i)=>P.addDays(start,i));
-    const plans=byDate(state.workouts),
+    const rows=calendarRows(), plans=byDate(rows),
       acts=byDate(activities, a => recordedStarts.get(a.id)?.date || window.RideAdaptive.recordedRideStart(a)?.date || a.date);
     const wellness=detailed?byDate(api.reportWellness()):new Map();
-    const schedule=list ? listSchedule(start,end,activities,recordedStarts,matches) : null;
+    const schedule=list ? listSchedule(start,end,activities,recordedStarts,matches,rows) : null;
     const daily=[];
     let weekRows="",selectedSessions="",selectedWeek="",weekCount=0;
     let html=monthGrid?'<div class="weekday calendar-stats-heading">'+(compact?"Week":"Week stats")+'</div>':"";
@@ -1365,7 +1370,7 @@
       steps.map(step=>'<li>'+escape(step)+'</li>').join("")+'</ol></details>';
   }
   function canDeleteRide(workout) {
-    if (!canEdit() || !workout || workout.done || workout.estimated===false || replaced(workout) ||
+    if (!canEdit() || !workout || window.RideAdaptive.isPaused(workout) || workout.done || workout.estimated===false || replaced(workout) ||
         (workout.type==="rest" && !workout.adaptive) ||
         (workout.plannedRide && plannedMatches().has(workout.id))) return false;
     if (workout.type!=="race") return true;
@@ -1402,8 +1407,21 @@
       }
     };
   }
+  function openTimeAway(editDate) {
+    window.RideTimeAway.open({state,today,selected,editDate,modal,modalHead,applyPlan,replan,
+      toast:notify,undo:scheduleUndo,close,escape,fmt});
+  }
+  function overlapsBreak(w,date) {
+    const A=window.RideAdaptive,plans=A.seasonPlans(state.settings);
+    return A.isAway(state.workouts,plans,date) ||
+      (A.spansMidnight(w) && A.isAway(state.workouts,plans,P.addDays(date,1)));
+  }
   function planDetails(id) {
     const w=state.workouts.find(x=>x.id===id); if(!w)return;
+    if (window.RideAdaptive.isAwayMarker(w) || window.RideAdaptive.isPaused(w)) {
+      if (canEdit() && w.date>=today) return openTimeAway(w.date);
+      return modal(modalHead("Time away",weekday(w.date))+'<p>This date is reserved for time away.</p>');
+    }
     const moveButton='<button class="button primary" type="submit" form="move-session">Preview move</button>';
     if (w.plannedRide) {
       const actual=plannedMatches().get(w.id);
@@ -1589,7 +1607,8 @@
     const plan=workoutPlan(w);
     const prep=window.RideAdaptive.preparationDays(original,window.RideAdaptive.seasonPlans(state.settings));
     const preRace=prep.has(Date.parse(target+"T00:00:00Z")/86400000);
-    const moved=P.reschedule(original,id,target,today,{startDate:plan?.startDate,endDate:plan?.eventDate,preRace,
+    const moved=overlapsBreak(w,target) ? {error:"This ride overlaps time away. Pick another date or edit your break."} :
+      P.reschedule(original,id,target,today,{startDate:plan?.startDate,endDate:plan?.eventDate,preRace,
       matches,additionalTo,pinPrescription:keepDose});
     if(moved.error){modal(modalHead("Schedule adjustment","Move unavailable")+'<div class="dialog-body">'+notice(moved.error)+'<div class="dialog-actions"><button class="button" data-workout="'+escape(id)+'">Choose another date</button><button class="button primary" data-close>Close</button></div></div>');return;}
     const projected=replan(moved.workouts);
@@ -1729,6 +1748,10 @@
         ifactor:Number(fields.factor.value),fixed:true,estimated:true,plannedRide:{startTime,kind}};
       delete ride.tss;
       ride.tss=P.stress(ride);
+      if (overlapsBreak(ride,date)) {
+        $("#ride-error").textContent="This ride overlaps time away. Pick another date or edit your break.";
+        return;
+      }
       reviewPlannedRide(existing,ride,fields.replaceId.value,Number(fields.repeat?.value || 1));
     });
   }
@@ -1749,7 +1772,7 @@
     for (let i=1;i<repeat;i++) {
       const day=P.addDays(date,7*i);
       if (workouts.some(w=>w.date===day && (w.plannedRide?.startTime===ride.plannedRide.startTime || w.type==="race")) ||
-          window.RideAdaptive.dayAvailability(window.RideAdaptive.planForDate(window.RideAdaptive.seasonPlans(state.settings),day),day)?.timeOff) {
+          overlapsBreak(ride,day)) {
         skipped++;
         continue;
       }
@@ -2227,6 +2250,7 @@
         }});
       return;
     }
+    if (b.id==="time-away-open" && canEdit()) {openTimeAway();return;}
     if (b.id==="planned-ride-open" && canEdit()) {plannedRideEditor(null);return;}
     if (b.dataset.removePlan && canEdit()) {reviewPlanRemoval(b.dataset.removePlan);return;}
     if (b.dataset.planMode && canEdit()) {window.RidePlanBuilder.open(state,api,{mode:b.dataset.planMode,planId:b.dataset.planId,step:b.dataset.planStep});return;}

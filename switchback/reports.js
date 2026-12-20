@@ -639,7 +639,7 @@
     const hasLoad=recent.some(r=>P.positive(r.minutes) || P.positive(r.tss));
     const hasRecent=recent.some(r=>r.date>=P.offset(today,-7));
     const usable=hasRecent || evaluable.length>=2 || (hasLoad && signal.level!=="normal");
-    const scheduledToday=forecast.workouts.filter(w=>w.date===today);
+    const scheduledToday=forecast.workouts.filter(w=>w.date===today && !window.RideAdaptive.isPaused?.(w));
     const plannedRest=scheduledToday.length>0 && scheduledToday.every(w=>
       w.type==="rest" && (w.adaptive?.base?.type || w.type)==="rest");
     if (plannedRest) {

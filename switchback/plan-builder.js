@@ -27,7 +27,9 @@
     const date=/^(?:builder|plan)-(\d{4}-\d{2}-\d{2})(?:-\d+)?$/.exec(w.id)?.[1];
     return !!date && date!==w.date;
   };
-  const isProtected = w => manuallyMoved(w) || w.done || w.fixed || w.type === "race" || w.pinned || w.plannedRide || w.followUp ||
+  // A paused prescription belongs to its plan. Its temporary lock prevents
+  // sync or dragging from reinstating it, but the plan can still be rebuilt.
+  const isProtected = w => manuallyMoved(w) || w.done || (w.fixed && !adaptive.isPaused(w)) || w.type === "race" || w.pinned || w.plannedRide || w.followUp ||
     w.estimated === false || !generatedId(w.id);
   const sumMinutes = rows => rows.reduce((sum,row) => sum + (Number(row.minutes) || 0), 0);
   const validId = value => typeof value==="string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
@@ -140,7 +142,8 @@
   // Anchor a contiguous, phased block at its scheduled goal; a standalone race
   // or an unrelated set of hand-entered rides is insufficient evidence.
   function inferPlans(state,saved) {
-    const rows=state.workouts.filter(w=>!w.planId && generatedId(w.id) && w.phase && !saved.some(p=>within(w.date,p))).sort(byDate);
+    const rows=state.workouts.filter(w=>!w.planId && generatedId(w.id) && w.phase && !saved.some(p=>within(w.date,p)))
+      .map(w=>adaptive.isPaused(w) ? {...w,...w.adaptive.base} : w).sort(byDate);
     const inferred=[];
     let block=[];
     for (const w of rows) {
@@ -345,11 +348,11 @@
     return parts.join(" ");
   }
 
-  function constraintText({constraint,limit,adjustment}) {
+  function constraintText({constraint,limit,adjustment,skipped}) {
     const {target,used,needed,unit,speed}=constraint;
     return (used ? `With ${rounded(used)} of ${rounded(target)} ${unit} committed, the remaining weekly ${limit} budget is ${rounded(target-used)} ${unit}. ` :
       `The remaining weekly ${limit} budget is ${rounded(target)} ${unit}. `)+
-      `New rides need ${rounded(needed)} ${unit}`+(speed ? ` at ${rounded(speed)} km/h` : "")+
+      (skipped ? "Before time off, new rides need " : "New rides need ")+`${rounded(needed)} ${unit}`+(speed ? ` at ${rounded(speed)} km/h` : "")+
       `, so each keeps ${percent(adjustment)} of its time.`;
   }
 
@@ -391,6 +394,8 @@
     rows.push([w.adaptive?"Original time":"Time available",portion+
       (scale!==1 ? ` ${w.phase} uses ${percent(scale)} of that share, or ${rounded(requested)} min.` : "")]);
     if (live && decision.limit) rows.push(["Weekly constraint",constraintText(decision)]);
+    if (live && decision.skipped) rows.push(["Time away",
+      `Your break removes ${decision.skipped} min of riding this week. The remaining rides keep their original share of the week.`]);
     if (live) {
       const adjusted=requested*decision.adjustment;
       const reduction=decision.limit ? `${rounded(requested)} min × ${percent(decision.adjustment)} leaves about ${rounded(adjusted)} min. ` : "";
@@ -412,6 +417,9 @@
     validate(config,today);
     const plans=listPlans(state,today);
     const plan=normalize(config,state);
+    const awayDates=new Set(state.workouts.filter(adaptive.isAwayMarker).map(w=>w.date));
+    if (plan.events.some(e=>adaptive.isAway(state.workouts,[plan],e.date)))
+      throw Error("An event falls during time off. Change its date or edit the break before building the plan.");
     const previous=plans.find(p=>p.id===plan.id);
     const otherPlans=plans.filter(p=>p!==previous);
     const overlap=otherPlans.find(p=>p.startDate<=plan.eventDate && p.eventDate>=plan.startDate);
@@ -453,7 +461,13 @@
     // Past events that were deliberately moved/removed must never create a
     // second copy of completed history, even when their date is outside a shortened plan.
     if (plan.events.some(e=>e.date<today && !rowByEvent.has(e.id))) throw Error("Choose an existing calendar event for a past date.");
-    const protectedDates=new Set(retained.map(w=>w.date));
+    const onBreak=date=>within(date,plan) && (awayDates.has(date) || plan.timeOff.some(r=>r.startDate<=date && date<=r.endDate));
+    const conflict=retained.find(w=>w.date>=today && !w.done && !matches.has(w.id) && w.minutes>0 &&
+      w.type!=="rest" && w.followUp?.choice!=="replace" &&
+      (onBreak(w.date) || (adaptive.spansMidnight(w) && onBreak(addDays(w.date,1)))) &&
+      (w.plannedRide || w.followUp || !adaptive.recordingsMayReplace(w,unlinked.get(w.date)||[])));
+    if (conflict) throw Error("A protected session on "+conflict.date+" falls during time off. Move the session or change your dates.");
+    const protectedDates=new Set(retained.filter(w=>!adaptive.isAwayMarker(w)).map(w=>w.date));
     const generated=[];
     function append(date,phase,workout,preferred) {
       const base=preferred || "builder-"+date;
@@ -461,7 +475,9 @@
       for(let suffix=2;ids.has(id);suffix++) id=base+"-"+suffix;
       ids.add(id);
       const row={...workout,id,date,phase,planId:plan.id,estimated:true};
-      generated.push(row);
+      // Keep the normal prescription so canceling a calendar break restores
+      // the latest version of this plan, including any schedule changes.
+      generated.push(awayDates.has(date) ? adaptive.pauseForAway(row) : row);
       return row;
     }
     for (const e of plan.events) {
@@ -517,12 +533,14 @@
         const date=addDays(week,i);
         if (date<from || date>plan.eventDate || eventDates.has(date) || recorded.has(date) || protectedDates.has(date)) continue;
         const off=plan.timeOff.some(r=>date>=r.startDate && date<=r.endDate);
-        const phase=off ? "Time off" : carryRecovery ? "Recovery" : override?.phase || macroPhase(date,plan,plan.events);
-        const slot=off ? undefined : scheduled.get(dateDay(date));
+        // Calculate each slot's normal share before removing days away. A tight
+        // weekly target must not redistribute missed load to the other days.
+        const phase=carryRecovery ? "Recovery" : override?.phase || macroPhase(date,plan,plan.events);
+        const slot=scheduled.get(dateDay(date));
         const scale=cycleScale(phase,index,plan.targets);
         const share=slot ? weekBudget*slot.minutes/total : 0;
         const requested=slot ? Math.min(slot.minutes,share*scale) : 0;
-        available.push({date,phase,slot,share,scale,requested});
+        available.push({date,phase,slot,share,scale,requested,off});
       }
       const requested=available.reduce((sum,r)=>sum+r.requested,0);
       const allowance=Math.max(0,Math.min(weekBudget,override?.minutes ?? Infinity)-(reserved.get(week)||0));
@@ -543,9 +561,19 @@
         {target:override.load,used:committedLoad.get(week)||0,needed:requestedLoad,unit:"TSS"} :
         limit==="distance" ? {target:override.km,used:committedDistance.get(week)||0,needed:speed*requested/60,unit:"km",speed} :
         {target:Math.min(weekBudget,override?.minutes ?? Infinity),used:reserved.get(week)||0,needed:requested,unit:"min"});
+      const slotMinutes=row=>5*Math.floor(row.requested*adjustment/5);
+      const skipped=decisions && available.reduce((sum,row)=>{
+        if (!row.off && !awayDates.has(row.date)) return sum;
+        const minutes=slotMinutes(row);
+        return sum+(minutes>=10 ? minutes : 0);
+      },0);
       for (const row of available) {
         const {date,phase,slot}=row;
-        const minutes=5*Math.floor(row.requested*adjustment/5);
+        if (row.off) {
+          append(date,"Time off",session(null,0,"Time off",plan));
+          continue;
+        }
+        const minutes=slotMinutes(row);
         const role=slot?.role==="long" && phase==="Taper" ? "endurance" : slot?.role;
         const ride=session(role,minutes,phase,plan,slot?.mode);
         if (slot && ride.minutes) {
@@ -554,11 +582,12 @@
           ride.maxMinutes=capped ? ride.minutes : slot.minutes;
         }
         const created=append(date,phase,ride);
+        if (awayDates.has(date)) continue;
         // These inputs belong to this preview only. Keep them out of the
         // calendar, workout exports and sync payloads.
         if (decisions && slot && ride.minutes) decisions.set(created.id,{
           id:created.id,phase,date,budget,carryRecovery,slot:slot.minutes,weekBudget,share:row.share,scale:row.scale,
-          requested:row.requested,adjustment,constraint,
+          requested:row.requested,adjustment,constraint,skipped,
           limit:adjustment<1 ? limit : null,minutes
         });
       }
@@ -586,9 +615,14 @@
       personalized:appliedFocuses.size,replaced:state.workouts.length-retained.length,protectedCount:retained.filter(w=>within(w.date,plan)).length};
   }
 
+  function visibleRows(workouts) {
+    const away=new Set(workouts.filter(adaptive.isAwayMarker).map(w=>w.date));
+    return workouts.filter(w=>w.type!=="rest" || !away.has(w.date) || adaptive.isAwayMarker(w));
+  }
+
   function weekRows(workouts,start,end) {
     const weeks = new Map();
-    for (const w of workouts) {
+    for (const w of visibleRows(workouts)) {
       if (w.date < start || w.date > end) continue;
       const date = monday(w.date);
       if (!weeks.has(date)) weeks.set(date,{date,phase:"",minutes:0,load:0,phases:new Map()});
@@ -618,6 +652,7 @@
   // scheduled load, while an upload changes recorded load exactly once.
   function annualDays(state,plan,activities=state.activities,sport="cycling") {
     const days=new Map();
+    const awayDates=new Set(state.workouts.filter(adaptive.isAwayMarker).map(w=>w.date));
     const overrides=new Map((plan.targets?.weeks || []).map(row=>[row.week,row]));
     const scheduled=new Map(plan.schedule.map(row=>[row.day,row]));
     const events=new Map(plan.events.map(e=>[e.date,e]));
@@ -635,8 +670,8 @@
       const week=monday(date), index=distance(first,week)/7;
       const event=events.get(date), slot=scheduled.get(dateDay(date));
       const legacy=original.get(date);
-      const off=plan.timeOff.some(t=>date>=t.startDate && date<=t.endDate);
-      const phase=off ? "Time off" : overrides.get(week)?.phase || legacy?.find(w=>w.phase)?.phase || macroPhase(date,plan,plan.events);
+      const off=awayDates.has(date) || plan.timeOff.some(t=>date>=t.startDate && date<=t.endDate);
+      const phase=overrides.get(week)?.phase || legacy?.find(w=>w.phase)?.phase || macroPhase(date,plan,plan.events);
       const target=zero();
       if (event) {
         target.minutes=event.minutes;
@@ -648,14 +683,14 @@
           target.minutes+=base.minutes || 0;
           target.load+=stress(base);
         }
-      } else if (!off && slot && plan.source!=="calendar") {
+      } else if (slot && plan.source!=="calendar") {
         const minutes=5*Math.floor(Math.min(slot.minutes,weeklyCap*slot.minutes/sumMinutes(plan.schedule)*cycleScale(phase,index,plan.targets))/5);
         const w=session(slot.role,minutes,phase,plan,slot.mode);
         target.minutes=w.minutes;
         target.load=stress(w);
       }
       target.km=target.minutes>0 && !speed ? null : target.minutes*speed/60;
-      days.set(date,{date,phase,event,target,scheduled:zero(),actual:zero()});
+      days.set(date,{date,phase:off ? "Time off" : phase,event,target,scheduled:zero(),actual:zero()});
     }
     for (const override of overrides.values()) {
       const week=[...days.values()].filter(d=>monday(d.date)===override.week);
@@ -665,11 +700,14 @@
         week.forEach((row,i)=>{row.target[key]=override[key]*(total ? basis[i]/total : 1/week.length);});
       }
     }
+    // Drop the original share after allocation, even for an override week.
+    // Actual recordings, including exercise while away, stay visible below.
+    for (const row of days.values()) if (row.phase==="Time off") row.target=zero();
     // Supplementary sport targets recur on their chosen weekday. This keeps
     // month boundaries exact and does not turn a running goal into a bike ride.
     if (sport!=="cycling") for (const row of days.values()) {
       if (sport!=="all") row.target=zero();
-      if (plan.timeOff.some(t=>row.date>=t.startDate && row.date<=t.endDate)) continue;
+      if (row.phase==="Time off") continue;
       for (const goal of plan.targets?.sports || []) if ((sport==="all" || goal.sport===sport) && dateDay(row.date)===goal.day) {
         for (const key of Object.keys(measureNames)) if (row.target[key]!==null) row.target[key]+=goal[key] || 0;
       }
@@ -993,11 +1031,15 @@
     }
 
     function breaksPanel() {
+      const calendar=adaptive.awayPeriods(state.workouts)
+        .filter(r=>r.startDate<=draft.eventDate && r.endDate>=draft.startDate)
+        .map(r=>r.startDate===r.endDate ? display(r.startDate) : display(r.startDate)+" – "+display(r.endDate));
       const breaks = draft.timeOff.map((b,i)=>'<div class="builder-time-off" data-break-row="'+i+'">'+
         input("First day off",'type="date" name="breakStart" required value="'+esc(b.startDate)+'"')+
         input("Last day off",'type="date" name="breakEnd" required value="'+esc(b.endDate)+'"')+
         '<button type="button" class="builder-link" data-remove-break="'+i+'">Remove</button></div>').join("");
-      return '<details class="builder-breaks"'+(breaks?' open':'')+'><summary>Time off'+(breaks?' ('+draft.timeOff.length+')':'')+'</summary>'+
+      return '<details class="builder-breaks"'+(breaks || calendar.length?' open':'')+'><summary>Time off'+(breaks?' ('+draft.timeOff.length+')':'')+'</summary>'+
+        (calendar.length ? '<p class="builder-hint">Your calendar already reserves '+esc(calendar.join(", "))+'. Edit these dates in Calendar → Time away.</p>' : '')+
         '<div>'+breaks+'<button type="button" class="button" data-add-break>Add time off</button></div></details>';
     }
     function readPage(form) {
@@ -1080,7 +1122,7 @@
       const plan=result.plan;
       const weeks=weekRows(workouts,plan.startDate,plan.eventDate);
       const byWeek = new Map(weeks.map(w=>[w.date,[]]));
-      for (const w of workouts) {
+      for (const w of visibleRows(workouts)) {
         if (w.date>=plan.startDate && w.date<=plan.eventDate) byWeek.get(monday(w.date))?.push(w);
       }
       const rows = weeks.map(w=>{

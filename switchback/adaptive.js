@@ -141,7 +141,7 @@
       const date = new Date((monday + offset) * DAY).toISOString().slice(0,10);
       const bucket = dates.get(date);
       if (!bucket) continue;
-      const scheduled = bucket.planned.map(i => workouts[i]);
+      const scheduled = bucket.planned.map(i => workouts[i]).filter(w=>!isPaused(w));
       if (scheduled.some(w => w.phase && w.phase !== "Recovery" && w.phase !== "Time off" && !rollover.has(w))) return null;
       if (scheduled.some(w => w.phase === "Recovery")) recoveryDays++;
       for (const w of scheduled) {
@@ -671,6 +671,177 @@
     return plans.find(plan => plan.startDate <= date && date <= plan.eventDate);
   }
 
+  // A calendar break is a set of fixed zero-duration dates. This representation
+  // works on older saved boards, without requiring a season or a new schema.
+  // While away, the normal adaptation baseline preserves the editable workout.
+  const pauseReason="Time away on your calendar. Changing the dates restores eligible future workouts.";
+  const isAwayMarker=w=>w?.type==="rest" && w.fixed===true && w.phase==="Time off" && w.id==="away-"+w.date;
+  const isPaused=w=>w?.type==="rest" && w.fixed===true && w.adaptive?.reason===pauseReason;
+  const covered=(span,date)=>span.startDate<=date && date<=span.endDate;
+  function isAway(workouts,plans,date) {
+    return workouts.some(w=>w.date===date && isAwayMarker(w)) || plans.some(p=>p.timeOff?.some(span=>covered(span,date)));
+  }
+  function spansMidnight(w) {
+    if (!w.plannedRide?.startTime) return false;
+    const [h,m]=w.plannedRide.startTime.split(":").map(Number);
+    return h*60+m+w.minutes>1440;
+  }
+  function coalesce(spans) {
+    const result=[];
+    for (const next of spans.sort((a,b)=>a.startDate.localeCompare(b.startDate))) {
+      const last=result.at(-1);
+      if (!last || dayNumber(next.startDate)>dayNumber(last.endDate)+1) result.push({...next});
+      else if (next.endDate>last.endDate) last.endDate=next.endDate;
+    }
+    return result;
+  }
+  function awayPeriods(workouts) {
+    return coalesce(workouts.filter(isAwayMarker).map(w=>({startDate:w.date,endDate:w.date})));
+  }
+  function pauseForAway(w) {
+    if (w.fixed || w.done || w.plannedRide || w.pinned || w.type==="race" || w.estimated===false ||
+        w.followUp || (w.adaptive?.base || w).type==="rest") return w;
+    const paused=materialize(w,w.adaptive?.base || dose(w),
+      {type:"rest",title:"Time away",minutes:0,ifactor:0,tss:0},"rest",pauseReason);
+    return {...paused,fixed:true};
+  }
+  function editAway(workouts,{today,from,to,previous,activities=[],timeZone,plans=[]}) {
+    const valid=d=>typeof d==="string" && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+      Number.isInteger(dayNumber(d)) && planner.addDays(d,0)===d;
+    const remove=previous && from==null && to==null;
+    if (previous && (!awayPeriods(workouts).some(p=>p.startDate===previous.startDate && p.endDate===previous.endDate) ||
+        previous.endDate<today)) throw Error("This period has changed. Reopen Time away.");
+    if (!remove && (!valid(from) || !valid(to) || to<from || to<today || (from<today && from!==previous?.startDate)))
+      throw Error("Choose a valid start and end date. Past dates stay unchanged.");
+    if (!remove && dayNumber(to)-dayNumber(from)>=366) throw Error("Choose a period of up to 366 days.");
+    const days=new Set();
+    if (!remove) {
+      for (let i=dayNumber(from<today ? today : from);i<=dayNumber(to);i++)
+        days.add(new Date(i*DAY).toISOString().slice(0,10));
+    }
+    const recorded=new Set(activities.filter(isRecordedRide).map(a=>recordedDay(a,timeZone)));
+    const remaining=[],markers=new Set();
+    for (const w of workouts) {
+      if (isAwayMarker(w)) {
+        if (previous && w.date>=today && covered(previous,w.date) && !days.has(w.date)) continue;
+        markers.add(w.date);
+        remaining.push(w);
+        continue;
+      }
+      const active=w.date>=today && !w.done && w.followUp?.choice!=="replace";
+      if (active && !isPaused(w) && (w.adaptive?.base || w).type!=="rest" &&
+          (days.has(w.date) || (spansMidnight(w) && days.has(planner.addDays(w.date,1)))) &&
+          (w.fixed || w.type==="race" || w.plannedRide || w.pinned || w.estimated===false || w.followUp))
+        throw Error("A protected session on "+w.date+" overlaps time away. Move it, unpin it or change the dates first.");
+      if (isPaused(w) && previous && active && covered(previous,w.date) && !days.has(w.date)) {
+        remaining.push(materialize({...w,fixed:false},w.adaptive.base,null));
+      } else if (days.has(w.date) && active && !recorded.has(w.date)) {
+        remaining.push(pauseForAway(w));
+      } else remaining.push(w);
+    }
+    for (const plan of plans) for (const event of plan.events || []) if (days.has(event.date))
+      throw Error("A plan event on "+event.date+" overlaps time away. Change the event or the dates first.");
+    const ids=new Set(remaining.map(w=>w.id));
+    for (const date of days) if (!markers.has(date)) {
+      const id="away-"+date;
+      if (ids.has(id)) throw Error("A calendar entry already uses this time-away ID. Reopen the calendar.");
+      remaining.push({id,date,type:"rest",title:"Time away",phase:"Time off",fixed:true,minutes:0,ifactor:0,tss:0});
+    }
+    if (!remove && awayPeriods(remaining).some(p=>covered(p,from) && dayNumber(p.endDate)-dayNumber(p.startDate)>=366))
+      throw Error("Adjacent dates form one period. Keep it within 366 days.");
+    return remaining.sort((a,b)=>a.date.localeCompare(b.date));
+  }
+
+  function trainingBreaks(workouts,plans) {
+    return coalesce(awayPeriods(workouts).concat(plans.flatMap(p=>p.timeOff || [])));
+  }
+
+  // Model return windows in local calendar days. They are independent of
+  // Monday and of the season/year boundary. The weights are planning defaults,
+  // not estimates of a rider's physiological loss or injury risk.
+  function returnWindows(periods,rides,weekOf,start) {
+    const windows=new Map();
+    for (const span of periods) {
+      const first=dayNumber(span.startDate), last=dayNumber(span.endDate);
+      const length=last-first+1;
+      if (length<3 || last+14<start) continue;
+      const through=Math.min(weekOf(start),weekOf(first));
+      const baseline=cyclingBaseline(rides,through);
+      // Two comparable long rides are stronger evidence than a single outlier.
+      const longDays=new Map();
+      for (const r of rides) {
+        if (r.day>=first || r.day<Math.min(first,start)-42 || !(r.effort>0 && r.effort<=.75)) continue;
+        longDays.set(r.day,Math.max(longDays.get(r.day) || 0,r.minutes));
+      }
+      const proven=[...longDays.values()].sort((a,b)=>b-a)[1];
+      const blocks=length>=14 ? [[.50,.35],[.75,.60]] : length>=7 ? [[.65,.42],[.90,.70]] : [[1,1]];
+      if (length>=28) {blocks[0]=[.35,.25];blocks[1]=[.55,.40];}
+      let previous;
+      for (let b=0;b<blocks.length;b++) {
+        const [volume,stress]=blocks[b];
+        const begin=last+1+b*7;
+        const window={length,begin,block:b+1,baseline,volume,stress,proven,previous,
+          minutes:0,load:0,byDay:new Map(),hard:false};
+        for (let i=0;i<(length<7?2:7);i++) windows.set(begin+i,window);
+        previous=window;
+      }
+    }
+    return windows;
+  }
+
+  // Book all recordings and fixed commitments first. The remaining budget is
+  // then spent in date order, never by moving or adding missed sessions.
+  function reserveReturn(window,day,minutes,load,hard) {
+    if (!(minutes>0)) return;
+    window.minutes+=minutes;
+    window.load+=load;
+    window.hard ||= hard || (minutes>=35 && load>=minutes/.6*.82**2);
+    window.byDay.set(day,(window.byDay.get(day) || 0)+minutes);
+  }
+
+  function returnDose(window,day,ride) {
+    if (!window || ride.type==="rest" || !positive(ride.minutes)) return null;
+    const {length,begin,block,baseline,volume,stress,proven}=window;
+    const completed=[...window.byDay.keys()].filter(d=>d<day).length;
+    const dailyUsed=window.byDay.get(day) || 0;
+    const first=block===1, prolonged=length>=14;
+    // A forecast may assume the first week's rides take place. As those dates
+    // pass only actual rides count. A missed return week cannot unlock intervals.
+    const firstDays=window.previous?.byDay.size || 0;
+    const rebuilding=!first && !prolonged && firstDays>=2;
+    const early=first ? (completed<2 || day-begin<3) : firstDays+completed<2;
+    const longCap=proven ? (rebuilding ? Math.min(210,5*Math.floor(proven*1.2/5)) :
+      Math.min(prolonged && first ? 120 : 165,5*Math.floor(proven*.85/5))) : 90;
+    const limit=early ? (completed===0 ? (prolonged?45:60) : completed===1 ? (prolonged?60:75) : 45) :
+      Math.max(60,longCap);
+    const maxIF=early ? (completed===0 ? .60 : completed===1 ? .62 : .55) : (first && prolonged ? .60 : .65);
+    const ifactor=Math.min(ride.ifactor || (ride.type==="recovery" ? .5 : maxIF),maxIF);
+    const timeLeft=baseline ? Math.max(0,baseline.minutes*volume-window.minutes) : Infinity;
+    const loadLeft=baseline ? Math.max(0,baseline.load*stress-window.load) : Infinity;
+    // Reintroduce at most one moderate quality session. A fixed effort or a
+    // recording uses that slot even when it falls later in the same window.
+    const quality=QUALITY.has(ride.type);
+    if (quality && rebuilding && !window.hard && ride.type!=="vo2" && ride.ifactor<=.82 &&
+        ride.minutes<=Math.min(90-dailyUsed,timeLeft) && planLoad(ride)<=loadLeft) return null;
+    const stressCap=Math.min(loadLeft,planLoad(ride));
+    const timeBudget=Math.max(0,Math.min(limit-dailyUsed,timeLeft));
+    const available=Math.min(timeBudget,stressCap*.6/(ifactor**2));
+    if (ride.minutes<=timeBudget && ride.ifactor<=maxIF && planLoad(ride)<=loadLeft &&
+        !QUALITY.has(ride.type) && !ride.structure) return null;
+    // Keep a structured aerobic prescription only if even its peaks are easy.
+    if (ride.structure && !QUALITY.has(ride.type) && ride.minutes<=timeBudget &&
+        planLoad(ride)<=loadLeft && ride.ifactor<=maxIF &&
+        library.blocks(ride.structure).every(s=>Math.max(s.from,s.to)<=100*maxIF)) return null;
+    const minutes=Math.min(ride.minutes,5*Math.floor((available+1e-8)/5));
+    const spin=ride.type==="recovery" || ifactor<=.55;
+    const workout=minutes<10 ? reducedDose(ride,"rest") :
+      {title:spin ? "Recovery spin" : "Return to endurance",type:spin?"recovery":"endurance",minutes,ifactor,
+        notes:spin ? RECOVERY : STEADY};
+    return {workout,details:{length,block,completed,limit,dailyUsed,maxIF,baseline,volume,stress,
+      early,rebuilding,firstDays,quality,hard:window.hard,
+      reservedMinutes:window.minutes,reservedLoad:window.load,proven}};
+  }
+
   function dayAvailability(plan, date) {
     if (plan?.timeOff?.some(span => span.startDate <= date && date <= span.endDate)) {
       return {minutes:0, timeOff:true};
@@ -710,6 +881,7 @@
     }
     const pinned = new Set(pinnedIds);
     const plans = seasonPlans(options);
+    const periods=trainingBreaks(workouts,plans);
     const racePrep = preparationDays(workouts, plans);
     const history = {acute:0, chronic:0, lastHard:-Infinity, hardStreak:0, priorLoad:0, twoDaysAgo:0, activeDays:0, lastDay:start - 112};
     const dates = new Map();
@@ -750,6 +922,12 @@
         aerobicDays.set(ride.day,ride.minutes);
       }
     }
+    // A calendar import can arrive after the break was saved. Apply the same
+    // pause to new flexible slots without rewriting historical or recorded days.
+    const blocked=new Set(workouts.filter(isAwayMarker).map(w=>w.date));
+    if (blocked.size) workouts=workouts.map(w=>
+      w.date>=today && blocked.has(w.date) && !pinned.has(w.id) && !dates.get(w.date)?.actuals.some(isRecordedRide)
+        ? pauseForAway(w) : w);
     const output = workouts.slice(), changes = [], reasonChanges = [], days = {};
     workouts.forEach((w, i) => {
       if (dayNumber(w.date) >= start - 112) on(w.date).planned.push(i);
@@ -776,6 +954,7 @@
     // extension. Completed dates use their real durations, including other sports.
     const weekOf = day => day - ((day + 3) % 7 + 7) % 7;
     const currentWeek = weekOf(start);
+    const returns=returnWindows(periods,recentRides,weekOf,start);
     const baseline = explanations && cyclingBaseline(recentRides,currentWeek);
     const cyclingWeek = {minutes:0,load:0,plannedMinutes:0,plannedLoad:0};
     const intenseDays = new Set();
@@ -795,10 +974,13 @@
     const dayMinutes = new Map();
     for (const [date, {actuals, planned, unlinked}] of dates) {
       const day = dayNumber(date), week = weekOf(day);
+      const window=returns.get(day);
+      if (window) for (const a of actuals) if (isRecordedRide(a)) reserveReturn(window,day,a.minutes,activityLoad(a,ftp));
       let minutes = actuals.reduce((sum, a) => sum + (a.minutes || 0), 0);
       for (const i of planned) {
         const w = workouts[i];
         if (!includePrescription(w, day, unlinked)) continue;
+        if (window && (isPinned(w) || day<start) && ridePrescription(w)) reserveReturn(window,day,w.minutes,planLoad(w),demandingRide(w));
         minutes += (isPinned(w) || day < start ? w : w.adaptive?.base || w).minutes;
       }
       dayMinutes.set(day, minutes);
@@ -822,7 +1004,9 @@
       const dailyLimit = dayAvailability(plan, date)?.minutes ?? Infinity;
       const race = racePrep.get(day);
       const currentFlags = date === today ? flags : [];
-      const returning = day >= start && day <= start + 2 && returnFromBreak;
+      const window=returns.get(day);
+      const nearBreak=periods.some(p=>dayNumber(p.startDate)<=day+7 && dayNumber(p.endDate)>=weekOf(day));
+      const returning = !window && day >= start && day <= start + 2 && returnFromBreak;
       const recoveryWindow = recoveryWindows.get(day);
       const signals = options.fatigueDetection === false ? {level:"normal", reason:"Fatigue detection is turned off."} :
         decision(history, day, approach, currentFlags, returning);
@@ -990,6 +1174,21 @@
                 ifactor:Math.min(doseNow.ifactor,capRide.ifactor)};
             }
           }
+          if (window && options.workoutSwap!==false && options.fatigueDetection!==false) {
+            const limited=returnDose(window,day,changed || base);
+            if (limited) {
+              changed=limited.workout;
+              if (sizing) sizing.returning=limited.details;
+              if (level==="normal") {
+                trigger={kind:"return"};
+                reason="";
+              }
+              level=changed.type==="rest" ? "rest" : "easy";
+              reason+=(reason?" ":"")+"After "+window.length+" days away, "+
+                (changed.type==="rest" ? "leave this slot free within the return budget." :
+                "build back with "+changed.minutes+" min at "+round(changed.ifactor*100)+"% FTP.");
+            }
+          }
           if (LEVELS.indexOf(level) > dayLevel) {
             days[date] = {...days[date], level, reason};
             dayLevel = LEVELS.indexOf(level);
@@ -1000,7 +1199,7 @@
             positive(w.maxMinutes) ? w.maxMinutes : Infinity, base.minutes + headroom);
           // A short week can still be intense. Give recorded hard efforts
           // priority over adding minutes based only on previous ride lengths.
-          const longer=!race && sinceOverrun>3 && !changed && level==="normal" && options.extension===true &&
+          const longer=!race && !window && !nearBreak && sinceOverrun>3 && !changed && level==="normal" && options.extension===true &&
             options.workoutSwap!==false && !packed && !(tomorrow?.hard || tomorrow?.load>=hardLimit) ?
             comparableRides(w,base,recentRides,day,history,maxMinutes) : [];
           if (longer.length>=3) {
@@ -1032,7 +1231,7 @@
           if (explanations && trigger && (changed || level==="normal")) {
             const previous=history.lastDay===day-1;
             // A same-dose replan keeps the existing row, not the temporary copy.
-            const pacer = day-start<=6 && !race && !flags.length && !returning && !w.followUp &&
+            const pacer = day-start<=6 && !race && !window && !flags.length && !returning && !w.followUp &&
               ["normal","extend"].includes(level) && result.type==="endurance" &&
               (!result.rideMode || result.rideMode==="indoor") && !/taper|race prep/i.test(w.phase || "") &&
               (!result.structure || result.structure.templateId==="generated-endurance") ?
@@ -1072,6 +1271,7 @@
         minutes += result.minutes || 0;
         if (ridePrescription(result)) {
           cyclingMinutes += result.minutes || 0;
+          if (window && day>=start && !isPinned(w)) reserveReturn(window,day,result.minutes,stress,demandingRide(result));
           if (baseline && weekOf(day)===currentWeek) {
             cyclingWeek.plannedMinutes+=result.minutes || 0;
             cyclingWeek.plannedLoad+=stress;
@@ -1124,5 +1324,5 @@
     }
     return {workouts:changes.length || reasonChanges.length ? output : workouts, changes, reasonChanges, days};
   }
-  return {replan, workoutVersions, restoreWorkoutVersion, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, recordedDay, inTimeZone, isRecordedRide, activityLoad, withPowerLoad, withRecordedFtp, wellnessSignals, defaults};
+  return {replan, trainingBreaks, awayPeriods, editAway, isAway, isPaused, isAwayMarker, spansMidnight, pauseForAway, workoutVersions, restoreWorkoutVersion, seasonPlans, planForDate, dayAvailability, preparationDays, matchPlannedRides, matchesFollowUp, recordingsMayReplace, unlinkedActivities, recordedRideStart, recordedDay, inTimeZone, isRecordedRide, activityLoad, withPowerLoad, withRecordedFtp, wellnessSignals, defaults};
 });

@@ -235,6 +235,7 @@
 
   function canReschedule(workout, today, matches) {
     return !!workout && workout.date >= today && !workout.done && workout.type !== "race" &&
+      !(workout.type==="rest" && workout.phase==="Time off") &&
       workout.followUp?.choice !== "replace" && (!workout.fixed || !!workout.plannedRide) && !matches?.has(workout.id);
   }
 
@@ -248,6 +249,8 @@
     if (targetDate < today) return fail("Choose today or a future date.");
     if ((options.startDate && targetDate < options.startDate) || (options.endDate && targetDate > options.endDate)) return fail("Choose a date within the plan.");
     if (selected.date === targetDate) return {workouts, changes: []};
+    if (workouts.some(w=>w.date===targetDate && w.type==="rest" && w.phase==="Time off"))
+      return fail("This date is reserved for time off. Choose another day or edit your break.");
     const blocked = new Set(options.blockedDates);
     if (blocked.has(targetDate) || blocked.has(selected.date)) return fail("One of these dates is unavailable.");
     const races = workouts.filter(item => item.type === "race");

@@ -1,0 +1,22 @@
+#dialog .away { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#dialog .away .field-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,11rem),1fr)); }
+#dialog .away .field, #dialog .away input { min-inline-size: 0; }
+#dialog .away input { inline-size: 100%; }
+#dialog .away h3 { margin: 1rem 0 .35rem; font-size: 1rem; }
+#dialog .away .muted { font-size: .9rem; }
+#dialog .away summary { min-height: 44px; padding-block: .65rem; font-weight: 600; cursor: pointer; }
+#dialog .away .button { min-height: 44px; }
+#dialog .away-list { list-style: none; padding: 0; margin: 0; }
+#dialog .away-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  border-top: 1px solid var(--line);
+  padding-block: .65rem;
+  font-size: .9rem;
+}
+#dialog .away-list li > span:first-child { flex: 1 1 11rem; min-width: 0; }
+#dialog .away-list small { display: block; color: var(--muted); font-size: .85rem; }
+#dialog .away-error { color: var(--error); font-weight: 600; }
+#dialog .away-error:empty { margin: 0; }

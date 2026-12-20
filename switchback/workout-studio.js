@@ -111,6 +111,8 @@
   function schedulePreview(state,template,options,today) {
     const {date,replaceId,remove=false,keep=false}=options;
     if (!validDate(date) || date<today) throw Error("Choose today or a future date.");
+    if (!remove && adaptive.isAway(state.workouts,adaptive.seasonPlans(state.settings || {}),date))
+      throw Error("This date is reserved for time off. Choose another date or edit the break.");
     const recorded=recordings(state);
     const previous=replaceId ? state.workouts.find(w=>w.id===replaceId) : null;
     if ((replaceId || remove) && (previous?.date!==date || !canEditScheduled(state,previous,today,recorded))) throw Error("This workout has moved or is protected. Reopen it from the calendar.");
@@ -444,14 +446,15 @@
       if (!api.canEdit()) return;
       if (!stillCurrent()) {api.notify("This workout changed. Reopen it to use the current version.");return;}
       if (fromCalendar && !draft) {chooseCalendarWorkout();return;}
-      const rows=state.workouts.filter(w=>w.date===date);
+      const rows=state.workouts.filter(w=>w.date===date && !adaptive.isPaused(w));
       const recorded=recordings(state);
       const candidates=rows.filter(w=>canEditScheduled(state,w,api.today,recorded));
       if (!target && !candidates.some(w=>w.id===replaceId)) replaceId="";
       const options={'':rows.length?"Add another workout":"Add a workout"};
       for (const w of candidates) options[w.id]="Replace "+w.title+" · "+api.duration(w.minutes);
       const availability=adaptive.dayAvailability(adaptive.planForDate(adaptive.seasonPlans(state.settings),date),date);
-      const notes=[availability?.timeOff?"Your plan has time off on this date.":availability?.minutes===0?"Your plan has a rest day on this date.":"",
+      const away=availability?.timeOff || rows.some(adaptive.isAwayMarker);
+      const notes=[away?"This date is reserved for time off. Choose another date or edit the break.":availability?.minutes===0?"Your plan has a rest day on this date.":"",
         (recorded.get(date)||[]).length?"This day includes a recorded ride. Adding a workout keeps it as a separate session.":""].filter(Boolean);
       const root=panel(fromCalendar?"Training calendar":"Schedule workout",draft.name,(fromCalendar?button("choose","Choose another workout"):"")+
         '<p class="studio-description">'+escape(fromCalendar?draft.description:library.focuses[draft.focus])+'</p>'+
@@ -467,7 +470,8 @@
       root.querySelector('[name="date"]').addEventListener("change",e=>{date=e.target.value;replaceId="";schedule();});
       root.querySelector('[name="replace"]').addEventListener("change",e=>{replaceId=e.target.value;});
       root.querySelector('[name="keep"]').addEventListener("change",e=>{keep=e.target.checked;});
-      bindDuration(root,setDuration,["review"]);
+      if (away) root.querySelector('[data-studio="review"]').disabled=true;
+      bindDuration(root,setDuration,away ? [] : ["review"]);
       click(root,"back",fromCalendar?api.close:()=>scheduleBack());click(root,"review",()=>review(false));
     }
     function review(remove) {

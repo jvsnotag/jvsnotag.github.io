@@ -219,7 +219,7 @@
     const {state,api}=ctx;
     const recorded=api.plannedMatches();
     const isRide=w=>w.minutes>0 && w.type!=="rest";
-    const rides=state.workouts.filter(w=>w.date>=api.today && (isRide(w) || (w.adaptive?.base && isRide(w.adaptive.base))) && !w.done &&
+    const rides=state.workouts.filter(w=>w.date>=api.today && !window.RideAdaptive?.isPaused?.(w) && (isRide(w) || (w.adaptive?.base && isRide(w.adaptive.base))) && !w.done &&
       w.followUp?.choice!=="replace" && !recorded.has(w.id)).sort((a,b)=>a.date.localeCompare(b.date) ||
       (a.plannedRide?.startTime || "24:00").localeCompare(b.plannedRide?.startTime || "24:00") || a.id.localeCompare(b.id));
     page=Math.min(page,Math.max(0,Math.ceil(rides.length/size)-1));

@@ -22,18 +22,20 @@
   <link rel="stylesheet" href="./accounts.css?v=794221b32f6de0ba">
   <link rel="stylesheet" href="./help.css?v=78584faed08f61ae">
   <link rel="stylesheet" href="./palette.css?v=596bc0b0085c4972">
-  <script defer src="./planner.js?v=21e8289fe56ec880"></script>
+  <script defer src="./planner.js?v=1196ba30eb96ca44"></script>
   <script defer src="./workout-library.js?v=f86c5360c19b92fd"></script>
-  <script defer src="./adaptive.js?v=7e5a37bdc92b718d"></script>
-  <script defer src="./plan-builder.js?v=a214352921bbef21"></script>
-  <script defer src="./workout-tools.js?v=f51a4c681dd8bf03"></script>
+  <script defer src="./adaptive.js?v=776baad057eb4e6b"></script>
+  <script defer src="./time-away.js?v=c0e7c76cdc49a3aa"></script>
+  <link rel="stylesheet" href="./time-away.css?v=da2caaf3675560ef">
+  <script defer src="./plan-builder.js?v=93cc1cdb0bf5e022"></script>
+  <script defer src="./workout-tools.js?v=dab12aa54489906c"></script>
   <script defer src="./smart-training.js?v=0665c7e436f43d1c"></script>
   <script defer src="./data.js?v=fbe7e3b9d00a2321"></script>
   <link rel="stylesheet" href="./reports.css?v=cfb7c3b16562f8c5">
   <link rel="stylesheet" href="./chart-inspector.css?v=d9d85dd3e09e9c09">
   <script defer src="./chart-inspector.js?v=cb88e599917ff0ca"></script>
   <script defer src="./performance.js?v=a460c3b4fb46dd23"></script>
-  <script defer src="./reports.js?v=71230d0793a75c15"></script>
+  <script defer src="./reports.js?v=7412720860d9af2e"></script>
   <link rel="stylesheet" href="./ride-analysis.css?v=8e9b4f617c86bee5">
   <link rel="stylesheet" href="./training-totals.css?v=59d085c75bf7be66">
   <link rel="stylesheet" href="./admin-console.css?v=b4dc0a1d42001971">
@@ -72,14 +74,14 @@
   <script defer src="./account-config.js?v=196088ef30de8b81"></script>
   <script defer src="./public-board.js?v=fefa28d32aa3bada"></script>
   <script defer src="./accounts.js?v=ce997e157a207fbc"></script>
-  <script defer src="./workout-studio.js?v=b203490995fb4346"></script>
+  <script defer src="./workout-studio.js?v=3bd62e9a306a55a3"></script>
   <script defer src="./ride-profile.js?v=ee0296ce51f523c5"></script>
-  <script defer src="./workout-why.js?v=5c62883ab0f60013"></script>
+  <script defer src="./workout-why.js?v=c5090bdcd1a53ef6"></script>
   <script defer src="./ride-report.js?v=e01f2f68ca49a48d"></script>
-  <script defer src="./workout-workspace.js?v=2d39b28aabdd2916"></script>
+  <script defer src="./workout-workspace.js?v=a20e6ec89752a15c"></script>
   <script defer src="./calendar-weather.js?v=830f95a5af77e773"></script>
   <script defer src="./admin-console.js?v=51440fc27bd8ef6f"></script>
-  <script defer src="./app.js?v=a48889788be77827"></script>
+  <script defer src="./app.js?v=e117499247b81883"></script>
 </head>
 <body>
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="symbols">
@@ -188,6 +190,7 @@
         <div id="calendar-add-actions" role="group" aria-label="Add to your training calendar" hidden>
           <button type="button" class="button primary" id="calendar-workout-open" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>Add workout</button>
           <button type="button" class="button" id="planned-ride-open" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg>Plan a ride</button>
+          <button type="button" class="button" id="time-away-open" aria-haspopup="dialog">Time away</button>
         </div>
         <button type="button" id="refresh-garmin" data-manual="garmin" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh from Garmin</button>
         <button type="button" id="calendar-push-zwift" data-manual="zwift" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Sync workouts</button>
@@ -426,6 +429,8 @@
           <dt>Calendar</dt><dd>Use the arrows to change months or select the month heading to jump to a date. The left column shows weekly time and training stress (TSS). Select a week number for the full week or its chart icon for <strong>Power zones</strong>. On busy days, select the session count to see every ride. Select a date for <strong>Workout adjustments</strong> below the calendar. On small screens, the day’s rides and full weekly totals appear below the dates.</dd>
           <dt>Readiness</dt><dd>Open <strong>Why this status?</strong> for the load, cycling VO₂ max, recovery signals, and rules behind the estimate. Use <strong>Fitness</strong> for fitness, fatigue, and form trends.</dd>
           <dt>Why this workout?</dt><dd>Open a generated ride in Calendar, Training Plans or Workouts and expand <strong>Why this workout?</strong> to see how your training goal, available time and power targets shaped the ride. In a plan preview, you can follow the weekly time budget down to individual intervals. For an adjusted ride, open <strong>Why this changed</strong> to compare the original and new duration and estimated training stress (TSS). When the current forecast has the numbers, it shows which limit you crossed and how that affected your ride. Earlier versions in <strong>Workout history</strong> may have only the saved reason and targets.</dd>
+          <dt>Vacations and time away</dt><dd>Choose <strong>Calendar → Time away</strong>. Enter the first and last unavailable days and preview your return before saving. Move protected rides and events first. You can edit or remove a break later. A change restores eligible future workouts and keeps your recorded activities. Edit dates added through the plan builder in <strong>Training Plans</strong>.</dd>
+          <dt>Training after a break</dt><dd>Missed sessions stay off the calendar. With automatic adjustments on, a break of 3–6 days eases your first two days back. After 7–13 days away, the first week is easy. The second week can bring back one tempo or threshold workout if you rode on at least two days in the first week. After longer breaks, both weeks stay easy. Open <strong>Why this changed</strong> for your time and stress limits. Pinned rides and races keep their targets, so review them before riding.</dd>
           <dt>Zwift and group rides</dt><dd>For a banded meetup, choose <strong>Group ride → Ride easy</strong> if you plan to spin gently. Preview the estimated watts and TSS or set your own intensity. If the group ride takes the place of intervals, select that workout under <strong>Other training that day</strong>. For endurance rides, Switchback can suggest a Zwift pacer from at least three recent rides with similar power. Check the current schedule in Zwift.</dd>
           <dt>Short weeks with hard rides</dt><dd>When three of the past seven days each include at least 35 minutes in one ride at an estimated intensity factor of 0.82 or more, adaptive rides can ease upcoming intervals and pause endurance extensions. Open Sunday’s endurance ride for a comparison of time and stress against the previous four weeks when enough cycling history is available.</dd>
           <dt>Ride graphs</dt><dd>Open a workout in Calendar or Training Plans. Wider blocks last longer. Taller blocks mean harder efforts. When you’ve set your FTP, each target shows both watts and a percentage of FTP. Arrows inside a ramp show how power changes from start to finish. For short sprints, use the arrows below the graph to step through the workout. You can also tap or hover over a block or open <strong>Workout steps</strong> to see every target. On recorded rides, gaps indicate missing readings or pauses.</dd>

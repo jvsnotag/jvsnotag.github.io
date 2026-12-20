@@ -301,6 +301,36 @@
     } else if (size.kind==="window" && size.loadCap<Math.min(base.minutes,size.availableMinutes)) {
       add("Stress limit","The original stress budget allows only "+size.loadCap+" min at this intensity.");
     }
+    if (size.returning) {
+      const r=size.returning, avg=r.baseline;
+      add("Return after time away",r.length+" days off the calendar. In return week "+r.block+", "+
+        r.completed+" earlier riding "+(r.completed===1?"day is":"days are")+" accounted for. "+
+        "Today's cycling limit is "+r.limit+" min with "+num(r.dailyUsed)+" min already allocated. "+
+        "The intensity ceiling is "+round(r.maxIF*100)+"% FTP.");
+      if (avg) {
+        const time=avg.minutes*r.volume, load=avg.load*r.stress;
+        add("Return budget","Across four complete weeks, you averaged "+num(avg.minutes)+" min and "+num(avg.load)+
+          " cycling TSS per week. The return window allows up to "+round(r.volume*100)+"% of the time ("+
+          num(time)+" min) and "+round(r.stress*100)+"% of the load ("+num(load)+" TSS). "+
+          "After recordings, fixed rides and earlier workouts, "+num(Math.max(0,time-r.reservedMinutes))+
+          " min and "+num(Math.max(0,load-r.reservedLoad))+" TSS remain for this and later workouts.");
+      } else {
+        add("Limited history","The four-week comparison needs two cycling days per week and load data for each ride. "+
+          "Daily limits still apply.");
+      }
+      if (r.block===2 && r.length<14 && r.quality) {
+        add("Interval return",r.firstDays<2 ? "Fewer than two riding days in the first week keep this ride aerobic." :
+          r.hard ? "A hard workout or recording has already filled the one intensity slot this week." :
+          "One tempo or threshold ride can fit if it stays within 90 min, 82% intensity factor and the remaining budget.");
+      }
+      if (!r.early) {
+        add("Long rides",r.proven ? "The second-longest recent aerobic ride was "+num(r.proven)+
+          " min. The daily limit uses "+(r.rebuilding?120:85)+"% of that duration, rounded down to 5 min and bounded by the return stage." :
+          "With fewer than two recent aerobic rides on separate days, the long ride limit is 90 min.");
+      }
+      add("Final prescription",w.minutes>0 ? round(w.minutes)+" min at "+num(w.ifactor*100)+
+        "% FTP. This also respects any tighter fatigue or workout limits." : "Leave this slot free. Fewer than 10 min fit the return limits.");
+    }
     return rows;
   }
 
