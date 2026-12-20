@@ -1485,9 +1485,15 @@
     const move=movable ? moveForm(w,model?moveButton:"") : !canEdit() || editEvent ? "" : notice(
       w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout.");
     const alternative=pacerOption(w);
-    const why=alternative+(window.RideWorkoutWhy?.render(w,{plan:w.planId ? workoutPlan(w) : null,
-      ftp:state.settings.ftp,evidence:workoutEvidence.get(w),preview:window.RideWorkoutTools?.generationFor?.(w)}) || "");
-    const notes='<p class="session-notes">'+escape(window.RideWorkoutLibrary.coachingNote(w))+'</p>';
+    const context={plan:w.planId ? workoutPlan(w) : null,ftp:state.settings.ftp,evidence:workoutEvidence.get(w)};
+    const rest=w.type==="rest" ? window.RideRestReason.render(w,{...context,today,zone:riderZone(),
+      activities:state.activities,workouts:state.workouts,wellness:api.reportWellness()}) : "";
+    const why=alternative+rest+(window.RideWorkoutWhy?.render(w,{...context,compact:!!rest,
+      preview:window.RideWorkoutTools?.generationFor?.(w)}) || "");
+    const note=window.RideWorkoutLibrary.coachingNote(w);
+    const standardRest=rest && ["","A day off the bike.","Take the day off the bike.",
+      "A day off the bike. Leave the time open for recovery."].includes(note);
+    const notes=standardRest ? "" : '<p class="session-notes">'+escape(note)+'</p>';
     const subtitle=[tag,weekday(w.date),format,model?.ftp && w.ifactor>0?"Intensity factor "+number(w.ifactor,2):""].filter(Boolean);
     const preview=model?
       modalHead(subtitle,workoutTitle(w),w.type)+'<div class="dialog-body ride-plan"><div data-ride-profile></div>'+

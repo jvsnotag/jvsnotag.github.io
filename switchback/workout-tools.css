@@ -144,6 +144,18 @@
 }
 .workout-why dt { color: var(--muted); font-size: .83rem; font-weight: 650; }
 .workout-why dd { margin: 0; }
+.rest-reason { padding-block: .85rem .45rem; }
+.rest-reason header {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+  gap: .2rem .75rem; padding-inline: 1rem;
+}
+.rest-reason h3 { margin: 0; font-size: 1rem; }
+.rest-reason header strong { color: var(--pine); font-size: .84rem; }
+.rest-reason p { margin: .4rem 1rem .7rem; }
+.rest-readings { border-top: 1px solid var(--line); }
+.rest-readings summary { padding: .75rem 1rem .45rem; color: var(--pine); font-weight: 650; cursor: pointer; }
+.rest-readings summary:focus-visible { outline: 2px solid var(--pine); outline-offset: -3px; }
+.rest-readings p { font-size: .83rem; color: var(--muted); }
 .builder-sessions .workout-why { grid-column: 2/-1; min-width: 0; margin: 0 0 .25rem; }
 .builder-sessions .workout-why > summary { padding-block: .55rem; }
 .builder-sessions .workout-why > summary strong { font-size: .83rem; }
