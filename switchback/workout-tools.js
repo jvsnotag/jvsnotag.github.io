@@ -165,7 +165,7 @@
       ...generation,liveEvidence:explanations.get(selected)};
   }
 
-  function open({getState,today,canEdit,apply,workoutId,date=today,minutes=60,focus='auto',offer}) {
+  function open({getState,today,canEdit,apply,workoutId,date=today,minutes=60,focus='auto',offer,pacerOption,openPacer}) {
     const initial = getState().workouts.find(w=>w.id===workoutId);
     const dialog = document.createElement('dialog');
     dialog.className = 'workout-picker';
@@ -180,6 +180,7 @@
       <label class="field">Difficulty<select data-dose>${difficultyNames.map((label,i)=>`<option value="${i}">${label}</option>`).join('')}</select></label>
       <label class="field">Ride indoors or outside<select data-mode><option value="">Keep calendar format</option><option value="indoor">Indoor · Zwift</option><option value="outdoor">Outdoor · Show power targets</option></select></label></div>
       <section class="workout-choice" aria-live="polite"><h3 data-title></h3><div data-metrics></div><p data-notes></p><div data-why></div></section>
+      <div data-pacer hidden></div>
       <p data-week class="workout-context"></p><p data-impact class="workout-context"></p><p data-message role="status"></p>
       </div>
       <div class="dialog-actions"><button type="button" class="button" data-fit>Download Garmin .fit</button><button type="button" class="button" data-export>Download .zwo</button><button class="button primary" data-apply>Schedule workout</button></div></div></div>`;
@@ -193,6 +194,9 @@
     const read = ()=>preview(getState(),{date:el('date').value,minutes:el('minutes').value,
       focus:el('focus').value,difficulty:el('dose').value,workoutId,today,structured:true,rideMode:el('mode').value},window.RideAdaptive);
     function display() {
+      const alternative=el('pacer');
+      alternative.hidden=true;
+      alternative.replaceChildren();
       try {
         shown=read();
         const {workout,previous,evidence,day,changedElsewhere,blocked} = shown;
@@ -203,6 +207,19 @@
         const why=!blocked && window.RideWorkoutWhy?.render(workout,{preview:shown,ftp:getState().settings.ftp});
         if (why) el('why').innerHTML=why;
         else el('why').textContent=blocked ? "" : [shown.focusReason,shown.durationNote,shown.progressNote,workout.adaptive?.reason || day?.reason].filter(Boolean).join(' ');
+        if (!blocked && previous && canEdit() && openPacer && workout.type==="endurance" &&
+            workout.rideMode!=="outdoor" && workout.minutes>=20 && el("dose").value==="1" &&
+            ["auto","endurance"].includes(el("focus").value)) {
+          const option=pacerOption?.(previous,workout.minutes);
+          if (option) {
+            alternative.innerHTML=option;
+            alternative.hidden=false;
+            alternative.querySelector("[data-pacer-swap]").onclick=()=>{
+              dialog.close();
+              openPacer(previous,{minutes:workout.minutes});
+            };
+          }
+        }
         el('week').textContent=`${evidence.count} recorded ${evidence.count===1?'activity':'activities'} and ${evidence.load} estimated load points in the seven days through ${evidence.end}.`;
         const other = changedElsewhere.length;
         const replacement = previous ? `Replaces ${previous.title} (${previous.minutes} min).` : `Adds a workout on ${workout.date}.`;

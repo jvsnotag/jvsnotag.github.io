@@ -1,0 +1,27 @@
+.pacer-option, .pacer-lengths, .pacer-compare dd {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.65rem;
+}
+.pacer-option, .pacer-summary, .pacer-total {
+  background:var(--surface); color:var(--ink); border-inline-start:3px solid var(--pine);
+  padding:.875rem 1rem; overflow-wrap:anywhere;
+}
+.pacer-option { margin-block:1rem; justify-content:space-between; }
+.pacer-option > div { flex:1 1 16rem; min-width:0; }
+.pacer-option h3, .pacer-option p, .pacer-summary p { margin:0; }
+.pacer-option h3 { font-size:1rem; }
+.pacer-option small { color:var(--muted); font-size:.875rem; }
+.pacer, .pacer-option { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+#dialog .pacer .field-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); }
+.pacer .field, .pacer input { min-width:0; }
+.pacer input { width:100%; }
+.pacer-lengths { margin-top:.6rem; }
+.pacer-lengths [aria-pressed="true"] { color:var(--on-primary-container); background:var(--primary-container); border-color:currentColor; }
+.pacer-extra { margin-block:.7rem; }
+.pacer-extra summary { display:list-item; cursor:pointer; padding:.7rem 0; font-weight:600; }
+.pacer-total { font-weight:650; }
+.pacer .button, .pacer-extra summary, .pacer-option .button { min-height:44px; }
+.pacer-error { color:var(--error); }
+.pacer-error:empty { margin:0; }
+.pacer-compare { margin:1rem 0; }
+.pacer-compare dt { color:var(--muted); font-size:.875rem; }
+.pacer-compare dd { margin:.2rem 0 .8rem; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:.65rem; }

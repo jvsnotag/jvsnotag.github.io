@@ -1416,6 +1416,16 @@
     return A.isAway(state.workouts,plans,date) ||
       (A.spansMidnight(w) && A.isAway(state.workouts,plans,P.addDays(date,1)));
   }
+  function pacerOption(w,minutes) {
+    if (!w || !canEdit() || !window.RidePacerDialog) return "";
+    const evidence=workoutEvidence.get(w);
+    const p=evidence?.pacer && window.RideRoboPacer.offer(state,w,today,evidence);
+    return window.RidePacerDialog.option(p,w,api,minutes);
+  }
+  function openPacer(w,options) {
+    window.RidePacerDialog.open(state,w,{...api,today,trainingDate,weekday,timeLabel,
+      forecastReview,fourWeekForecast,scheduleUndo},options);
+  }
   function planDetails(id) {
     const w=state.workouts.find(x=>x.id===id); if(!w)return;
     if (window.RideAdaptive.isAwayMarker(w) || window.RideAdaptive.isPaused(w)) {
@@ -1427,10 +1437,12 @@
       const actual=plannedMatches().get(w.id);
       if (actual) return activityDetails(String(actual.id));
       const edit=canMove(w);
+      const saved=window.RidePacerDialog?.saved(w,api,edit && window.RideRoboPacer.canRestore(state,w,today)) || "";
       const actions='<div class="dialog-actions">'+
         (edit?'<button type="button" class="button" id="planned-edit">Edit ride</button>':'')+deleteRideAction(w)+(edit?moveButton:"")+'</div>';
       modal(modalHead("Calendar-only ride",w.title)+'<div class="dialog-body"><p>'+escape(weekday(w.date))+' · '+escape(timeLabel(w.plannedRide.startTime)+' '+P.clock.label(riderZone()))+'</p>'+
-        metricRows([["Planned duration",duration(w.minutes)],["Ride type",rideTypeLabel(w)],["Estimated intensity",number(w.ifactor,2)+" IF"],["Estimated stress",number(P.stress(w),1)+" TSS"]])+(edit ? moveForm(w) : "")+actions+'</div>');
+        metricRows([["Planned duration",duration(w.minutes)],["Ride type",rideTypeLabel(w)],["Estimated intensity",number(w.ifactor,2)+" IF"],["Estimated stress",number(P.stress(w),1)+" TSS"]])+saved+(edit ? moveForm(w) : "")+actions+'</div>');
+      if (saved && $("#pacer-restore")) $("#pacer-restore").onclick=()=>openPacer(w,{restore:true});
       if (edit) $("#planned-edit").onclick=()=>plannedRideEditor(w);
       return;
     }
@@ -1468,8 +1480,9 @@
     const movable=canEdit() && !editEvent && canMove(w);
     const move=movable ? moveForm(w,model?moveButton:"") : !canEdit() || editEvent ? "" : notice(
       w.fixed||w.type==="race"?"This event is fixed on the calendar.":w.done?"This session is complete.":w.date<today?"Historical plan":"A recorded ride replaced this workout.");
-    const why=window.RideWorkoutWhy?.render(w,{plan:w.planId ? workoutPlan(w) : null,
-      ftp:state.settings.ftp,evidence:workoutEvidence.get(w),preview:window.RideWorkoutTools?.generationFor?.(w)}) || "";
+    const alternative=pacerOption(w);
+    const why=alternative+(window.RideWorkoutWhy?.render(w,{plan:w.planId ? workoutPlan(w) : null,
+      ftp:state.settings.ftp,evidence:workoutEvidence.get(w),preview:window.RideWorkoutTools?.generationFor?.(w)}) || "");
     const notes='<p class="session-notes">'+escape(window.RideWorkoutLibrary.coachingNote(w))+'</p>';
     const subtitle=[tag,weekday(w.date),format,model?.ftp && w.ifactor>0?"Intensity factor "+number(w.ifactor,2):""].filter(Boolean);
     const preview=model?
@@ -1478,6 +1491,7 @@
       modalHead(tag,workoutTitle(w))+'<div class="dialog-body"><div class="focus-type" data-type="'+escape(w.type)+'">'+escape(typeNames[w.type]||w.type)+'</div><p class="session-date">'+weekday(w.date)+'</p>'+metricRows(metrics)+why+notes;
     modal(preview+adaptationDetails(w,why)+(model?"":outdoorWorkoutSteps(w))+review+move+'<div class="dialog-actions">'+
       editWorkout+garminFile+download+alternate+unlock+editEvent+deleteRideAction(w)+(movable && !model?moveButton:"")+'</div></div>');
+    if (alternative) $("#pacer-offer").onclick=()=>openPacer(w);
     if (model) {
       const profile=$("#dialog-content [data-ride-profile]");
       window.RideProfile.mount(profile,[model]);
@@ -1490,7 +1504,7 @@
     });
   }
   function workoutPlan(w) {
-    if (w.plannedRide || (!w.planId && !/^(plan|builder)-/.test(w.id))) return null;
+    if ((w.plannedRide && !window.RideRoboPacer?.hasOriginal(w)) || (!w.planId && !/^(plan|builder)-/.test(w.id))) return null;
     const plans=window.RidePlanBuilder.listPlans(state,today);
     return plans.find(plan=>w.planId ? w.planId===plan.id : w.date>=plan.startDate && w.date<=plan.eventDate);
   }
@@ -1746,6 +1760,13 @@
       const kind=fields.rideKind.value, minutes=Number(fields.minutes.value);
       const ride={...existing,id:draft?.id || ("ride-"+crypto.randomUUID()),title,date,type:P.rideTypes[kind].zone,minutes,
         ifactor:Number(fields.factor.value),fixed:true,estimated:true,plannedRide:{startTime,kind}};
+      if (window.RideRoboPacer?.hasOriginal(existing)) {
+        const plan=workoutPlan(existing);
+        if (date!==existing.date && plan && (date<plan.startDate || date>plan.eventDate)) {
+          $("#ride-error").textContent="Choose a date within the original training plan.";return;
+        }
+        if (minutes!==existing.minutes || title!==existing.title || kind!==existing.plannedRide.kind) delete ride.notes;
+      }
       delete ride.tss;
       ride.tss=P.stress(ride);
       if (overlapsBreak(ride,date)) {
@@ -1976,7 +1997,7 @@
     const calendarDate=selected<today ? today : selected;
     const durationField=$("#suggestion-duration");
     const minutes=view==="workouts" && durationField.validity.valid && durationField.value ? Number(durationField.value) : 60;
-    window.RideWorkoutTools.open({getState:()=>state,today,canEdit,workoutId,focus,minutes,offer,
+    window.RideWorkoutTools.open({getState:()=>state,today,canEdit,workoutId,focus,minutes,offer,pacerOption,openPacer,
       date:workspaceDate>=today ? workspaceDate : calendarDate, apply:(workouts,date)=>{
         if (!applyPlan({workouts})) return false;
         selected=date;
