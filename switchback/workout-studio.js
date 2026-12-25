@@ -82,11 +82,16 @@
     if (step.kind==="repeat") return step.count+" × ["+clock(step.onSeconds)+" at "+power(step.onPower)+rpm(step.onCadence)+" + "+clock(step.offSeconds)+" at "+power(step.offPower)+rpm(step.offCadence)+"]";
     return clock(step.seconds)+" at "+(step.power==null ? power(step.from)+" → "+power(step.to) : power(step.power))+rpm(step.cadence);
   }
-  function summary(template,ftp) {
+  function summary(template,ftp,profile) {
     const metrics=library.metrics(template);
     const totals=zoneDurations(library.blocks(template));
     const peak=Math.max(...library.blocks(template).map(b=>Math.max(b.from,b.to)));
-    return chart(template,ftp)+'<dl class="studio-metrics">'+
+    const graphic=profile ? '<div data-power-preview aria-live="off"></div>'+
+      '<p class="studio-hint">Hover, tap or drag to see your target.'+
+      (profile.parts.length>1?' Use the arrows to step through short efforts.':'')+
+      (profile.ftp?'':' Enter your working FTP in Settings to see watts.')+'</p>' :
+      chart(template,ftp);
+    return graphic+'<dl class="studio-metrics">'+
       [["Duration",clock(metrics.seconds)],["Est. TSS",Math.round(metrics.tss)],["Est. IF",metrics.ifactor.toFixed(2)],
         ["Peak target",ftp>0 ? Math.round(peak*ftp/100)+" W" : peak+"% FTP"]]
         .map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join("")+'</dl>'+
@@ -501,14 +506,14 @@
           settings:JSON.stringify(state.settings),today:api.today};
       }
       let reviewed=projection();
-      function previewMarkup(result) {
+      function previewMarkup(result,model) {
         const chosen=result.selected;
         let body='';
         if (remove) body='<p>Remove <strong>'+escape(result.previous.title)+'</strong> from '+escape(dateLabel(date))+'?</p>';
         else {
           let visual="";
           if (chosen.type!=="rest") {
-            try {visual=summary(fromWorkout(chosen),state.settings.ftp);}
+            try {visual=summary(fromWorkout(chosen),state.settings.ftp,model);}
             catch {visual='<p>'+escape(api.duration(chosen.minutes))+' · '+Math.round(planner.stress(chosen))+' estimated TSS</p>';}
           }
           let delivery;
@@ -531,19 +536,24 @@
         return body+changes;
       }
       const action=remove?"Remove workout":reviewed.previous?"Replace workout":"Add workout";
-      const root=panel("Calendar preview",action,(remove?"":durationControl(draft)+keepControl(true))+'<div data-duration-preview aria-live="polite" aria-relevant="additions text">'+previewMarkup(reviewed)+'</div>'+
+      const root=panel("Calendar preview",action,(remove?"":durationControl(draft)+keepControl(true))+'<div data-duration-preview aria-live="polite" aria-relevant="additions text"></div>'+
         '<div class="dialog-actions">'+button("back","Back")+(remove?"":downloadButtons)+button("apply",action,true)+'</div>');
-      const updateDownloads=()=>{
+      function renderPreview() {
+        // Inspect the same prescription as the downloads, including any adaptive replacement.
+        const model=!remove && window.RideProfile?.targets(reviewed.selected,state.settings.ftp);
+        const preview=root.querySelector("[data-duration-preview]");
+        preview.innerHTML=previewMarkup(reviewed,model);
+        const plot=preview.querySelector("[data-power-preview]");
+        if (plot) window.RideProfile.mount(plot,[model]);
         for (const action of ["download","garmin"]) {
           const button=root.querySelector('[data-studio="'+action+'"]');
           if (button) button.hidden=reviewed.selected?.type==="rest";
         }
-      };
-      updateDownloads();
+      }
+      renderPreview();
       function refreshPreview() {
         reviewed=projection();
-        root.querySelector("[data-duration-preview]").innerHTML=previewMarkup(reviewed);
-        updateDownloads();
+        renderPreview();
       }
       bindDuration(root,minutes=>{
         setDuration(minutes);

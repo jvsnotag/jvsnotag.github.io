@@ -1014,7 +1014,11 @@ input[type="checkbox"] { accent-color: var(--pine); }
   background: repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 25%);
   border-bottom: 1px solid var(--outline);
 }
-[data-profile="target"] .ride-plot { background: none; border-color: var(--line); }
+[data-profile="target"] .ride-plot {
+  background: none; border-color: var(--line); cursor: crosshair;
+  touch-action: pan-y pinch-zoom; user-select: none;
+}
+[data-profile="target"] .ride-plot > * { pointer-events: none; }
 .ride-block {
   container: step / size; position: absolute; bottom: 0; display: grid; place-items: center;
   text-align: center; overflow: hidden; white-space: nowrap; color: var(--label,var(--on-primary));

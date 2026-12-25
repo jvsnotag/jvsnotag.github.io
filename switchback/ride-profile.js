@@ -154,6 +154,11 @@
     if (b.free) return "Ride by feel";
     return [range(b,percent)+" FTP",ftp && range(b,p=>watts(p,ftp)),b.cadence && b.cadence+" rpm"].filter(Boolean).join(" · ");
   }
+  function targetAt(b,time,ftp) {
+    if (b.free || b.from===b.to) return targetLabel(b,ftp);
+    const power=b.from+(b.to-b.from)*(time-b.a)/b.seconds;
+    return targetLabel({...b,from:power,to:power},ftp);
+  }
   function stepName(b) {
     return b.label || (b.free?"Free ride":kinds[b.kind] || "Effort");
   }
@@ -209,7 +214,7 @@
     const line=m.reference?'<span class="ride-reference" style="bottom:'+fixed(m.reference*100/m.ceiling)+'%"></span>':"";
     const scale=plan?(m.ftp?"FTP "+m.ftp+" W":"100% FTP"):(m.reference?"FTP "+m.reference+" W":"");
     const yAxis=plan?"":'<div class="ride-scale" aria-hidden="true">'+[m.ceiling,m.ceiling/2,0].map(y=>'<span>'+y+' '+m.unit+'</span>').join(" ")+'</div>';
-    const guide=plan?' aria-description="Width shows time. Height shows % FTP. Use the arrow keys to change steps."':"";
+    const guide=plan?' aria-description="Width shows time. Height shows % FTP. Use the arrow keys to change steps or Shift and an arrow to move one second."':"";
     return '<figure class="ride-profile" data-profile="'+m.kind+'"><figcaption>'+m.title+' '+
       (scale?'<small class="ride-key">'+scale+'</small>':"")+'</figcaption>'+
       '<div class="ride-timeline">'+yAxis+'<div class="ride-plot">'+svg(plan?targetPaths(m):recordedPaths(m,400))+line+(plan?blockLabels(m):"")+
@@ -238,42 +243,60 @@
   function inspect(m,t) {return point(m,t).join(" ").trim();}
   function bindSteps(root,m,input,cursor,readout) {
     const prev=root.querySelector("[data-ride-prev]"),next=root.querySelector("[data-ride-next]");
-    let active=-1;
-    const select=i=>{
+    let active=-1,lastTime;
+    const select=(time,announce=false)=>{
+      const i=partIndex(m,time);
       const b=m.parts[i];
-      if (!b || active===i) return;
+      const ramp=!b.free && b.from!==b.to;
+      input.value=time;
+      if (active===i && (!ramp || time===lastTime)) return;
       active=i;
+      lastTime=time;
       const title="Step "+(i+1)+" of "+m.parts.length+" · "+stepName(b)+" · "+elapsed(b.seconds);
-      const times=elapsed(b.a)+" – "+elapsed(b.b),target=targetLabel(b,m.ftp);
+      const times=ramp?"At "+elapsed(time):elapsed(b.a)+" – "+elapsed(b.b);
+      const target=targetAt(b,time,m.ftp);
       input.setAttribute("aria-valuetext",[title,times,target].join(", "));
       cursor.hidden=false;
-      cursor.style.left=100*b.a/m.end+"%";
-      cursor.style.width=100*b.seconds/m.end+"%";
+      cursor.style.left=100*(ramp?time:b.a)/m.end+"%";
+      cursor.style.width=ramp?"0":100*b.seconds/m.end+"%";
+      // The focused slider speaks its own value. Only announce separate button actions.
+      readout.setAttribute("aria-live",announce?"polite":"off");
       readout.innerHTML='<span><b>'+esc(title)+'</b> <small>'+times+'</small></span> <strong>'+esc(target)+'</strong>';
       if (prev) prev.disabled=i===0;
       if (next) next.disabled=i===m.parts.length-1;
     };
-    function jump(i) {
+    function jump(i,announce=false) {
       if (!m.parts[i]) return;
-      input.value=m.parts[i].a;
-      select(i);
+      select(m.parts[i].a,announce);
     }
-    if (prev) prev.onclick=()=>jump(active-1);
-    if (next) next.onclick=()=>jump(active+1);
+    if (prev) prev.onclick=()=>jump(active-1,true);
+    if (next) next.onclick=()=>jump(active+1,true);
     input.onkeydown=e=>{
       const delta={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];
-      if (delta) {e.preventDefault();jump(active+delta);}
+      if (!delta) return;
+      e.preventDefault();
+      if (e.shiftKey) select(Math.max(0,Math.min(m.end,input.valueAsNumber+delta)));
+      else jump(active+delta);
     };
-    input.oninput=()=>select(partIndex(m,input.valueAsNumber));
-    // Use the full plot width, including the space a native slider reserves for its thumb.
+    input.oninput=()=>select(input.valueAsNumber);
+    // Use the plot for pointers. A native range thumb reserves space at either end
+    // and can take over a touch drag. Keep the range for keyboard and assistive input.
+    const plot=root.querySelector(".ride-plot");
     const inspectAt=e=>{
-      const bounds=input.getBoundingClientRect();
-      const t=m.end*Math.max(0,Math.min(1,(e.clientX-bounds.left)/bounds.width));
-      input.value=Math.floor(t);
-      select(partIndex(m,t));
+      const bounds=plot.getBoundingClientRect();
+      const x=Math.max(0,Math.min(bounds.width,e.clientX-bounds.left));
+      // Multiply before dividing so a pointer on the step boundary doesn't round down.
+      if (bounds.width) select(Math.floor(m.end*x/bounds.width));
     };
-    input.onpointermove=e=>{if (e.pointerType==="mouse") inspectAt(e);};
-    input.onpointerup=inspectAt;
+    plot.onpointerdown=e=>{
+      if (!e.isPrimary || e.button!==0) return;
+      e.preventDefault();
+      plot.setPointerCapture(e.pointerId);
+      input.focus({preventScroll:true});
+      inspectAt(e);
+    };
+    plot.onpointermove=e=>{if (e.isPrimary) inspectAt(e);};
+    plot.onpointerup=e=>{if (e.isPrimary && e.button===0) inspectAt(e);};
     root.querySelectorAll("[data-step]").forEach(button=>button.onclick=()=>{
       jump(Number(button.dataset.step));
       input.focus();
