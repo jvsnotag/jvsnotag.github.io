@@ -25,6 +25,7 @@
   const duration=steps=>steps.reduce((n,step)=>n+stepSeconds(step),0);
   // Calendar and Library searches should both match "VO2" to "VO₂".
   const searchable=value=>String(value).normalize("NFKD").toLowerCase().replace(/\p{Mark}/gu,"")
+    .replace(/(\d)\s*[x×]\s*(?=\d)/gu,"$1 x ")
     .replace(/[^\p{Letter}\p{Number}]+/gu," ").trim();
   function matchesSearch(template, query, labels=focuses) {
     return !query || searchable([template.name,template.description,labels[template.focus]].join(" ")).includes(searchable(query));
@@ -254,6 +255,180 @@
     return teamSession(id,name,focus,description,"Jumbo-Visma",campUrl+sourcePage,steps);
   }
   const cadenceLadder=()=>Array.from({length:6},(_,i)=>steady(40,72+2*i,95+5*i));
+  // Original Switchback sessions. Every row specifies its own dose and targets.
+  const min=n=>n*60;
+  const pace=(m,p,c)=>steady(min(m),p,c);
+  const rest=(m,p=52)=>easy(min(m),p);
+  const build=(m,a,b)=>ramp(min(m),a,b);
+  const rounds=(n,set,gap=[])=>Array.from({length:n},(_,i)=>[...set,...(i<n-1?gap:[])]).flat();
+  const session=(id,name,focus,description,steps,up=10,down=5)=>
+    entry(id,name,focus,description,warm(min(up),45,focus==="recovery"?50:65),
+      ...steps,cool(min(down)+(60-duration(steps)%60)%60,focus==="recovery"?50:60,40));
+  // Separate efforts with recovery only between them. No extra recovery after the last effort.
+  const series=(focus,rows,up=10,down=5)=>rows.map(([id,name,n,m,p,r,description,cadence])=>
+    session(id,name,focus,description,rounds(n,[pace(m,p,cadence)],[rest(r)]),up,down));
+  const expandedCatalog=[
+    ...[
+      ["recovery-15","15-minute loosener",5,45,"A short light spin when your legs feel heavy."],
+      ["recovery-25","25-minute flush",15,48,"Keep pressure low and breathing comfortable."],
+      ["recovery-40","40-minute easy spin",30,50,"Settle into a relaxed, comfortable cadence."],
+      ["recovery-50","50-minute recovery",40,48,"A longer easy spin for riders comfortable with the extra time."],
+      ["recovery-60","60-minute recovery",50,50,"Keep the effort genuinely light. Shorten it if fatigue rises."]
+    ].map(([id,name,m,p,d])=>session(id,name,"recovery",d,[pace(m,p)],5,5)),
+    session("recovery-cadence","Light cadence alternations","recovery","Change cadence at the same low power.",rounds(4,[pace(3,48,85),pace(2,48,95)]),5,5),
+    session("recovery-waves","Easy power waves","recovery","Small resistance changes keep the ride easy.",rounds(3,[pace(5,45),pace(5,53)]),5,5),
+    session("recovery-descending","Descending recovery","recovery","Ease off progressively throughout the ride.",[pace(12,54),pace(12,49),pace(6,44)],5,5),
+    ...[
+      ["endurance-45","45-minute aerobic ride",30,62,"A compact lower-endurance ride."],
+      ["endurance-75","75-minute aerobic ride",60,68,"Hold a steady conversational rhythm for the main hour."],
+      ["endurance-90","90-minute steady endurance",75,70,"Practice consistent output across a longer main block."],
+      ["endurance-2h","Two-hour steady endurance",105,67,"Build aerobic volume and practice regular fueling."]
+    ].map(([id,name,m,p,d])=>session(id,name,"endurance",d,[pace(m,p)])),
+    session("endurance-3h","Three-hour endurance","endurance","A longer aerobic ride for riders accustomed to this duration.",[pace(65,65),pace(50,69),pace(50,66)]),
+    session("endurance-waves","Aerobic rolling terrain","endurance","Alternate lower and upper endurance without crossing into tempo.",rounds(5,[pace(8,72),pace(4,60)])),
+    ...series("tempo",[
+      ["tempo-2x20","Tempo 2 × 20 min",2,20,82,5,"Two steady twenty-minute efforts at 82% FTP, with five minutes easy between."],
+      ["tempo-3x8","Tempo 3 × 8 min",3,8,78,3,"An introductory tempo session with manageable intervals."],
+      ["tempo-2x15","Tempo 2 × 15 min",2,15,80,4,"Practice uninterrupted aerobic pressure."],
+      ["tempo-3x12","Tempo 3 × 12 min",3,12,83,4,"Accumulate 36 minutes at moderate tempo."],
+      ["tempo-2x30","Tempo 2 × 30 min",2,30,80,6,"A long sustained tempo dose for experienced riders."]
+    ]),
+    session("tempo-continuous","Continuous 40-minute tempo","tempo","Hold 80% FTP continuously and avoid surges.",[pace(40,80)]),
+    session("tempo-negative","Progressive tempo 45 min","tempo","Build from lower to upper tempo in three contiguous blocks.",[pace(15,77),pace(15,82),pace(15,86)]),
+    session("tempo-waves","Tempo waves","tempo","Alternate lower and upper tempo while staying below FTP.",rounds(4,[pace(6,79),pace(4,86)],[rest(2,60)])),
+    ...series("sweetSpot",[
+      ["ss-3x8","Sweet spot 3 × 8 min",3,8,88,3,"An entry-level session with short manageable blocks."],
+      ["ss-2x12","Sweet spot 2 × 12 min",2,12,90,4,"Focus on even pressure in two sustained efforts."],
+      ["ss-3x12","Sweet spot 3 × 12 min",3,12,90,4,"Progress toward longer sustained efforts."],
+      ["ss-2x20","Sweet spot 2 × 20 min",2,20,90,5,"Accumulate forty minutes of controlled subthreshold work."],
+      ["ss-3x15","Sweet spot 3 × 15 min",3,15,91,5,"Build forty-five minutes of sustained muscular endurance."],
+      ["ss-2x30","Sweet spot 2 × 30 min",2,30,88,6,"Advanced sustained work with a full hour near sweet spot."],
+      ["ss-4x10","Sweet spot 4 × 10 min",4,10,93,4,"Shorter upper sweet spot blocks with clear recovery periods."]
+    ]),
+    session("ss-continuous","Continuous 30-minute sweet spot","sweetSpot","A gradual uninterrupted increase from 88% to 92% FTP.",[build(30,88,92)]),
+    ...series("threshold",[
+      ["threshold-4x5","Threshold 4 × 5 min",4,5,95,3,"A modest introduction to sustained threshold work."],
+      ["threshold-3x10","Threshold 3 × 10 min",3,10,98,5,"Hold even power through three sustained efforts."],
+      ["threshold-2x12","Threshold 2 × 12 min",2,12,100,5,"Practice stable power at FTP."],
+      ["threshold-2x15","Threshold 2 × 15 min",2,15,98,5,"Build thirty minutes of threshold work."],
+      ["threshold-2x20","Threshold 2 × 20 min",2,20,96,6,"A demanding sustained session for riders with established threshold capacity."],
+      ["threshold-4x8","Threshold 4 × 8 min",4,8,101,4,"Four upper-threshold efforts with controlled pacing."],
+      ["threshold-5x4","Threshold 5 × 4 min",5,4,103,3,"Shorter upper-threshold intervals with clear recovery."]
+    ],12,8),
+    session("threshold-progressive","Progressive threshold 24 min","threshold","Build continuously from below FTP toward FTP.",[pace(8,94),pace(8,97),pace(8,100)],12,8),
+    ...[
+      ["ou-intro","Over-unders 3 × 6 min",3,2,2,1,90,102,4,"Gentle threshold crossings introduce the format."],
+      ["ou-3x9","Over-unders 3 × 9 min",3,3,2,1,94,105,5,"Two minutes below FTP followed by one minute above."],
+      ["ou-4x8","Over-unders 4 × 8 min",4,2,3,1,93,108,4,"Longer under segments train settling after surges."],
+      ["ou-2x12","Over-unders 2 × 12 min",2,4,2,1,93,106,6,"Sustained sets demand controlled recovery below FTP."],
+      ["ou-3x12","Over-unders 3 × 12 min",3,4,2,1,94,105,5,"Advanced accumulated threshold load with repeated crossings."],
+      ["ou-2x15","Over-unders 2 × 15 min",2,5,2,1,92,105,6,"Extended sets train sustained power continuity."],
+      ["ou-even","Over-unders 4 × 6 min",4,3,1,1,90,105,4,"Equal work periods above and below FTP."],
+      ["ou-short-surges","Over-unders with short surges",3,4,1.5,.5,95,112,4,"Thirty-second surges alternate with ninety seconds just below FTP."],
+      ["ou-long-under","Long under / short over",2,3,4,1,92,108,5,"Four-minute under segments emphasize controlled settling."]
+    ].map(([id,name,n,cycles,under,over,p,q,r,d])=>session(id,name,"overUnder",d,
+      rounds(n,rounds(cycles,[pace(under,p),pace(over,q)]),[rest(r)]),12,8)),
+    ...series("vo2",[
+      ["vo2-6x1","VO₂ max 6 × 1 min",6,1,120,2,"Short introductory aerobic-power efforts."],
+      ["vo2-5x2","VO₂ max 5 × 2 min",5,2,117,3,"Repeat strong efforts without sprinting the start."],
+      ["vo2-6x2","VO₂ max 6 × 2 min",6,2,115,2.5,"Accumulate twelve minutes at high aerobic intensity."],
+      ["vo2-4x4","VO₂ max 4 × 4 min",4,4,110,4,"Classic long aerobic-power repetitions."],
+      ["vo2-5x4","VO₂ max 5 × 4 min",5,4,108,4,"Advanced aerobic-power volume across five long efforts."],
+      ["vo2-3x5","VO₂ max 3 × 5 min",3,5,106,5,"Long aerobic-power efforts with generous recovery."],
+      ["vo2-4x3","VO₂ max 4 × 3 min",4,3,112,3,"A moderate-dose three-minute repeat session."]
+    ],12,8),
+    ...[
+      ["ana-6x20",6,20,155,3,"Short controlled attacks with generous resets."],
+      ["ana-6x30",6,30,150,3,"Build repeatable short anaerobic efforts."],
+      ["ana-8x30",8,30,145,3,"Increase repetitions at slightly lower power."],
+      ["ana-5x45",5,45,140,4,"Train sustained acceleration without an all-out start."],
+      ["ana-8x45",8,45,135,3.5,"Higher-volume anaerobic work for experienced riders."],
+      ["ana-4x75",4,75,130,5,"Longer severe efforts with ample easy riding."],
+      ["ana-5x90",5,90,125,4,"Long anaerobic-capacity efforts at a controlled relative target."],
+      ["ana-4x120",4,120,122,5,"Advanced mixed anaerobic and aerobic-power efforts."]
+    ].map(([id,n,sec,p,r,d])=>session(id,"Anaerobic "+n+" × "+sec+" sec","anaerobic",d,rounds(n,[steady(sec,p)],[rest(r)]),12,8)),
+    session("ana-pyramid","Anaerobic attack pyramid","anaerobic","Short, long, then short attacks with full resets.",[steady(20,155),rest(3),steady(40,140),rest(4),steady(60,130),rest(5),steady(40,140),rest(4),steady(20,155)],12,8),
+    ...[
+      ["sprint-4x6",4,6,160,3,"Introductory smooth accelerations with full recovery."],
+      ["sprint-6x8",6,8,180,3,"Practice fast acceleration while remaining in control."],
+      ["sprint-8x10",8,10,190,3,"Repeat brief high-power efforts with generous resets."],
+      ["sprint-5x12",5,12,185,4,"Maintain technique across short high-power efforts."],
+      ["sprint-4x15",4,15,180,4,"Lower-count sprint work with long recovery."],
+      ["sprint-6x20",6,20,165,4,"Longer speed-endurance accelerations; avoid grinding."],
+      ["sprint-rolling",6,10,155,2.5,"Accelerate from a rolling cadence at a modest sprint target."]
+    ].map(([id,n,sec,p,r,d])=>session(id,(id==="sprint-rolling"?"Rolling accelerations":"Sprint")+" "+n+" × "+sec+" sec","sprint",d,rounds(n,[steady(sec,p)],[rest(r)]),12,8)),
+    session("sprint-pairs","Sprint pairs","sprint","Two brief accelerations per set, separated by easy riding.",rounds(3,[steady(8,190),rest(2),steady(8,175)],[rest(5)]),12,8),
+    ...series("climbing",[
+      ["climb-4x4","Climbing 4 × 4 min",4,4,88,3,"Short climbing blocks at controlled pressure.",80],
+      ["climb-3x6","Climbing 3 × 6 min",3,6,92,3,"Practice even pacing on moderate climbs.",80],
+      ["climb-3x10","Climbing 3 × 10 min",3,10,90,4,"Sustain climbing rhythm across longer efforts.",80],
+      ["climb-2x15","Climbing 2 × 15 min",2,15,92,5,"Train prolonged steady climbing without early surges.",80],
+      ["climb-2x20","Climbing 2 × 20 min",2,20,88,6,"Extended climbs at controlled subthreshold effort.",80],
+      ["climb-5x3","Climbing 5 × 3 min",5,3,100,3,"Rehearse repeated short steep climbs.",85],
+      ["climb-4x5","Climbing 4 × 5 min",4,5,97,4,"Sustained near-threshold climbs.",85]
+    ]),
+    session("climb-progressive","Progressive 25-minute climb","climbing","Build steadily across a continuous climb.",[pace(10,83,85),pace(10,90,80),pace(5,96,80)]),
+    session("climb-rolling","Rolling hills and summits","climbing","Lift power briefly near each summit.",rounds(4,[pace(5,85),pace(1,103)],[rest(3)])),
+    session("cadence-fast","Fast-leg drills","cadence","Brief seated fast pedaling at easy aerobic power.",rounds(8,[steady(30,60,105),pace(2,60,85)])),
+    session("cadence-90-100","90 to 100 rpm switches","cadence","Build comfort at different cadences without changing power.",rounds(5,[pace(3,65,90),pace(3,65,100)])),
+    session("cadence-85-105","Cadence range practice","cadence","Alternate comfortable and quicker cadences.",rounds(4,[pace(3,65,85),pace(2,65,105)])),
+    session("cadence-holds","Endurance cadence holds","cadence","Practice longer aerobic blocks at different leg speeds.",[pace(10,68,85),pace(10,68,95),pace(10,68,100)]),
+    session("cadence-wave","Cadence wave","cadence","Change leg speed in short aerobic blocks.",rounds(3,[pace(2,65,80),pace(2,65,90),pace(2,65,100),pace(2,65,90)])),
+    session("cadence-efficiency","Smooth pedaling resets","cadence","Relax your upper body as cadence increases.",rounds(6,[pace(1,58,100),pace(4,62,85)])),
+    ...series("strengthEndurance",[
+      ["torque-3x4","Seated tempo 3 × 4 min",3,4,76,3,"Introductory seated resistance work. Raise cadence if uncomfortable.",75],
+      ["torque-4x5","Seated tempo 4 × 5 min",4,5,80,3,"Steady seated pedal pressure without straining.",70],
+      ["torque-3x8","Seated tempo 3 × 8 min",3,8,80,4,"Build muscular endurance at controlled tempo.",70],
+      ["torque-2x12","Seated tempo 2 × 12 min",2,12,78,5,"Longer seated efforts with comfortable resistance.",75],
+      ["torque-5x4","Seated tempo 5 × 4 min",5,4,85,3,"Short upper-tempo resistance blocks.",70],
+      ["torque-3x10","Seated tempo 3 × 10 min",3,10,82,5,"Extended seated tempo for experienced riders.",75]
+    ]),
+    session("torque-spin","Torque to spin transitions","strengthEndurance","Keep tempo watts constant while changing cadence.",rounds(4,[pace(4,80,70),pace(3,80,90)],[rest(3)])),
+    session("torque-progressive","Progressive seated tempo","strengthEndurance","Build power gently with a comfortable seated cadence.",rounds(3,[pace(4,76,75),pace(4,84,75)],[rest(4)])),
+    ...series("timeTrial",[
+      ["tt-3x8","Time trial 3 × 8 min",3,8,92,4,"Practice holding your chosen position for repeatable blocks."],
+      ["tt-2x12","Time trial 2 × 12 min",2,12,95,5,"Steady pacing with one position reset."],
+      ["tt-2x20","Time trial 2 × 20 min",2,20,93,6,"Train sustained subthreshold race pacing."],
+      ["tt-3x15","Time trial 3 × 15 min",3,15,95,5,"Build extended time in position at controlled effort."],
+      ["tt-4x6","Time trial 4 × 6 min",4,6,100,4,"Shorter threshold blocks in your chosen position."]
+    ],12,8),
+    session("tt-steady","30-minute steady time trial","timeTrial","Hold a repeatable sustained race effort.",[pace(30,94)],12,8),
+    session("tt-start-settle","Start and settle time trial","timeTrial","Rehearse a controlled start then settle into race pace.",[steady(30,120),pace(2,100),pace(20,94),pace(5,97)],12,8),
+    session("race-road","Rolling road race","raceSim","Tempo stretches, threshold climbs and short accelerations.",rounds(3,[pace(8,82),pace(3,98),steady(20,135)],[rest(4)]),12,8),
+    session("race-gravel-start","Fast start and settle","raceSim","A strong start followed by sustained tempo and a late lift.",[pace(2,110),pace(12,83),pace(3,100),pace(12,83),pace(2,105),pace(10,75)],12,8),
+    session("race-breakaway","Breakaway rotation","raceSim","Alternate hard pulls with controlled sitting-in efforts.",rounds(3,rounds(4,[steady(45,112),steady(75,82)]),[rest(5)]),12,8),
+    session("race-climbs","Race climbs and descents","raceSim","Repeated race-paced climbs and easy descent simulations.",rounds(5,[pace(3,103)],[rest(4,55)]),12,8),
+    session("race-crit","Criterium rhythm","raceSim","Repeated accelerations from steady race pace.",rounds(3,rounds(6,[steady(10,145),steady(50,83)]),[rest(5)]),12,8),
+    session("race-chase","Chase and hold","raceSim","Bridge to a group and then maintain high aerobic power.",rounds(3,[pace(2,115),pace(6,87)],[rest(5)]),12,8),
+    session("race-finish","Race finish rehearsal","raceSim","Build from aerobic riding to a short late acceleration.",[pace(25,70),pace(15,82),pace(5,95),steady(30,135),rest(3)],12,8),
+    session("race-bunch","Surges in the bunch","raceSim","Changing pace within a mostly aerobic ride.",rounds(6,[pace(5,70),steady(30,120),pace(2,86)],[rest(2,60)]),12,8),
+    session("op-light","20-minute light primer","openers","Short low-volume primer with two tempo builds.",[pace(4,65),pace(2,84),rest(2),pace(2,84)],5,5),
+    session("op-30","30-minute race opener","openers","Two threshold lifts and easy riding to finish fresh.",[...rounds(2,[pace(2,100),rest(3)]),pace(5,60)]),
+    session("op-sprint","Short speed primer","openers","Three brief accelerations with full resets.",rounds(3,[steady(8,160),rest(3)])),
+    session("op-aerobic","Aerobic-power primer","openers","Two brief high aerobic efforts with long recoveries.",rounds(2,[pace(1,110),rest(4)])),
+    session("op-climb","Climbing race primer","openers","One short near-threshold climb and two brief lifts.",[pace(3,95),rest(4),steady(20,125),rest(3),steady(20,125)]),
+    session("op-gravel","Gravel race primer","openers","One tempo segment and two light accelerations.",[pace(5,80),rest(4),...rounds(2,[steady(10,145),rest(3)])]),
+    session("op-tt","Sustained race primer","openers","A progressive tempo block and one threshold exposure.",[build(6,70,88),rest(3),pace(2,98),rest(4)]),
+    session("op-mixed","Mixed short openers","openers","One threshold effort and two short accelerations with ample rest.",[pace(1,100),rest(4),...rounds(2,[steady(10,150),rest(3)])]),
+    ...[
+      ["mb-20-40","20/40 introductory bursts",2,6,20,118,40,50,4,"Short efforts with longer easy transitions."],
+      ["mb-30-30","30/30 aerobic bursts",2,8,30,115,30,50,4,"Equal work and recovery across two sets."],
+      ["mb-30-30-long","30/30 extended sets",3,10,30,112,30,50,5,"More accumulated work at moderated power."],
+      ["mb-40-20","40/20 extended sets",3,6,40,112,20,55,5,"Longer work periods and brief resets."],
+      ["mb-15-15","15/15 quick transitions",3,12,15,125,15,50,4,"Frequent changes without full sprints."],
+      ["mb-45-15","45/15 aerobic repeats",2,6,45,110,15,55,5,"Sustained bursts with short relief."],
+      ["mb-20-20","20/20 microburst sets",3,9,20,120,20,50,4,"Three six-minute sets of frequent changes."],
+      ["mb-60-30","60/30 longer bursts",2,5,60,110,30,55,5,"Bridge toward longer aerobic-power intervals."]
+    ].map(([id,name,n,count,on,p,off,q,r,d])=>session(id,name,"microbursts",d,rounds(n,[repeat(count,on,p,off,q)],[rest(r)]),12,8)),
+    session("dur-75","75-minute endurance with tempo finish","durability","Introductory late tempo following an aerobic base.",[pace(45,65),pace(15,80)]),
+    session("dur-90","90-minute steady strong finish","durability","Build pressure gently in the final twenty minutes.",[pace(55,65),pace(10,76),pace(10,83)]),
+    session("dur-2h","Two-hour endurance with late tempo","durability","Ride steadily before twenty minutes of tempo.",[pace(85,67),pace(20,82)]),
+    session("dur-2h30","Two and a half hours with late efforts","durability","Long aerobic lead-in followed by two twelve-minute tempo blocks.",[pace(106,66),pace(12,83),rest(5,60),pace(12,83)]),
+    session("dur-3h","Three-hour gravel durability","durability","Practice fueling and pacing before a controlled tempo finish.",[pace(135,65),pace(15,79),pace(15,83)]),
+    session("dur-3h30","Three and a half-hour endurance build","durability","Advanced long ride with a sustained upper-aerobic finish.",[pace(155,66),pace(20,72),pace(20,80)]),
+    session("dur-4h","Four-hour endurance with late tempo","durability","Experienced long-distance riders: steady endurance before two tempo blocks.",[pace(180,65),pace(20,80),rest(5,60),pace(20,82)]),
+    session("dur-5h","Five-hour event-specific durability","durability","Long event preparation for riders accustomed to this duration.",[pace(220,65),pace(25,72),pace(20,80),rest(5,60),pace(15,80)])
+  ];
   const catalog=Object.freeze([
     entry("gentle-spin","Gentle spin","recovery","An easy spin with a gradual start and finish.",warm(300,40,52),steady(1200,52),cool(300,52,40)),
     entry("easy-cadence","Cadence reset","recovery","Use the short lifts to spin a little faster, keeping pedal pressure light.",warm(300,40,50),repeat(5,60,60,120,48),steady(300,50),cool(300,50,40)),
@@ -319,7 +494,8 @@
       "Four five-minute blocks progressively trade tempo for threshold. Block times follow the event. Switchback estimates the FTP targets from its published zones.",
       "Lotto–Soudal Ladies","https://www.zwift.com/events/view/36607",
       [steady(300,50),steady(300,65),steady(300,80),easy(300,50),steady(900,83),easy(300,50),
-        ...[1,2,3,4].flatMap(n=>[steady(n*60,101),steady((5-n)*60,89),...(n<4?[easy(180,50)]:[])]),cool(600,55,45)])
+        ...[1,2,3,4].flatMap(n=>[steady(n*60,101),steady((5-n)*60,89),...(n<4?[easy(180,50)]:[])]),cool(600,55,45)]),
+    ...expandedCatalog
   ]);
   const builtInIds=new Set(catalog.map(t=>t.id));
 
