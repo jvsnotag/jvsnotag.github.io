@@ -5,6 +5,9 @@
 })(typeof window==="undefined" ? globalThis : window,function(library,adaptive,zwift,planner) {
   "use strict";
   const cycling=new Set(["endurance","recovery","tempo","threshold","vo2"]);
+  // A rider's explicit selection is a commitment. Automatic plan generation
+  // uses the adaptive engine directly and remains flexible.
+  const keepByDefault=true;
   const labels={warmup:"Warm-up",steady:"Steady effort",repeat:"Interval repeats",ramp:"Power ramp",recovery:"Recovery",cooldown:"Cool-down"};
   const zoneLimits=[55,75,90,105,120,150,Infinity];
   const zoneNames=["Recovery","Endurance","Tempo","Threshold","VO₂ max","Anaerobic","Sprint"];
@@ -109,7 +112,7 @@
     return !actual.length || adaptive.matchesFollowUp(w,actual);
   }
   function schedulePreview(state,template,options,today) {
-    const {date,replaceId,remove=false,keep=false}=options;
+    const {date,replaceId,remove=false,keep=keepByDefault}=options;
     if (!validDate(date) || date<today) throw Error("Choose today or a future date.");
     if (!remove && adaptive.isAway(state.workouts,adaptive.seasonPlans(state.settings || {}),date))
       throw Error("This date is reserved for time off. Choose another date or edit the break.");
@@ -133,9 +136,19 @@
     }
     rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
     const pinnedIds=rows.filter(w=>w!==workout && !canEditScheduled(state,w,today,recorded)).map(w=>w.id);
-    const projection=adaptive.replan(rows,{...state.settings?.adaptive,plan:state.settings?.plan,plans:state.settings?.plans,
-      today,timeZone:planner.clock.zone(state.settings),ftp:state.settings?.ftp,activities:state.activities,rideReviews:state.settings?.rideReviews,wellness:state.wellness || [],pinnedIds});
+    const forecast={...state.settings?.adaptive,plan:state.settings?.plan,plans:state.settings?.plans,
+      today,timeZone:planner.clock.zone(state.settings),ftp:state.settings?.ftp,activities:state.activities,rideReviews:state.settings?.rideReviews,wellness:state.wellness || [],pinnedIds};
+    const projection=adaptive.replan(rows,forecast);
     const selected=workout && projection.workouts.find(w=>w.id===workout.id);
+    // Keep the recovery advice visible without using a hypothetical swap's
+    // lower load, downstream changes or workout history in the saved plan.
+    let alternative;
+    if (selected?.pinned && forecast.workoutSwap!==false) {
+      const flexible=rows.map(w=>w===workout ? {...w,pinned:false} : w);
+      const suggested=adaptive.replan(flexible,forecast).workouts.find(w=>w.id===workout.id);
+      if (suggested?.adaptive) alternative={title:suggested.title,minutes:suggested.minutes,
+        tss:planner.stress(suggested),reason:suggested.adaptive.reason};
+    }
     const changes=projection.changes.filter(c=>c.id!==workout?.id);
     const changed=new Set(changes.map(c=>c.id));
     const originals=new Map(state.workouts.map(w=>[w.id,w]));
@@ -146,7 +159,7 @@
           reason:projected.adaptive?.reason || "The original workout is available again."});
       }
     }
-    return {previous,selected,workouts:projection.workouts,changes,reason:selected?.adaptive?.reason};
+    return {previous,selected,workouts:projection.workouts,changes,reason:selected?.adaptive?.reason,alternative};
   }
   function defaultStep(kind) {
     if (kind==="repeat") return {kind,count:4,onSeconds:120,onPower:110,offSeconds:120,offPower:55};
@@ -188,7 +201,7 @@
     draft=structuredClone(draft);
     if (options.mode==="duplicate") {draft=library.copyTemplate(draft);personal=null;target=null;}
     if (options.mode==="create") {draft={...draft,id:library.newId(),name:"New workout"};personal=null;}
-    let date=target?.date || options.date || api.today, replaceId=target?.id || "", keep=false;
+    let date=target?.date || options.date || api.today, replaceId=target?.id || "", keep=keepByDefault;
     let sourceDigest=JSON.stringify(target || personal || null);
     let durationSource=draft, scheduleBack=details;
     const selectedDate=()=>validDate(date) && date>=api.today;
@@ -436,11 +449,17 @@
         personal=initialLibrary.templates.find(template=>template.id===chosen.id);
         sourceDigest=JSON.stringify(personal || null);
         durationSource=draft=structuredClone(chosen);
+        keep=keepByDefault;
         schedule();
         document.querySelector('#dialog [name="date"]')?.focus();
       });
       click(root,"back",draft?schedule:api.close);
       search.focus();
+    }
+    function keepControl(preview=false) {
+      return '<label class="studio-check"><input type="checkbox" '+(preview?'data-preview-keep':'name="keep"')+
+        (keep?' checked':'')+' aria-describedby="studio-keep-help">Keep workout as written</label>'+
+        '<p class="studio-hint" id="studio-keep-help">Pin the duration and power targets you chose. Other flexible rides can adapt to this effort. Uncheck to let Switchback adjust this workout too.</p>';
     }
     function schedule() {
       if (!api.canEdit()) return;
@@ -463,8 +482,7 @@
         '<label class="field">Calendar action<select name="replace"'+(target?' disabled':'')+'>'+opts(options,replaceId)+'</select></label></div>'+
         (rows.length?'<details class="studio-scheduled"><summary>'+rows.length+' scheduled '+(rows.length===1?'entry':'entries')+'</summary><ul>'+
           rows.map(w=>'<li>'+escape(w.title)+' · '+escape(api.duration(w.minutes))+'</li>').join("")+'</ul></details>':'')+
-        notes.map(n=>'<p class="studio-note">'+escape(n)+'</p>').join("")+'<label class="studio-check"><input type="checkbox" name="keep"'+(keep?' checked':'')+'>Keep workout as written</label>'+
-        '<p class="studio-hint">Pinning keeps these steps and targets through future adaptive updates.</p>'+
+        notes.map(n=>'<p class="studio-note">'+escape(n)+'</p>').join("")+keepControl()+
         '<div class="dialog-actions">'+button("back",fromCalendar?"Cancel":"Back")+button("review","Preview changes",true)+'</div>');
       if (fromCalendar) click(root,"choose",chooseCalendarWorkout);
       root.querySelector('[name="date"]').addEventListener("change",e=>{date=e.target.value;replaceId="";schedule();});
@@ -498,8 +516,13 @@
           else if (zwift.scheduledForZwift(chosen) || (chosen.rideMode==="outdoor" && state.settings.outdoorDelivery)) {
             delivery="Intervals.icu can send this workout to Garmin Connect or Zwift once scheduled. Enable planned workout uploads for the ride type you want.";
           } else delivery="This session stays on your calendar. Download a file for your device or enable outdoor delivery in Settings.";
+          const alt=result.alternative;
+          const advice=alt ? '<p class="studio-note"><strong>Adaptive option · '+escape(alt.title)+
+            (alt.minutes?' · '+escape(api.duration(alt.minutes))+' · '+Math.round(alt.tss)+' TSS':'')+
+            '</strong><br>'+escape(alt.reason)+' Uncheck “Keep workout as written” to preview this option.</p>' :
+            result.reason ? '<p class="studio-note"><strong>Adjusted from '+escape(draft.name)+'</strong><br>'+escape(result.reason)+'</p>' : '';
           body='<p class="studio-description">'+escape(dateLabel(date))+' · '+(result.previous?'Replaces '+escape(result.previous.title):'Additional calendar session')+'</p>'+
-            '<h3>'+escape(chosen.title)+'</h3>'+visual+(result.reason?'<p class="studio-note">'+escape(result.reason)+'</p>':'')+
+            '<h3 data-scheduled-choice>'+(chosen.pinned?'Pinned':result.reason?'Adjusted':'Flexible')+' · '+escape(chosen.title)+'</h3>'+advice+visual+
             '<p class="studio-hint">'+delivery+'</p>';
         }
         const changes=result.changes.length ? '<details class="studio-scheduled" open><summary>'+result.changes.length+' other calendar '+(result.changes.length===1?'change':'changes')+'</summary><ul>'+
@@ -508,9 +531,7 @@
         return body+changes;
       }
       const action=remove?"Remove workout":reviewed.previous?"Replace workout":"Add workout";
-      const keepControl='<label class="studio-check"><input type="checkbox" data-preview-keep'+(keep?' checked':'')+'>Keep workout as written</label>'+
-        '<p class="studio-hint">Pin this workout to keep the chosen duration and targets when your plan adapts.</p>';
-      const root=panel("Calendar preview",action,(remove?"":durationControl(draft)+keepControl)+'<div data-duration-preview>'+previewMarkup(reviewed)+'</div>'+
+      const root=panel("Calendar preview",action,(remove?"":durationControl(draft)+keepControl(true))+'<div data-duration-preview aria-live="polite" aria-relevant="additions text">'+previewMarkup(reviewed)+'</div>'+
         '<div class="dialog-actions">'+button("back","Back")+(remove?"":downloadButtons)+button("apply",action,true)+'</div>');
       const updateDownloads=()=>{
         for (const action of ["download","garmin"]) {
